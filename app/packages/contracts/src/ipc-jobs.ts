@@ -75,6 +75,7 @@ export type JobStatus =
   | "paused_interrupted"
   | "awaiting_approval"
   | "approved"
+  | "completed"
   | "failed"
   | "cancelled";
 

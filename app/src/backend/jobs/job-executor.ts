@@ -16,6 +16,7 @@ import {
   type JobWorkflowRole,
   jobProviderDisplayName,
 } from "@openbot/contracts/ipc";
+import { type DynamicRecord, isDynamicRecord } from "@openbot/contracts/runtime-values";
 import type { JobSessionMap } from "./job-database";
 
 const execFileAsync = promisify(execFile);
@@ -36,7 +37,7 @@ export interface JobStageContext {
   latestReview: JobReviewReport | null;
   sessionMap: JobSessionMap;
   saveSessionMap: (next: JobSessionMap) => void;
-  recordAction: (actor: JobAgentRole, title: string, body: string, metadata?: Record<string, unknown>) => void;
+  recordAction: (actor: JobAgentRole, title: string, body: string, metadata?: DynamicRecord) => void;
   signal: AbortSignal;
 }
 
@@ -45,6 +46,7 @@ export interface GptPlanStageOutput {
   planMarkdown: string;
   inspectedFiles: string[];
   targetFiles: string[];
+  nothingToDo: boolean;
 }
 
 export interface ClaudeImplementStageOutput {
@@ -135,10 +137,12 @@ async function scanProjectFiles(projectPath: string, limit = 24): Promise<string
 async function readPackageSummary(projectPath: string): Promise<{ name?: string; testScript?: string } | null> {
   try {
     const raw = await readFile(join(projectPath, "package.json"), "utf8");
-    const parsed = JSON.parse(raw) as { name?: unknown; scripts?: Record<string, unknown> };
+    const parsed = JSON.parse(raw);
+    if (!isDynamicRecord(parsed)) return null;
+    const scripts = isDynamicRecord(parsed.scripts) ? parsed.scripts : null;
     return {
       name: typeof parsed.name === "string" ? parsed.name : undefined,
-      testScript: typeof parsed.scripts?.test === "string" ? parsed.scripts.test : undefined,
+      testScript: typeof scripts?.test === "string" ? scripts.test : undefined,
     };
   } catch {
     return null;
@@ -173,11 +177,7 @@ async function readGitChangedFiles(projectPath: string): Promise<
       const code = line.slice(0, 2);
       const filePath = line.slice(3).trim();
       const changeType: "added" | "modified" | "deleted" =
-        code.includes("?") || code.includes("A")
-          ? "added"
-          : code.includes("D")
-            ? "deleted"
-            : "modified";
+        code.includes("?") || code.includes("A") ? "added" : code.includes("D") ? "deleted" : "modified";
       return {
         filePath,
         changeType,
@@ -226,7 +226,7 @@ export class LocalSandboxStageExecutor implements JobStageExecutor {
   readonly #extraProviders: readonly AgentProviderId[];
 
   constructor(options: LocalSandboxExecutorOptions = {}) {
-    this.#stepDelayMs = options.stepDelayMs ?? 120;
+    this.#stepDelayMs = options.stepDelayMs ?? 1600;
     this.#simulateReviewFindingOnRound = options.simulateReviewFindingOnRound ?? null;
     this.#unavailable = new Set(options.unavailableProviders ?? []);
     this.#extraProviders = options.extraProviders ?? [];
@@ -264,6 +264,17 @@ export class LocalSandboxStageExecutor implements JobStageExecutor {
       { inspectedCount: files.length, packageName: pkg?.name ?? null, providerId: ctx.providerId },
     );
 
+    // Reproduce an idle planning result in the sandbox only for explicit standalone requests.
+    if (/^(?:só acompanhar|apenas acompanhar|nada a fazer)[.!]?$/iu.test(ctx.job.taskDescription.trim())) {
+      return {
+        summary: "Nenhuma alteração solicitada.",
+        planMarkdown: "O pedido é apenas de acompanhamento.",
+        inspectedFiles: files,
+        targetFiles: [],
+        nothingToDo: true,
+      };
+    }
+
     const planMarkdown = [
       `### Plano de investigação e implementação (${ctx.projectName})`,
       `- **Agente de coordenação e planejamento:** ${ctx.providerLabel}`,
@@ -281,6 +292,7 @@ export class LocalSandboxStageExecutor implements JobStageExecutor {
       planMarkdown,
       inspectedFiles: files,
       targetFiles: fallbackTargets,
+      nothingToDo: false,
     };
   }
 
@@ -339,7 +351,7 @@ export class LocalSandboxStageExecutor implements JobStageExecutor {
     return {
       summary: isCorrection
         ? `Correções da rodada ${ctx.round} concluídas por ${ctx.providerLabel} em ${ctx.projectName} com testes aprovados.`
-        : `Implementação concluída por ${ctx.providerLabel} em ${ctx.projectName} com ${changedFiles.length} arquivo(s) e testes aprovados.`,
+        : `Simulação concluída com ${changedFiles.length} ${changedFiles.length === 1 ? "arquivo" : "arquivos"} e testes simulados aprovados.`,
       changedFiles,
       testResult: {
         command: testCommand,
@@ -545,16 +557,22 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         `Pasta local autorizada: ${ctx.projectPath}`,
         repoHint,
         `Tarefa confirmada pelo usuário: ${ctx.job.taskDescription}`,
-        `Investigue apenas a pasta acima (sem alterar arquivos ainda) e produza um plano objetivo de implementação e testes.`,
+        `Investigue apenas a pasta acima (sem alterar arquivos ainda) e produza um plano objetivo de implementação e testes. Para pedidos de alteração, abra com uma frase curta resumindo o que o implementador deve fazer.`,
+        `Se o pedido for apenas uma pergunta, análise, explicação, acompanhamento ou cadastro para manutenção futura, comece com a linha exata "${NOTHING_TO_DO_MARKER}". Na linha seguinte, responda diretamente ao usuário em português, com os resultados da análise ou uma pergunta se faltar contexto. Não implemente nem sugira que já alterou arquivos. Só proponha implementação quando o usuário pedir alterações.`,
       ]
         .filter(Boolean)
         .join("\n"),
     );
+    const nothingToDo = startsWithNothingToDoMarker(reply);
+    const planMarkdown = nothingToDo
+      ? reply.trimStart().slice(NOTHING_TO_DO_MARKER.length).trim() || "Nenhuma alteração solicitada."
+      : reply;
     return {
-      summary: firstLine(reply, `Plano gerado por ${ctx.providerLabel} para ${ctx.projectName}.`),
-      planMarkdown: reply,
+      summary: firstLine(planMarkdown, `Plano gerado por ${ctx.providerLabel} para ${ctx.projectName}.`),
+      planMarkdown,
       inspectedFiles: files,
       targetFiles: files.filter((item) => !item.endsWith("/")).slice(0, 5),
+      nothingToDo,
     };
   }
 
@@ -581,7 +599,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         `Tarefa: ${ctx.job.taskDescription}`,
         `Plano aprovado:\n${ctx.planSummary}`,
         correctionBlock,
-        `Implemente as mudanças na pasta do projeto, execute os testes pertinentes e resuma arquivos alterados e resultados dos testes.`,
+        `Implemente as mudanças na pasta do projeto, execute os testes pertinentes e resuma arquivos alterados e resultados dos testes. Comece com uma frase curta explicando o que fez e o resultado.`,
       ]
         .filter(Boolean)
         .join("\n"),
@@ -682,7 +700,10 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
     }
     return {
       decision: "ready_for_approval",
-      summary: firstLine(reply, `${ctx.providerLabel} aprovou a revisão e preparou a entrega para sua aprovação final.`),
+      summary: firstLine(
+        reply,
+        `${ctx.providerLabel} aprovou a revisão e preparou a entrega para sua aprovação final.`,
+      ),
       correctionPrompt: null,
       approvalTitle: `Aprovar entrega: ${ctx.job.title}`,
       approvalSummary: reply,
@@ -728,4 +749,10 @@ function firstLine(text: string, fallback: string): string {
     .map((part) => part.trim())
     .find((part) => part.length > 0);
   return line ? line.slice(0, 220) : fallback;
+}
+
+export const NOTHING_TO_DO_MARKER = "NADA A FAZER";
+
+export function startsWithNothingToDoMarker(reply: string): boolean {
+  return reply.trimStart().split(/\r?\n/, 1)[0]?.trim().toUpperCase() === NOTHING_TO_DO_MARKER;
 }

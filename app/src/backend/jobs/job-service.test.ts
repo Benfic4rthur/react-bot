@@ -4,17 +4,19 @@ import { join } from "node:path";
 import { DEFAULT_JOB_ROLE_ASSIGNMENTS } from "@openbot/contracts/ipc-jobs";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  type JobStageContext,
-  type JobStageExecutor,
-  LocalSandboxStageExecutor,
-} from "./job-executor";
-import { JobService } from "./job-service";
-import {
-  ReactBotUpdater,
   isTrustedGitHubDownloadUrl,
   isVersionNewer,
   pickWindowsReleaseAsset,
+  ReactBotUpdater,
 } from "../../main/reactbot-updater";
+import {
+  type JobStageContext,
+  type JobStageExecutor,
+  LocalSandboxStageExecutor,
+  OpenBotLiveStageExecutor,
+  startsWithNothingToDoMarker,
+} from "./job-executor";
+import { JobService } from "./job-service";
 
 const tempRoots: string[] = [];
 
@@ -33,7 +35,10 @@ function createTempWorkspace(): {
   const natContFolder = join(root, "sample-natcont");
 
   mkdirSync(join(glintFolder, "src"), { recursive: true });
-  writeFileSync(join(glintFolder, "package.json"), JSON.stringify({ name: "sample-glint", scripts: { test: "vitest" } }));
+  writeFileSync(
+    join(glintFolder, "package.json"),
+    JSON.stringify({ name: "sample-glint", scripts: { test: "vitest" } }),
+  );
   writeFileSync(join(glintFolder, "src", "glint-app.ts"), "export const app = 'glint';\n");
 
   mkdirSync(join(natContFolder, "src"), { recursive: true });
@@ -54,6 +59,115 @@ afterEach(() => {
 });
 
 describe("JobService — isolamento, pausa inicial, retomada, agentes configuráveis e aprovação", () => {
+  it("passa o plano ao implementador e a revisão ao avaliador sem intervenção", async () => {
+    const env = createTempWorkspace();
+    const turns: string[] = [];
+    const replies = {
+      plan: "Criar um relatório mensal em CSV.",
+      implement: "Implementei a exportação mensal.",
+      review: "VEREDICTO: APROVADO\nExportação revisada.",
+      evaluate: "DECISAO: PRONTO_PARA_APROVACAO\nRelatório pronto.",
+    };
+    const liveExecutor = new OpenBotLiveStageExecutor({
+      getProviderStatuses: () =>
+        Object.values(DEFAULT_JOB_ROLE_ASSIGNMENTS).map((id) => ({
+          id,
+          state: "available",
+          version: null,
+          message: null,
+        })),
+      runIsolatedProviderTurn: async ({ providerId, role, prompt }) => {
+        turns.push(providerId);
+        if (role === "implement") expect(prompt).toContain(replies.plan);
+        if (role === "evaluate") expect(prompt).toContain(replies.review);
+        return { agentId: role, replyText: replies[role] };
+      },
+    });
+    const service = new JobService({ dbPath: env.dbPath, liveExecutor });
+    try {
+      const jobId = service.createJob({ executionMode: "openbot_live" }).job.id;
+      await service.setJobFolder({ jobId, folderPath: env.glintFolder });
+      await service.confirmJobStart({ jobId, taskDescription: "Implementar exportação mensal" });
+      await service.waitForIdle(jobId);
+      expect(turns).toEqual(["codex", "claude", "antigravity", "codex"]);
+      expect(service.getJob(jobId).job.status).toBe("awaiting_approval");
+    } finally {
+      await service.dispose();
+    }
+  });
+
+  it("mostra a resposta de análise sem chamar a implementação", async () => {
+    const env = createTempWorkspace();
+    const roles: string[] = [];
+    const liveExecutor = new OpenBotLiveStageExecutor({
+      getProviderStatuses: () =>
+        Object.values(DEFAULT_JOB_ROLE_ASSIGNMENTS).map((id) => ({
+          id,
+          state: "available",
+          version: null,
+          message: null,
+        })),
+      runIsolatedProviderTurn: async ({ role }) => {
+        roles.push(role);
+        return { agentId: "planner", replyText: "NADA A FAZER\nA configuração está em package.json." };
+      },
+    });
+    const service = new JobService({ dbPath: env.dbPath, liveExecutor });
+    try {
+      const jobId = service.createJob({ executionMode: "openbot_live" }).job.id;
+      await service.setJobFolder({ jobId, folderPath: env.glintFolder });
+      await service.confirmJobStart({ jobId, taskDescription: "Onde está a configuração?" });
+      await service.waitForIdle(jobId);
+      const result = service.getJob(jobId);
+      expect(roles).toEqual(["plan"]);
+      expect(result.job.status).toBe("completed");
+      expect(result.timeline.at(-1)?.body).toBe("A configuração está em package.json.");
+    } finally {
+      await service.dispose();
+    }
+  });
+
+  it("só encerra quando o marcador ocupa a primeira linha inteira", () => {
+    expect(startsWithNothingToDoMarker("  NADA A FAZER\r\nSó acompanhar.")).toBe(true);
+    expect(startsWithNothingToDoMarker("Nada a fazer aqui, mas há ajustes em outro arquivo")).toBe(false);
+  });
+
+  it("encerra no planejamento e aceita novos pedidos após conclusão e aprovação", async () => {
+    const env = createTempWorkspace();
+    const executor = new LocalSandboxStageExecutor({ stepDelayMs: 1 });
+    const plan = executor.runGptPlan.bind(executor);
+    executor.runGptPlan = async (ctx) => {
+      expect(ctx.changedFiles).toEqual([]);
+      expect(ctx.testResults).toEqual([]);
+      expect(ctx.latestReview).toBeNull();
+      return plan(ctx);
+    };
+    const service = new JobService({ dbPath: env.dbPath, sandboxExecutor: executor });
+    try {
+      const jobId = service.createJob().job.id;
+      await service.setJobFolder({ jobId, folderPath: env.glintFolder });
+      await service.confirmJobStart({ jobId, taskDescription: "Só acompanhar" });
+      await service.waitForIdle(jobId);
+      const initial = service.getJob(jobId);
+      expect(initial.job.status).toBe("completed");
+      expect(initial.stageRuns).toHaveLength(1);
+      expect(initial.approvals).toHaveLength(0);
+      const reopened = service.sendMessage({ jobId, text: "Adicionar testes" });
+      expect(reopened.job.completedAt).toBeNull();
+      await service.waitForIdle(jobId);
+      expect(service.getJob(jobId).job.status).toBe("awaiting_approval");
+      service.decideApproval({ jobId, approved: true });
+      service.sendMessage({ jobId, text: "Só acompanhar" });
+      await service.waitForIdle(jobId);
+      const final = service.getJob(jobId);
+      expect(final.job.status).toBe("completed");
+      expect(final.approvals).toHaveLength(1);
+      expect(final.testResults.length).toBeGreaterThan(0);
+    } finally {
+      await service.dispose();
+    }
+  });
+
   it("isola projetos diferentes e mantém histórico independente para trabalhos na mesma pasta", async () => {
     const env = createTempWorkspace();
     const service = new JobService({
@@ -246,10 +360,18 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
 
       const resumedDetail = instance2.getJob(midRunJob.job.id);
       expect(resumedDetail.job.status).toBe("awaiting_approval");
-      expect(resumedDetail.stageRuns.filter((run) => run.stage === "gpt_plan" && run.status === "completed")).toHaveLength(1);
-      expect(resumedDetail.stageRuns.find((run) => run.stage === "claude_implement" && run.status === "completed")?.actor).toBe("codex");
-      expect(resumedDetail.stageRuns.find((run) => run.stage === "antigravity_review" && run.status === "completed")?.actor).toBe("claude");
-      expect(resumedDetail.stageRuns.find((run) => run.stage === "gpt_evaluate" && run.status === "completed")?.actor).toBe("antigravity");
+      expect(
+        resumedDetail.stageRuns.filter((run) => run.stage === "gpt_plan" && run.status === "completed"),
+      ).toHaveLength(1);
+      expect(
+        resumedDetail.stageRuns.find((run) => run.stage === "claude_implement" && run.status === "completed")?.actor,
+      ).toBe("codex");
+      expect(
+        resumedDetail.stageRuns.find((run) => run.stage === "antigravity_review" && run.status === "completed")?.actor,
+      ).toBe("claude");
+      expect(
+        resumedDetail.stageRuns.find((run) => run.stage === "gpt_evaluate" && run.status === "completed")?.actor,
+      ).toBe("antigravity");
       expect(resumedDetail.reviews.at(-1)?.reviewer).toBe("claude");
       expect(resumedDetail.approvals[0]?.requestedBy).toBe("antigravity");
     } finally {
@@ -320,7 +442,9 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       });
       expect(approved.job.status).toBe("approved");
       expect(approved.job.completedAt).not.toBeNull();
-      expect(approved.approvals.some((entry) => entry.status === "approved" && entry.decisionNote === "Aprovado por Arthur")).toBe(true);
+      expect(
+        approved.approvals.some((entry) => entry.status === "approved" && entry.decisionNote === "Aprovado por Arthur"),
+      ).toBe(true);
     } finally {
       await service.dispose();
     }
@@ -417,9 +541,7 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
 
     try {
       const created = service.createJob();
-      await expect(
-        service.setJobFolder({ jobId: created.job.id, folderPath: env.protectedDir }),
-      ).rejects.toThrow();
+      await expect(service.setJobFolder({ jobId: created.job.id, folderPath: env.protectedDir })).rejects.toThrow();
       await expect(
         service.setJobFolder({ jobId: created.job.id, folderPath: join(env.root, "nao-existe") }),
       ).rejects.toThrow();
@@ -439,7 +561,8 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
     try {
       const first = service.createJob();
       await service.setJobFolder({ jobId: first.job.id, folderPath: env.glintFolder });
-      const projectId = service.getJob(first.job.id).job.projectId!;
+      const projectId = service.getJob(first.job.id).job.projectId;
+      if (!projectId) throw new Error("Projeto de teste não encontrado");
 
       const updatedProject = service.setProjectGitHubRepo({
         projectId,
@@ -474,9 +597,7 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       expect(published.job.githubPublishStatus).toBe("published");
       expect(published.job.githubPublishSummary).toContain("Benfic4rthur/glint-private");
       expect(
-        published.timeline.some(
-          (evt) => evt.kind === "stage_completed" && evt.title.includes("Publicado no GitHub"),
-        ),
+        published.timeline.some((evt) => evt.kind === "stage_completed" && evt.title.includes("Publicado no GitHub")),
       ).toBe(true);
     } finally {
       await service.dispose();
@@ -512,7 +633,7 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
     );
     expect(picked?.kind).toBe("zip");
 
-    const fakeFetch = (async () =>
+    const fakeFetch = async () =>
       new Response(
         JSON.stringify({
           tag_name: "v0.91.2",
@@ -528,14 +649,14 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
           ],
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },
-      )) as unknown as typeof fetch;
+      );
 
     const updater = new ReactBotUpdater({
       currentVersion: "0.91.1",
       enabled: true,
       isPackaged: true,
       execPath: "C:\\Users\\test\\AppData\\Local\\Programs\\ReactBot\\ReactBot.exe",
-      fetchImpl: fakeFetch,
+      fetchImpl: Object.assign(fakeFetch, { preconnect: fetch.preconnect }),
     });
     const state = await updater.checkForUpdates();
     expect(state.phase).toBe("available");

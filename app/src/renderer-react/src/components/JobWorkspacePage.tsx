@@ -16,6 +16,7 @@ import {
   FolderOpen,
   Globe,
   Lock,
+  PanelRight,
   PauseCircle,
   Play,
   Plus,
@@ -26,13 +27,14 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { GitHubConnectorRepository, GitHubConnectorStatus } from "../lib/github-api";
 import { actorForStage, PIPELINE_STAGES, providerLabel, STATUS_META, stageLabel } from "../lib/stage-meta";
 import { AgentAvatar } from "./AgentAvatar";
 import { AgentRoleConfig, findUnavailableAssignedRoles } from "./AgentRoleConfig";
 import { DeleteJobDialog } from "./DeleteJobDialog";
 import { GitHubMark, GitHubRepoPicker } from "./GitHubRepoPicker";
+import { JobActivity, StageReceipt } from "./JobActivity";
 import { TimelineItem } from "./TimelineItem";
 import { UpdateHeaderControl } from "./UpdateHeaderControl";
 
@@ -47,7 +49,7 @@ interface JobWorkspacePageProps {
   busy: boolean;
   onBack: () => void;
   onPickFolder: () => void;
-  onSendMessage: (text: string) => void;
+  onSendMessage: (text: string, onSent: () => void) => void;
   onChangeRoles: (roleAssignments: JobRoleAssignments) => void;
   onChangeGitHubRepo: (repoFullName: string | null, repoPrivate: boolean | null) => void;
   onRefreshGitHubRepos: () => void;
@@ -108,14 +110,18 @@ export function JobWorkspacePage({
   const [composerText, setComposerText] = useState("");
   const [draftTaskInput, setDraftTaskInput] = useState(job.draftTask || job.taskDescription);
   const [approvalNote, setApprovalNote] = useState("");
-  const [filter, setFilter] = useState<TimelineFilter>("all");
+  const [filter, setFilter] = useState<TimelineFilter>("conversation");
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
 
   useEffect(() => {
     setDraftTaskInput(job.draftTask || job.taskDescription);
   }, [job.draftTask, job.taskDescription]);
 
   const statusMeta = STATUS_META[job.status];
+  const isFinished = job.status === "approved" || job.status === "completed";
+  const publishing = job.githubPublishStatus === "publishing";
+  const currentRuns = stageRuns.slice(stageRuns.map((run) => run.stage).lastIndexOf("gpt_plan"));
   const isPreStart = job.status === "awaiting_intake" || job.status === "awaiting_confirmation";
   const isInterrupted = job.status === "paused_interrupted" || job.status === "failed";
   const isAwaitingApproval = job.status === "awaiting_approval";
@@ -128,12 +134,31 @@ export function JobWorkspacePage({
     unavailableRoles.length === 0 &&
     !busy;
 
-  const filteredTimeline = timeline.filter((event) => matchesFilter(event.kind, filter));
+  const sandbox = job.executionMode === "local_sandbox";
+  const conversation = filter === "conversation";
+  const scrollArea = useRef<HTMLDivElement>(null);
+  const lastEvent = timeline.at(-1)?.id;
+  useEffect(() => {
+    const area = scrollArea.current;
+    if (area && conversation && !isPreStart && lastEvent) area.scrollTop = area.scrollHeight;
+  }, [conversation, isPreStart, lastEvent]);
+
+  const filteredTimeline = conversation ? [] : timeline.filter((event) => matchesFilter(event.kind, filter));
+  const lastAction = [...timeline]
+    .reverse()
+    .find(
+      (event) =>
+        event.actor !== "system" &&
+        event.kind !== "agent_action" &&
+        event.kind !== "stage_started" &&
+        (event.kind !== "decision" || event.stage !== "intake" || event.metadata.task),
+    );
   const pendingApproval = approvals.find((entry) => entry.status === "pending") ?? null;
   const coordinatorLabel = providerLabel(job.roleAssignments.plan);
 
   function stageState(stageId: JobStageId): "done" | "active" | "interrupted" | "pending" {
     if (job.status === "approved") return "done";
+    if (job.status === "completed") return stageId === "gpt_plan" ? "done" : "pending";
     if (stageId === "user_approval") {
       if (job.status === "awaiting_approval") return "active";
       return "pending";
@@ -142,16 +167,16 @@ export function JobWorkspacePage({
       return "interrupted";
     }
     if (job.status === "running" && job.currentStage === stageId) return "active";
-    const completed = stageRuns.some((run) => run.stage === stageId && run.status === "completed");
+    const completed = currentRuns.some((run) => run.stage === stageId && run.status === "completed");
     return completed ? "done" : "pending";
   }
 
   function handleSend(event: React.FormEvent) {
     event.preventDefault();
     const trimmed = composerText.trim();
-    if (!trimmed || busy) return;
-    onSendMessage(trimmed);
-    setComposerText("");
+    if (!trimmed || busy || publishing) return;
+    setFilter("conversation");
+    onSendMessage(trimmed, () => setComposerText((draft) => (draft === composerText ? "" : draft)));
   }
 
   return (
@@ -227,10 +252,22 @@ export function JobWorkspacePage({
         <div className="flex flex-wrap items-center gap-2">
           {onInstallUpdate && <UpdateHeaderControl updateState={updateState} onInstallUpdate={onInstallUpdate} />}
 
+          <button
+            type="button"
+            onClick={() => setShowDetails((current) => !current)}
+            aria-pressed={showDetails}
+            className="hidden items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#191a1e] px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-[#23262c] md:inline-flex"
+          >
+            <PanelRight className="h-3.5 w-3.5 text-zinc-400" />
+            {showDetails ? "Ocultar detalhes" : "Detalhes"}
+          </button>
+
           <div className="flex items-center rounded-lg border border-white/[0.08] bg-[#191a1e] p-0.5 text-xs">
             <button
               type="button"
               disabled={busy || job.status === "running"}
+              title="Sandbox local · Simula as etapas sem executar alterações ou testes reais"
+              aria-pressed={sandbox}
               onClick={() => onChangeMode("local_sandbox")}
               className={`rounded-md px-2.5 py-1 font-medium transition ${
                 job.executionMode === "local_sandbox"
@@ -238,11 +275,13 @@ export function JobWorkspacePage({
                   : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
-              Sandbox local
+              Simulação
             </button>
             <button
               type="button"
               disabled={busy || job.status === "running"}
+              title="OpenBot real · Usa os agentes configurados e pode modificar os arquivos do projeto"
+              aria-pressed={!sandbox}
               onClick={() => onChangeMode("openbot_live")}
               className={`rounded-md px-2.5 py-1 font-medium transition ${
                 job.executionMode === "openbot_live"
@@ -250,7 +289,7 @@ export function JobWorkspacePage({
                   : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
-              OpenBot real
+              Agentes reais
             </button>
           </div>
 
@@ -288,67 +327,90 @@ export function JobWorkspacePage({
         </div>
       </header>
 
-      <section className="border-b border-white/[0.07] bg-[#121316] px-5 py-2.5">
-        <ol className="grid grid-cols-2 gap-2 md:grid-cols-5">
-          {PIPELINE_STAGES.map((stage) => {
+      <nav aria-label="Etapas do trabalho" className="border-b border-white/[0.07] bg-[#121316] px-5 py-2">
+        <ol className="flex flex-wrap items-center gap-x-1 gap-y-1.5 text-[11px]">
+          {PIPELINE_STAGES.map((stage, index) => {
             const state = stageState(stage.id);
             const actor = actorForStage(stage.id, job.roleAssignments);
             const assignedLabel = providerLabel(actor);
             return (
-              <li
-                key={stage.id}
-                data-state={state}
-                className={`flex items-center gap-2.5 rounded-xl border px-3 py-2 text-xs transition ${
-                  state === "done"
-                    ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-200"
-                    : state === "active"
-                      ? "border-blue-400/35 bg-blue-500/12 text-zinc-100"
-                      : state === "interrupted"
-                        ? "border-orange-400/35 bg-orange-500/12 text-orange-200"
-                        : "border-white/[0.06] bg-[#16171b] text-zinc-400"
-                }`}
-              >
-                {state === "done" ? (
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-300">
-                    <Check className="h-3.5 w-3.5" />
-                  </span>
-                ) : (
-                  <AgentAvatar
-                    agent={actor}
-                    size={26}
-                    mood={
-                      state === "active"
-                        ? stage.id === "user_approval"
-                          ? "waiting"
-                          : "working"
-                        : stage.id !== "user_approval"
-                          ? "sleeping"
-                          : "idle"
-                    }
-                    className={state === "pending" ? "opacity-75" : ""}
-                  />
-                )}
-                <div className="min-w-0">
-                  <div className="truncate font-medium">{stage.shortLabel}</div>
-                  <div className="truncate text-[10px] opacity-80">
-                    {state === "active"
-                      ? stage.id === "user_approval"
-                        ? "Sua vez de aprovar"
-                        : `${assignedLabel} · trabalhando...`
-                      : state === "pending" && stage.id !== "user_approval"
-                        ? `${assignedLabel} · Zzz`
-                        : assignedLabel}
-                  </div>
-                </div>
+              <li key={stage.id} data-state={state} className="flex items-center gap-1">
+                {index > 0 && <span className="mx-1 h-px w-4 bg-white/[0.12]" />}
+                <span
+                  title={`${stage.shortLabel} · ${assignedLabel}`}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 ${
+                    state === "done"
+                      ? "text-emerald-300"
+                      : state === "active"
+                        ? "bg-blue-500/15 text-blue-100"
+                        : state === "interrupted"
+                          ? "bg-orange-500/15 text-orange-200"
+                          : "text-zinc-500"
+                  }`}
+                >
+                  {state === "done" ? (
+                    <Check className="h-3 w-3" />
+                  ) : (
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        state === "active"
+                          ? "animate-pulse bg-blue-300"
+                          : state === "interrupted"
+                            ? "bg-orange-300"
+                            : "bg-zinc-600"
+                      }`}
+                    />
+                  )}
+                  {stage.shortLabel}
+                  {state === "active" && (
+                    <span className="opacity-75">
+                      · {stage.id === "user_approval" ? "sua vez" : `${assignedLabel} trabalhando`}
+                    </span>
+                  )}
+                </span>
               </li>
             );
           })}
         </ol>
-      </section>
+      </nav>
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 xl:grid-cols-[1fr_320px]">
+      <div className={`grid min-h-0 flex-1 grid-cols-1 ${showDetails ? "md:grid-cols-[1fr_320px]" : ""}`}>
         <div className="flex min-h-0 flex-col">
-          <div className="flex-1 overflow-y-auto px-5 py-5">
+          <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3 px-5 pt-3 text-xs">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setFilter(conversation ? "all" : "conversation")}
+                className="rounded-lg bg-white/10 px-3 py-2 font-medium text-zinc-100 hover:bg-white/15"
+              >
+                {conversation ? "Ver registro" : "Voltar à conversa"}
+              </button>
+              {!conversation && (
+                <select
+                  aria-label="Exibir histórico"
+                  value={filter}
+                  className="rounded-lg bg-[#191a1e] px-2 py-1.5 text-zinc-200"
+                  onChange={(event) => {
+                    const selected = FILTER_OPTIONS.find((option) => option.id === event.target.value);
+                    if (selected) setFilter(selected.id);
+                  }}
+                >
+                  {FILTER_OPTIONS.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.id === "all" ? "Histórico completo" : option.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+            <span className={sandbox ? "text-amber-200" : "text-zinc-400"}>
+              {sandbox
+                ? "Simulação · Alterações e testes são simulados."
+                : "Agentes reais podem editar arquivos antes da aprovação final."}
+            </span>
+          </div>
+          <JobActivity detail={detail} />
+          <div ref={scrollArea} className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
             <div className="mx-auto max-w-3xl space-y-4">
               {isPreStart && (
                 <section className="rounded-2xl border border-white/[0.1] bg-[#17181c] p-5">
@@ -491,6 +553,37 @@ export function JobWorkspacePage({
                 </section>
               )}
 
+              {conversation ? (
+                <section aria-label="Conversa" className="space-y-5">
+                  {timeline.map((event, index) => {
+                    if (event.kind === "stage_completed" && timeline[index + 1]?.metadata.nothingToDo) return null;
+                    const message = conversationText(event, pendingApproval?.id, isPreStart);
+                    if (!message) return <StageReceipt key={event.id} event={event} />;
+                    const mine = event.actor === "user";
+                    return (
+                      <div key={event.id} className={mine ? "flex justify-end" : "flex items-start gap-3"}>
+                        {!mine && <AgentAvatar agent={event.actor} size={24} />}
+                        <div className={mine ? "max-w-[85%] rounded-2xl bg-[#25272c] px-4 py-3" : "min-w-0 flex-1"}>
+                          {!mine && (
+                            <p className="mb-1 text-xs font-medium text-zinc-400">{providerLabel(event.actor)}</p>
+                          )}
+                          <p className="whitespace-pre-wrap break-words text-sm leading-6 text-zinc-100">{message}</p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </section>
+              ) : (
+                <div className="space-y-3">
+                  {filteredTimeline.map((event) => (
+                    <TimelineItem key={event.id} event={event} />
+                  ))}
+                  {!filteredTimeline.length && (
+                    <p className="text-sm text-zinc-400">Nenhum registro nesta categoria.</p>
+                  )}
+                </div>
+              )}
+
               {isInterrupted && (
                 <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-orange-400/30 bg-[#1b1612] p-4">
                   <div className="flex items-start gap-3">
@@ -617,37 +710,38 @@ export function JobWorkspacePage({
                   </div>
                 </section>
               )}
-
-              <div className="flex flex-wrap items-center gap-1 border-b border-white/[0.07] pb-2.5">
-                {FILTER_OPTIONS.map((option) => (
-                  <button
-                    key={option.id}
-                    type="button"
-                    onClick={() => setFilter(option.id)}
-                    className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
-                      filter === option.id
-                        ? "bg-white/[0.12] text-white"
-                        : "text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-200"
-                    }`}
-                  >
-                    {option.label}
-                  </button>
-                ))}
-                <span className="ml-auto text-xs text-zinc-500">{filteredTimeline.length} evento(s)</span>
-              </div>
-
-              <div className="space-y-3">
-                {filteredTimeline.map((event) => (
-                  <TimelineItem key={event.id} event={event} />
-                ))}
-              </div>
             </div>
           </div>
 
-          <div className="px-5 pb-4 pt-2">
+          <div className="shrink-0 px-5 pb-4 pt-2">
+            <div className="mx-auto mb-2 flex max-w-3xl flex-wrap items-center justify-between gap-2 px-1 text-xs text-zinc-400">
+              <span className="font-medium text-zinc-200" aria-live="polite">
+                {publishing
+                  ? "Publicando no GitHub…"
+                  : isAwaitingApproval
+                    ? "Sua vez de aprovar ou solicitar ajustes"
+                    : isInterrupted
+                      ? "Trabalho pausado · Use Retomar trabalho"
+                      : isFinished
+                        ? "Continuar a conversa"
+                        : isPreStart
+                          ? "Descreva o que você precisa"
+                          : "Trabalho em andamento"}
+              </span>
+              {lastAction && !isPreStart && job.status !== "running" && (
+                <span className="max-w-full truncate" title={lastAction.title}>
+                  {providerLabel(lastAction.actor)} ·{" "}
+                  {lastAction.kind === "approval_response"
+                    ? lastAction.metadata.approved === false
+                      ? "Ajustes solicitados"
+                      : "Resultado aprovado"
+                    : lastAction.title}
+                </span>
+              )}
+            </div>
             <form
               onSubmit={handleSend}
-              className="mx-auto flex max-w-3xl items-center gap-2 rounded-full border border-white/[0.1] bg-[#191b1f] px-2.5 py-1.5 shadow-sm"
+              className="mx-auto flex max-w-3xl items-end gap-2 rounded-2xl border border-white/20 bg-[#1c1e22] p-3 shadow-sm focus-within:border-teal-400/70"
             >
               {isPreStart && (
                 <button
@@ -660,138 +754,167 @@ export function JobWorkspacePage({
                   <Plus className="h-4 w-4" />
                 </button>
               )}
-              <input
-                type="text"
+              <textarea
+                rows={2}
+                aria-label="Mensagem"
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    event.currentTarget.form?.requestSubmit();
+                  }
+                }}
+                disabled={publishing}
                 value={composerText}
                 onChange={(event) => setComposerText(event.target.value)}
                 placeholder={
                   isPreStart
                     ? `Escreva para ${coordinatorLabel} (Coordenação)...`
-                    : "Escreva uma orientação nesta linha do tempo..."
+                    : isFinished
+                      ? "Pedir mais alguma coisa neste trabalho..."
+                      : "Registrar uma observação no histórico..."
                 }
-                className="h-8 flex-1 bg-transparent px-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
+                className="max-h-40 min-w-0 flex-1 resize-y bg-transparent px-1 text-sm leading-6 text-zinc-100 placeholder:text-zinc-400 focus:outline-none"
               />
               <button
                 type="submit"
-                disabled={busy || composerText.trim().length === 0}
+                disabled={busy || publishing || composerText.trim().length === 0}
                 aria-label="Enviar mensagem"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#f3f4f6] text-[#111214] transition hover:bg-white disabled:bg-white/[0.1] disabled:text-zinc-500"
+                className="flex h-9 shrink-0 items-center gap-1 rounded-xl bg-teal-300 px-3 text-xs font-semibold text-zinc-950 hover:bg-teal-200 disabled:bg-white/10 disabled:text-zinc-400"
               >
+                {isFinished ? "Enviar pedido" : isPreStart ? "Enviar" : "Registrar nota"}
                 <ArrowUp className="h-4 w-4" />
               </button>
             </form>
+            <p className="mx-auto mt-1.5 max-w-3xl px-1 text-xs text-zinc-400">
+              {publishing
+                ? "Aguarde o fim da publicação para continuar."
+                : isFinished
+                  ? sandbox
+                    ? "Enviar inicia outra simulação. Para trabalhar nos arquivos, selecione Agentes reais."
+                    : "Enviar inicia um novo pedido nesta conversa. Use Shift + Enter para quebrar a linha."
+                  : isPreStart
+                    ? "Confirme a tarefa e a pasta acima para iniciar."
+                    : isAwaitingApproval
+                      ? "Para mudar o resultado, descreva o ajuste acima e clique em Solicitar ajustes."
+                      : "A nota fica no histórico e não inicia outro pedido."}
+            </p>
           </div>
         </div>
 
-        <aside className="hidden min-h-0 flex-col gap-3.5 overflow-y-auto border-l border-white/[0.07] bg-[#131417] p-4 xl:flex">
-          <section className="rounded-2xl border border-white/[0.07] bg-[#17181c] p-3.5">
-            <h3 className="text-xs font-medium text-zinc-300">Agentes deste trabalho</h3>
-            <dl className="mt-2.5 space-y-1.5 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <dt className="text-zinc-500">Planejamento</dt>
-                <dd className="font-medium text-zinc-200">{providerLabel(job.roleAssignments.plan)}</dd>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <dt className="text-zinc-500">Implementação</dt>
-                <dd className="font-medium text-zinc-200">{providerLabel(job.roleAssignments.implement)}</dd>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <dt className="text-zinc-500">Revisão</dt>
-                <dd className="font-medium text-zinc-200">{providerLabel(job.roleAssignments.review)}</dd>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <dt className="text-zinc-500">Avaliação</dt>
-                <dd className="font-medium text-zinc-200">{providerLabel(job.roleAssignments.evaluate)}</dd>
-              </div>
-            </dl>
-          </section>
+        {showDetails && (
+          <aside
+            aria-label="Detalhes do trabalho"
+            className="hidden min-h-0 flex-col gap-3.5 overflow-y-auto border-l border-white/[0.07] bg-[#131417] p-4 md:flex"
+          >
+            <section className="rounded-2xl border border-white/[0.07] bg-[#17181c] p-3.5">
+              <h3 className="text-xs font-medium text-zinc-300">Agentes deste trabalho</h3>
+              <dl className="mt-2.5 space-y-1.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-zinc-500">Planejamento</dt>
+                  <dd className="font-medium text-zinc-200">{providerLabel(job.roleAssignments.plan)}</dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-zinc-500">Implementação</dt>
+                  <dd className="font-medium text-zinc-200">{providerLabel(job.roleAssignments.implement)}</dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-zinc-500">Revisão</dt>
+                  <dd className="font-medium text-zinc-200">{providerLabel(job.roleAssignments.review)}</dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-zinc-500">Avaliação</dt>
+                  <dd className="font-medium text-zinc-200">{providerLabel(job.roleAssignments.evaluate)}</dd>
+                </div>
+              </dl>
+            </section>
 
-          <section className="rounded-2xl border border-white/[0.07] bg-[#17181c] p-3.5">
-            <h3 className="flex items-center gap-2 text-xs font-medium text-zinc-300">
-              <FileCode2 className="h-3.5 w-3.5 text-violet-300" />
-              Arquivos alterados ({changedFiles.length})
-            </h3>
-            {changedFiles.length === 0 ? (
-              <p className="mt-2 text-xs text-zinc-500">Nenhum arquivo registrado ainda.</p>
-            ) : (
-              <ul className="mt-2.5 space-y-2">
-                {changedFiles.map((file) => (
-                  <li key={file.id} className="rounded-xl border border-white/[0.06] bg-[#111214] p-2.5 text-xs">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-mono text-[10px] uppercase text-blue-300">{file.changeType}</span>
-                      <code className="truncate font-mono text-zinc-200">{file.filePath}</code>
-                    </div>
-                    <p className="mt-0.5 text-[11px] text-zinc-400">{file.summary}</p>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+            <section className="rounded-2xl border border-white/[0.07] bg-[#17181c] p-3.5">
+              <h3 className="flex items-center gap-2 text-xs font-medium text-zinc-300">
+                <FileCode2 className="h-3.5 w-3.5 text-violet-300" />
+                Arquivos alterados ({changedFiles.length})
+              </h3>
+              {changedFiles.length === 0 ? (
+                <p className="mt-2 text-xs text-zinc-500">Nenhum arquivo registrado ainda.</p>
+              ) : (
+                <ul className="mt-2.5 space-y-2">
+                  {changedFiles.map((file) => (
+                    <li key={file.id} className="rounded-xl border border-white/[0.06] bg-[#111214] p-2.5 text-xs">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono text-[10px] uppercase text-blue-300">{file.changeType}</span>
+                        <code className="truncate font-mono text-zinc-200">{file.filePath}</code>
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-zinc-400">{file.summary}</p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
 
-          <section className="rounded-2xl border border-white/[0.07] bg-[#17181c] p-3.5">
-            <h3 className="flex items-center gap-2 text-xs font-medium text-zinc-300">
-              <Terminal className="h-3.5 w-3.5 text-emerald-300" />
-              Testes ({testResults.length})
-            </h3>
-            {testResults.length === 0 ? (
-              <p className="mt-2 text-xs text-zinc-500">Os resultados aparecerão após a etapa de implementação.</p>
-            ) : (
-              <ul className="mt-2.5 space-y-2">
-                {testResults.map((result) => (
-                  <li key={result.id} className="rounded-xl border border-white/[0.06] bg-[#111214] p-2.5 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <code className="truncate font-mono text-zinc-200">{result.command}</code>
-                      <span
-                        className={
-                          result.status === "passed"
-                            ? "rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300"
-                            : "rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-medium text-rose-300"
-                        }
-                      >
-                        {result.status.toUpperCase()}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-[11px] text-zinc-400">
-                      {result.passedCount} aprovados · {result.failedCount} falhas
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+            <section className="rounded-2xl border border-white/[0.07] bg-[#17181c] p-3.5">
+              <h3 className="flex items-center gap-2 text-xs font-medium text-zinc-300">
+                <Terminal className="h-3.5 w-3.5 text-emerald-300" />
+                Testes ({testResults.length})
+              </h3>
+              {testResults.length === 0 ? (
+                <p className="mt-2 text-xs text-zinc-500">Os resultados aparecerão após a etapa de implementação.</p>
+              ) : (
+                <ul className="mt-2.5 space-y-2">
+                  {testResults.map((result) => (
+                    <li key={result.id} className="rounded-xl border border-white/[0.06] bg-[#111214] p-2.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <code className="truncate font-mono text-zinc-200">{result.command}</code>
+                        <span
+                          className={
+                            result.status === "passed"
+                              ? "rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300"
+                              : "rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-medium text-rose-300"
+                          }
+                        >
+                          {result.status.toUpperCase()}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11px] text-zinc-400">
+                        {result.passedCount} aprovados · {result.failedCount} falhas
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
 
-          <section className="rounded-2xl border border-white/[0.07] bg-[#17181c] p-3.5">
-            <h3 className="flex items-center gap-2 text-xs font-medium text-zinc-300">
-              <ShieldCheck className="h-3.5 w-3.5 text-teal-300" />
-              Revisões ({reviews.length})
-            </h3>
-            {reviews.length === 0 ? (
-              <p className="mt-2 text-xs text-zinc-500">A revisão de regressões aparecerá aqui.</p>
-            ) : (
-              <ul className="mt-2.5 space-y-2">
-                {reviews.map((review) => (
-                  <li key={review.id} className="rounded-xl border border-white/[0.06] bg-[#111214] p-2.5 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium text-zinc-200">
-                        Rodada {review.round} · {providerLabel(review.reviewer)}
-                      </span>
-                      <span
-                        className={
-                          review.verdict === "approved"
-                            ? "rounded bg-teal-500/15 px-1.5 py-0.5 text-[10px] font-medium text-teal-300"
-                            : "rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300"
-                        }
-                      >
-                        {review.verdict === "approved" ? "APROVADA" : "AJUSTES"}
-                      </span>
-                    </div>
-                    <p className="mt-1 line-clamp-3 text-[11px] text-zinc-400">{review.summary}</p>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        </aside>
+            <section className="rounded-2xl border border-white/[0.07] bg-[#17181c] p-3.5">
+              <h3 className="flex items-center gap-2 text-xs font-medium text-zinc-300">
+                <ShieldCheck className="h-3.5 w-3.5 text-teal-300" />
+                Revisões ({reviews.length})
+              </h3>
+              {reviews.length === 0 ? (
+                <p className="mt-2 text-xs text-zinc-500">A revisão de regressões aparecerá aqui.</p>
+              ) : (
+                <ul className="mt-2.5 space-y-2">
+                  {reviews.map((review) => (
+                    <li key={review.id} className="rounded-xl border border-white/[0.06] bg-[#111214] p-2.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium text-zinc-200">
+                          Rodada {review.round} · {providerLabel(review.reviewer)}
+                        </span>
+                        <span
+                          className={
+                            review.verdict === "approved"
+                              ? "rounded bg-teal-500/15 px-1.5 py-0.5 text-[10px] font-medium text-teal-300"
+                              : "rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300"
+                          }
+                        >
+                          {review.verdict === "approved" ? "APROVADA" : "AJUSTES"}
+                        </span>
+                      </div>
+                      <p className="mt-1 line-clamp-3 text-[11px] text-zinc-400">{review.summary}</p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </aside>
+        )}
       </div>
 
       <DeleteJobDialog
@@ -807,9 +930,28 @@ export function JobWorkspacePage({
   );
 }
 
+function conversationText(event: JobDetail["timeline"][number], pendingId: string | undefined, preStart: boolean) {
+  const { kind, metadata, body, stage } = event;
+  if (kind === "user_message" && (preStart || stage !== "intake")) return body;
+  if (kind === "decision" && stage === "intake") {
+    if (typeof metadata.task === "string") return metadata.task;
+    // Older jobs stored the confirmed request only inside the formatted event.
+    if (metadata.followUp) return body.slice(body.indexOf("\n") + 1);
+    return body.match(/\nTarefa: ([\s\S]*?)\nAgentes: /u)?.[1];
+  }
+  if (kind === "approval_request" && metadata.approvalId !== pendingId) {
+    if (body.startsWith("Projeto: ") && body.includes("\nAgentes usados:"))
+      return "Simulação concluída. O relatório completo está no registro.";
+    return body;
+  }
+  if (kind === "approval_response" || kind === "stage_interrupted") return body;
+  if (kind === "system_notice" && !metadata.executionMode) return body;
+  if (metadata.githubPublish) return body;
+  return null;
+}
+
 function matchesFilter(kind: JobTimelineEventKind, filter: TimelineFilter): boolean {
   if (filter === "all") return true;
-  if (filter === "conversation") return kind === "user_message" || kind === "agent_message" || kind === "decision";
   if (filter === "actions") {
     return (
       kind === "agent_action" || kind === "stage_started" || kind === "stage_completed" || kind === "stage_interrupted"

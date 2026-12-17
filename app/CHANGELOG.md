@@ -6,6 +6,21 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.4] - 2026-12-17
+
+### Changed
+
+- ReactBot shows the active agent above the conversation and keeps the message box at the bottom.
+  Expand each stage summary or open the full activity log to inspect the work.
+- Projects now expand to show their jobs. Simulation and live execution have clearer labels.
+- Send a follow-up to reopen an approved or completed job. Planning can answer questions
+  without starting implementation or requesting approval.
+
+### Fixed
+
+- The Antigravity rings prioritize the Gemini five-hour and weekly limits.
+- Follow-ups keep previous results in the history and isolate the new request's stage data.
+
 ## [0.91.3] - 2026-12-17
 
 ### Changed

@@ -18,22 +18,18 @@ import {
   type JobSummary,
   type JobWorkflowRole,
   type JobWorkspaceOverview,
+  jobProviderDisplayName,
   type ListJobsInput,
+  normalizeRoleAssignments,
   type SendJobMessageInput,
   type SetJobExecutionModeInput,
   type SetJobFolderInput,
   type SetJobGitHubRepoInput,
   type SetJobRoleAssignmentsInput,
   type SetProjectGitHubRepoInput,
-  normalizeRoleAssignments,
-  jobProviderDisplayName,
 } from "@openbot/contracts/ipc-jobs";
 import { JobDatabase } from "./job-database";
-import {
-  type JobStageContext,
-  type JobStageExecutor,
-  LocalSandboxStageExecutor,
-} from "./job-executor";
+import { type JobStageContext, type JobStageExecutor, LocalSandboxStageExecutor } from "./job-executor";
 
 const execFileAsync = promisify(execFile);
 
@@ -89,8 +85,7 @@ export class JobService {
     for (const listener of this.#listeners) {
       try {
         listener(event);
-      } catch {
-      }
+      } catch {}
     }
   }
 
@@ -129,7 +124,7 @@ export class JobService {
     for (const role of JOB_WORKFLOW_ROLES) {
       const providerId = roleAssignments[role];
       const status = availability.find((entry) => entry.providerId === providerId);
-      if (!status || !status.available) {
+      if (!status?.available) {
         problems.push({
           role,
           providerId,
@@ -312,12 +307,7 @@ export class JobService {
     const existing = this.db.getProjectById(input.projectId);
     if (!existing) throw new Error(`Projeto não encontrado: ${input.projectId}`);
     const now = this.#now();
-    const updated = this.db.setProjectGitHubRepo(
-      input.projectId,
-      input.repoFullName,
-      input.repoPrivate ?? null,
-      now,
-    );
+    const updated = this.db.setProjectGitHubRepo(input.projectId, input.repoFullName, input.repoPrivate ?? null, now);
     if (!updated) throw new Error(`Projeto não encontrado: ${input.projectId}`);
     this.#emit({ type: "workspace-updated" });
     return updated;
@@ -434,7 +424,10 @@ export class JobService {
     const coordinatorId = job.roleAssignments.plan;
     const coordinatorLabel = jobProviderDisplayName(coordinatorId);
 
+    let reopened = false;
     this.db.transaction(() => {
+      reopened = this.#reopenWithFollowUp(job, text, now);
+      if (reopened) return;
       this.db.appendTimelineEvent({
         jobId: job.id,
         kind: "user_message",
@@ -490,12 +483,18 @@ export class JobService {
       }
     });
 
+    if (reopened) {
+      this.#emit({ type: "workspace-updated", jobId: job.id });
+      this.#launchPipeline(job.id, "gpt_plan");
+      return this.getJob(job.id);
+    }
     this.#emit({ type: "job-updated", jobId: job.id });
     return this.getJob(job.id);
   }
 
   setExecutionMode(input: SetJobExecutionModeInput): JobDetail {
     const job = this.#requireJob(input.jobId);
+    if (job.executionMode === input.executionMode) return this.getJob(job.id);
     if (job.status === "running") {
       throw new Error("Não é possível trocar o modo de execução enquanto uma etapa está em andamento.");
     }
@@ -562,7 +561,9 @@ export class JobService {
       const chosenRepoPrivate =
         input.githubRepoFullName !== undefined
           ? (input.githubRepoPrivate ?? null)
-          : (job.githubRepoFullName ? job.githubRepoPrivate : project.githubRepoPrivate);
+          : job.githubRepoFullName
+            ? job.githubRepoPrivate
+            : project.githubRepoPrivate;
       if (!project.githubRepoFullName && chosenRepo) {
         project = this.db.setProjectGitHubRepo(project.id, chosenRepo, chosenRepoPrivate, now) ?? project;
       }
@@ -602,6 +603,7 @@ export class JobService {
         metadata: {
           projectId: project.id,
           folderPath: project.folderPath,
+          task: finalTask,
           executionMode,
           roleAssignments,
           githubRepoFullName: chosenRepo,
@@ -683,12 +685,9 @@ export class JobService {
     const note = input.note?.trim() || null;
 
     if (input.approved) {
-      const targetRepo =
-        input.githubRepoFullName !== undefined ? input.githubRepoFullName : job.githubRepoFullName;
+      const targetRepo = input.githubRepoFullName !== undefined ? input.githubRepoFullName : job.githubRepoFullName;
       const targetRepoPrivate =
-        input.githubRepoFullName !== undefined
-          ? (input.githubRepoPrivate ?? null)
-          : job.githubRepoPrivate;
+        input.githubRepoFullName !== undefined ? (input.githubRepoPrivate ?? null) : job.githubRepoPrivate;
       const shouldPublish = Boolean(input.publishToGitHub && targetRepo);
 
       this.db.transaction(() => {
@@ -820,6 +819,73 @@ export class JobService {
     return job;
   }
 
+  #finishWithNothingToDo(
+    jobId: string,
+    providerId: JobSummary["roleAssignments"]["plan"],
+    providerLabel: string,
+    answer: string,
+  ): void {
+    const now = this.#now();
+    this.db.transaction(() => {
+      this.db.updateJob(jobId, {
+        status: "completed",
+        currentStage: null,
+        interruptedStage: null,
+        completedAt: now,
+        updatedAt: now,
+      });
+      this.db.appendTimelineEvent({
+        jobId,
+        kind: "system_notice",
+        actor: providerId,
+        stage: "gpt_plan",
+        title: "Resposta do planejamento",
+        body: answer,
+        metadata: { nothingToDo: true, providerId, providerLabel },
+        createdAt: now,
+      });
+    });
+    this.#emit({ type: "workspace-updated", jobId });
+  }
+
+  #reopenWithFollowUp(job: JobSummary, text: string, now: string): boolean {
+    if (job.status !== "approved" && job.status !== "completed") return false;
+    if (job.githubPublishStatus === "publishing") {
+      throw new Error("Aguarde a publicação no GitHub antes de iniciar outro pedido.");
+    }
+    if (!job.projectPath || !job.confirmedAt) return false;
+    const unavailable = this.#findUnavailableRoles(job.roleAssignments, job.executionMode);
+    if (unavailable.length > 0) {
+      const details = unavailable
+        .map((item) => `${WORKFLOW_ROLE_LABELS[item.role]}: ${item.label} (${item.reason})`)
+        .join("; ");
+      throw new Error(`Não é possível continuar porque há provedor(es) indisponível(is): ${details}.`);
+    }
+    this.db.updateJob(job.id, {
+      githubPublishStatus: null,
+      githubPublishSummary: null,
+      taskDescription: text,
+      draftTask: text,
+      status: "running",
+      currentStage: "gpt_plan",
+      interruptedStage: null,
+      revisionRound: 1,
+      completedAt: null,
+      updatedAt: now,
+    });
+    this.db.appendTimelineEvent({
+      jobId: job.id,
+      kind: "decision",
+      actor: "user",
+      stage: "intake",
+      title: "Novo pedido neste trabalho",
+      body: `Continuando o trabalho com um novo pedido:\n${text}`,
+      metadata: { followUp: true, task: text, executionMode: job.executionMode },
+      createdAt: now,
+    });
+    return true;
+  }
+
   #launchPipeline(jobId: string, startStage: JobStageId, initialCorrections: string[] = []): void {
     const existing = this.#activeRuns.get(jobId);
     if (existing) existing.abort.abort();
@@ -866,10 +932,6 @@ export class JobService {
       if (!executor.runGitHubPublish) {
         throw new Error("Executor atual não oferece suporte à publicação no GitHub.");
       }
-      const stageRuns = this.db.listStageRuns(jobId);
-      const latestPlanRun = [...stageRuns]
-        .reverse()
-        .find((run) => run.stage === "gpt_plan" && run.status === "completed");
       const result = await executor.runGitHubPublish({
         job,
         projectName: job.projectName,
@@ -879,11 +941,8 @@ export class JobService {
         providerId: publisherId,
         providerLabel: publisherLabel,
         roleAssignments: job.roleAssignments,
-        planSummary: latestPlanRun?.outputSummary ?? job.taskDescription,
+        ...this.#requestContext(job),
         correctionNotes: [],
-        changedFiles: this.db.listChangedFiles(jobId),
-        testResults: this.db.listTestResults(jobId),
-        latestReview: this.db.listReviewReports(jobId).at(-1) ?? null,
         sessionMap: this.db.getSessionMap(jobId),
         saveSessionMap: (next) => this.db.setSessionMap(jobId, next, this.#now()),
         recordAction: (actor, title, body, metadata) => {
@@ -958,6 +1017,20 @@ export class JobService {
     }
   }
 
+  #requestContext(job: JobSummary, planning = false) {
+    const runs = planning ? [] : this.db.listStageRuns(job.id);
+    const start = runs.map((run) => run.stage).lastIndexOf("gpt_plan");
+    const ids = new Set(runs.slice(start).map((run) => run.id));
+    const belongsToRequest = (item: { stageRunId: string | null }) =>
+      item.stageRunId !== null && ids.has(item.stageRunId);
+    return {
+      planSummary: runs[start]?.outputSummary ?? job.taskDescription,
+      changedFiles: this.db.listChangedFiles(job.id).filter(belongsToRequest),
+      testResults: this.db.listTestResults(job.id).filter(belongsToRequest),
+      latestReview: this.db.listReviewReports(job.id).filter(belongsToRequest).at(-1) ?? null,
+    };
+  }
+
   async #runPipeline(
     jobId: string,
     startStage: JobStageId,
@@ -971,31 +1044,21 @@ export class JobService {
       while (!signal.aborted && !this.#disposed) {
         const job = this.db.getJobSummary(jobId);
         if (!job?.projectPath || !job.projectName) return;
+        const { projectName, projectPath } = job;
         const executor = this.#executorFor(job.executionMode);
-        const stageRuns = this.db.listStageRuns(jobId);
-        const latestPlanRun = [...stageRuns]
-          .reverse()
-          .find((run) => run.stage === "gpt_plan" && run.status === "completed");
-        const changedFiles = this.db.listChangedFiles(jobId);
-        const testResults = this.db.listTestResults(jobId);
-        const reviews = this.db.listReviewReports(jobId);
-
         const makeContext = (stageRole: JobWorkflowRole): JobStageContext => {
           const providerId = job.roleAssignments[stageRole];
           return {
             job,
-            projectName: job.projectName as string,
-            projectPath: job.projectPath as string,
+            projectName,
+            projectPath,
             round: job.revisionRound,
             stageRole,
             providerId,
             providerLabel: jobProviderDisplayName(providerId),
             roleAssignments: job.roleAssignments,
-            planSummary: latestPlanRun?.outputSummary ?? job.taskDescription,
+            ...this.#requestContext(job, stage === "gpt_plan"),
             correctionNotes,
-            changedFiles,
-            testResults,
-            latestReview: reviews.at(-1) ?? null,
             sessionMap: this.db.getSessionMap(jobId),
             saveSessionMap: (next) => this.db.setSessionMap(jobId, next, this.#now()),
             recordAction: (actor, title, body, metadata) => {
@@ -1035,7 +1098,12 @@ export class JobService {
             stage: "gpt_plan",
             title: `Etapa 1 · Coordenação e planejamento (${ctx.providerLabel})`,
             body: `${ctx.providerLabel} investigando o projeto ${job.projectName} (${job.projectPath}) para montar o plano de execução.`,
-            metadata: { stageRunId: run.id, round: job.revisionRound, providerId: ctx.providerId, providerLabel: ctx.providerLabel },
+            metadata: {
+              stageRunId: run.id,
+              round: job.revisionRound,
+              providerId: ctx.providerId,
+              providerLabel: ctx.providerLabel,
+            },
             createdAt: startedAt,
           });
           this.#emit({ type: "job-updated", jobId });
@@ -1057,12 +1125,17 @@ export class JobService {
                 stageRunId: run.id,
                 providerId: ctx.providerId,
                 providerLabel: ctx.providerLabel,
+                nothingToDo: result.nothingToDo,
                 inspectedFiles: result.inspectedFiles,
                 targetFiles: result.targetFiles,
               },
               createdAt: doneAt,
             });
           });
+          if (result.nothingToDo) {
+            this.#finishWithNothingToDo(jobId, ctx.providerId, ctx.providerLabel, result.planMarkdown);
+            return;
+          }
           this.#emit({ type: "job-updated", jobId });
           stage = "claude_implement";
           continue;
@@ -1090,7 +1163,12 @@ export class JobService {
               correctionNotes.length > 0
                 ? `${ctx.providerLabel} aplicando correções e reexecutando testes em ${job.projectName}.`
                 : `${ctx.providerLabel} executando o plano e rodando testes em ${job.projectName}.`,
-            metadata: { stageRunId: run.id, round: job.revisionRound, providerId: ctx.providerId, providerLabel: ctx.providerLabel },
+            metadata: {
+              stageRunId: run.id,
+              round: job.revisionRound,
+              providerId: ctx.providerId,
+              providerLabel: ctx.providerLabel,
+            },
             createdAt: startedAt,
           });
           this.#emit({ type: "job-updated", jobId });
@@ -1115,8 +1193,16 @@ export class JobService {
               actor: ctx.providerId,
               stage: "claude_implement",
               title: `${ctx.providerLabel} registrou ${savedFiles.length} arquivo(s) alterado(s)`,
-              body: savedFiles.map((file) => `${file.changeType.toUpperCase()}: ${file.filePath} — ${file.summary}`).join("\n"),
-              metadata: { stageRunId: run.id, round: job.revisionRound, files: savedFiles, providerId: ctx.providerId, providerLabel: ctx.providerLabel },
+              body: savedFiles
+                .map((file) => `${file.changeType.toUpperCase()}: ${file.filePath} — ${file.summary}`)
+                .join("\n"),
+              metadata: {
+                stageRunId: run.id,
+                round: job.revisionRound,
+                files: savedFiles,
+                providerId: ctx.providerId,
+                providerLabel: ctx.providerLabel,
+              },
               createdAt: doneAt,
             });
 
@@ -1127,7 +1213,13 @@ export class JobService {
               stage: "claude_implement",
               title: `Testes (${savedTest.status === "passed" ? "aprovados" : savedTest.status}): ${savedTest.command}`,
               body: savedTest.output,
-              metadata: { stageRunId: run.id, round: job.revisionRound, testResult: savedTest, providerId: ctx.providerId, providerLabel: ctx.providerLabel },
+              metadata: {
+                stageRunId: run.id,
+                round: job.revisionRound,
+                testResult: savedTest,
+                providerId: ctx.providerId,
+                providerLabel: ctx.providerLabel,
+              },
               createdAt: doneAt,
             });
 
@@ -1138,7 +1230,12 @@ export class JobService {
               stage: "claude_implement",
               title: `Implementação concluída por ${ctx.providerLabel} (rodada ${job.revisionRound})`,
               body: result.summary,
-              metadata: { stageRunId: run.id, round: job.revisionRound, providerId: ctx.providerId, providerLabel: ctx.providerLabel },
+              metadata: {
+                stageRunId: run.id,
+                round: job.revisionRound,
+                providerId: ctx.providerId,
+                providerLabel: ctx.providerLabel,
+              },
               createdAt: doneAt,
             });
           });
@@ -1155,7 +1252,7 @@ export class JobService {
             stage: "antigravity_review",
             actor: ctx.providerId,
             round: job.revisionRound,
-            inputSummary: `Revisão de ${changedFiles.length} arquivo(s) alterado(s)`,
+            inputSummary: `Revisão de ${ctx.changedFiles.length} arquivo(s) alterado(s)`,
             startedAt,
           });
           this.db.updateJob(jobId, { currentStage: "antigravity_review", status: "running", updatedAt: startedAt });
@@ -1166,7 +1263,12 @@ export class JobService {
             stage: "antigravity_review",
             title: `Etapa 3 · Revisão e busca de regressões (${ctx.providerLabel} · rodada ${job.revisionRound})`,
             body: `${ctx.providerLabel} inspecionando alterações e riscos de regressão na pasta ${job.projectPath}.`,
-            metadata: { stageRunId: run.id, round: job.revisionRound, providerId: ctx.providerId, providerLabel: ctx.providerLabel },
+            metadata: {
+              stageRunId: run.id,
+              round: job.revisionRound,
+              providerId: ctx.providerId,
+              providerLabel: ctx.providerLabel,
+            },
             createdAt: startedAt,
           });
           this.#emit({ type: "job-updated", jobId });
@@ -1199,7 +1301,13 @@ export class JobService {
                   ? `Revisão de ${ctx.providerLabel} aprovada (rodada ${job.revisionRound})`
                   : `${ctx.providerLabel} encontrou ${savedReview.findings.length} ponto(s) na rodada ${job.revisionRound}`,
               body: savedReview.summary,
-              metadata: { stageRunId: run.id, round: job.revisionRound, review: savedReview, providerId: ctx.providerId, providerLabel: ctx.providerLabel },
+              metadata: {
+                stageRunId: run.id,
+                round: job.revisionRound,
+                review: savedReview,
+                providerId: ctx.providerId,
+                providerLabel: ctx.providerLabel,
+              },
               createdAt: doneAt,
             });
           });
@@ -1229,7 +1337,12 @@ export class JobService {
             stage: "gpt_evaluate",
             title: `Etapa 4 · Avaliação da revisão (${ctx.providerLabel} · rodada ${job.revisionRound})`,
             body: `${ctx.providerLabel} analisando os achados de ${reviewerLabel} e decidindo se são necessárias correções antes da aprovação.`,
-            metadata: { stageRunId: run.id, round: job.revisionRound, providerId: ctx.providerId, providerLabel: ctx.providerLabel },
+            metadata: {
+              stageRunId: run.id,
+              round: job.revisionRound,
+              providerId: ctx.providerId,
+              providerLabel: ctx.providerLabel,
+            },
             createdAt: startedAt,
           });
           this.#emit({ type: "job-updated", jobId });
@@ -1350,7 +1463,7 @@ export class JobService {
   }
 }
 
-export function stageDisplayName(stage: JobStageId): string {
+export function stageDisplayName(stage: JobStageId) {
   switch (stage) {
     case "gpt_plan":
       return "Coordenação e planejamento";
@@ -1384,7 +1497,9 @@ export function projectNameFromPath(folderPath: string): string {
 
 export function parseGitHubRepoFromRemoteUrl(rawUrl: string): string | null {
   const trimmed = rawUrl.trim();
-  const httpsMatch = trimmed.match(/^https?:\/\/(?:[^@]+@)?github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?\/?$/iu);
+  const httpsMatch = trimmed.match(
+    /^https?:\/\/(?:[^@]+@)?github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?\/?$/iu,
+  );
   if (httpsMatch?.[1]) return httpsMatch[1];
   const sshMatch = trimmed.match(/^git@github\.com:([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?$/iu);
   if (sshMatch?.[1]) return sshMatch[1];

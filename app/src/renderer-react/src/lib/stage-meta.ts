@@ -1,4 +1,4 @@
-import type { AgentProviderId } from "@openbot/contracts/agent-providers";
+import { isAgentProvider } from "@openbot/contracts/agent-providers";
 import {
   JOB_PROVIDER_DISPLAY_NAMES,
   type JobAgentRole,
@@ -112,6 +112,11 @@ export const STATUS_META: Record<JobStatus, { label: string; badgeClass: string;
     badgeClass: "bg-emerald-500/15 text-emerald-200 border-emerald-400/30",
     dotClass: "bg-emerald-400",
   },
+  completed: {
+    label: "Concluído",
+    badgeClass: "bg-emerald-500/10 text-emerald-200 border-emerald-400/20",
+    dotClass: "bg-emerald-400",
+  },
   failed: {
     label: "Falhou · Retomar",
     badgeClass: "bg-rose-500/15 text-rose-200 border-rose-400/30",
@@ -128,7 +133,7 @@ export function providerLabel(providerId: string): string {
   if (providerId === "gpt" || providerId === "codex") return "GPT (Codex)";
   if (providerId === "user") return "Você";
   if (providerId === "system") return "Sistema";
-  return JOB_PROVIDER_DISPLAY_NAMES[providerId as AgentProviderId] ?? providerId;
+  return isAgentProvider(providerId) ? (JOB_PROVIDER_DISPLAY_NAMES[providerId] ?? providerId) : providerId;
 }
 
 export function actorMeta(actor: JobAgentRole): { label: string; pillClass: string; borderClass: string } {

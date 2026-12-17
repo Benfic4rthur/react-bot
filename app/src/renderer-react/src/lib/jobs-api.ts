@@ -20,6 +20,8 @@ import type {
   SetJobRoleAssignmentsInput,
   SetProjectGitHubRepoInput,
 } from "@openbot/contracts/ipc-jobs";
+import type { OpenBotGitHubWindow } from "./github-api";
+import type { OpenBotProvidersWindow } from "./providers-api";
 
 export interface JobsApi {
   getWorkspace(): Promise<JobWorkspaceOverview>;
@@ -50,9 +52,8 @@ export interface JobsApi {
 
 declare global {
   interface Window {
-    openbot?: {
-      jobs?: JobsApi;
-    };
+    openbot?: { jobs?: JobsApi } & NonNullable<OpenBotProvidersWindow["openbot"]> &
+      NonNullable<OpenBotGitHubWindow["openbot"]>;
   }
 }
 

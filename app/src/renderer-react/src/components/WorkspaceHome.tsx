@@ -4,20 +4,7 @@ import type {
   JobSummary,
   ReactBotUpdateState,
 } from "@openbot/contracts/ipc-jobs";
-import {
-  ArrowRight,
-  Clock,
-  Folder,
-  FolderOpen,
-  Gauge,
-  Globe,
-  Lock,
-  Pencil,
-  Plus,
-  RefreshCw,
-  Search,
-  Trash2,
-} from "lucide-react";
+import { ArrowRight, ChevronRight, Clock, Folder, Gauge, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { GitHubConnectorRepository, GitHubConnectorStatus } from "../lib/github-api";
 import {
@@ -36,7 +23,7 @@ import {
 } from "../lib/stage-meta";
 import { AgentAvatar, QuotaRing } from "./AgentAvatar";
 import { DeleteJobDialog } from "./DeleteJobDialog";
-import { GitHubMark, GitHubRepoPicker } from "./GitHubRepoPicker";
+import { GitHubRepoPicker } from "./GitHubRepoPicker";
 import { UpdateHeaderControl } from "./UpdateHeaderControl";
 
 interface WorkspaceHomeProps {
@@ -127,7 +114,7 @@ export function WorkspaceHome({
   const visibleJobs = jobs.filter((job) => {
     if (selectedProjectId && job.projectId !== selectedProjectId) return false;
     if (filterTab === "active") {
-      if (job.status === "approved" || job.status === "cancelled") return false;
+      if (job.status === "approved" || job.status === "completed" || job.status === "cancelled") return false;
     }
     if (filterTab === "approval" && job.status !== "awaiting_approval") return false;
     if (normalizedQuery) {
@@ -147,6 +134,57 @@ export function WorkspaceHome({
           : actorForStage(job.currentStage, job.roleAssignments),
       ),
   );
+
+  const [collapsedProjectIds, setCollapsedProjectIds] = useState<ReadonlySet<string>>(new Set());
+
+  function toggleProject(projectId: string) {
+    setCollapsedProjectIds((current) => {
+      const next = new Set(current);
+      if (next.has(projectId)) next.delete(projectId);
+      else next.add(projectId);
+      return next;
+    });
+  }
+
+  const treeJobs = jobs.filter((job) => {
+    if (
+      filterTab === "active" &&
+      (job.status === "approved" || job.status === "completed" || job.status === "cancelled")
+    )
+      return false;
+    if (filterTab === "approval" && job.status !== "awaiting_approval") return false;
+    if (normalizedQuery) {
+      const hay =
+        `${job.title} ${job.projectName ?? ""} ${job.projectPath ?? ""} ${job.lastEventPreview ?? ""}`.toLowerCase();
+      if (!hay.includes(normalizedQuery)) return false;
+    }
+    return true;
+  });
+  const knownProjectIds = new Set(projects.map((project) => project.id));
+  const orphanJobs = treeJobs.filter((job) => !job.projectId || !knownProjectIds.has(job.projectId));
+
+  function renderJobRow(job: JobSummary) {
+    const status = STATUS_META[job.status];
+    const stageActor = actorForStage(job.currentStage, job.roleAssignments);
+    return (
+      <button
+        key={job.id}
+        type="button"
+        onClick={() => onOpenJob(job.id)}
+        onContextMenu={(event) => openJobContextMenu(event, job)}
+        title="Clique para abrir · Botão direito para opções"
+        className="group flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition hover:bg-white/[0.06]"
+      >
+        <AgentAvatar
+          agent={stageActor}
+          size={18}
+          mood={job.status === "running" || job.githubPublishStatus === "publishing" ? "working" : "idle"}
+        />
+        <span className="min-w-0 flex-1 truncate text-xs text-zinc-300 group-hover:text-white">{job.title}</span>
+        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${status.dotClass}`} title={status.label} />
+      </button>
+    );
+  }
 
   return (
     <div className="grid h-full min-h-0 grid-cols-1 bg-[#111214] lg:grid-cols-[288px_1fr]">
@@ -196,129 +234,92 @@ export function WorkspaceHome({
           ))}
         </div>
 
-        <div className="flex-1 space-y-1 overflow-y-auto px-2.5 pb-4">
-          <button
-            type="button"
-            onClick={() => onSelectProject(null)}
-            className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-medium transition ${
-              selectedProjectId === null ? "bg-white/[0.09] text-white" : "text-zinc-300 hover:bg-white/[0.04]"
-            }`}
-          >
-            <span className="inline-flex items-center gap-2.5">
-              <FolderOpen className="h-4 w-4 text-zinc-400" strokeWidth={1.6} />
-              Todos os projetos
-            </span>
-            <span className="rounded-md bg-white/[0.07] px-1.5 py-0.5 font-mono text-[11px] text-zinc-300">
-              {jobs.length}
-            </span>
-          </button>
-
-          <div className="px-2 pt-3 pb-1 text-[11px] font-medium text-zinc-500">
-            Projetos ({filteredProjects.length})
+        <div className="flex-1 space-y-0.5 overflow-y-auto px-2.5 pb-4">
+          <div className="flex items-center justify-between px-2 pt-1 pb-1.5 text-[11px] font-medium text-zinc-500">
+            <span>Projetos ({filteredProjects.length})</span>
+            {selectedProjectId !== null && (
+              <button
+                type="button"
+                onClick={() => onSelectProject(null)}
+                className="rounded-md px-1.5 py-0.5 text-[11px] text-zinc-400 transition hover:bg-white/[0.05] hover:text-zinc-200"
+              >
+                Ver todos
+              </button>
+            )}
           </div>
 
-          {filteredProjects.length === 0 ? (
+          {filteredProjects.length === 0 && orphanJobs.length === 0 ? (
             <p className="px-3 py-2 text-xs leading-relaxed text-zinc-500">
               Escolha a pasta de um projeto ao criar um trabalho para ele aparecer agrupado aqui.
             </p>
           ) : (
             filteredProjects.map((project) => {
               const active = selectedProjectId === project.id;
+              const expanded = !collapsedProjectIds.has(project.id);
+              const projectJobs = treeJobs.filter((job) => job.projectId === project.id);
               return (
-                <section
-                  key={project.id}
-                  aria-label={project.name}
-                  className={`group rounded-xl border p-2.5 transition ${
-                    active
-                      ? "border-white/[0.14] bg-[#1e2026]"
-                      : "border-transparent bg-transparent hover:bg-white/[0.04]"
-                  }`}
-                >
-                  <button type="button" onClick={() => onSelectProject(project.id)} className="w-full text-left">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex min-w-0 items-center gap-2.5 text-sm font-medium text-zinc-100">
-                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#23262e] text-xs font-semibold text-blue-300">
-                          {project.name.slice(0, 2).toUpperCase()}
+                <section key={project.id} aria-label={project.name} className="rounded-xl">
+                  <div
+                    className={`group flex items-center gap-1 rounded-xl pr-1 transition ${
+                      active ? "bg-white/[0.09]" : "hover:bg-white/[0.04]"
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => toggleProject(project.id)}
+                      aria-expanded={expanded}
+                      aria-label={expanded ? `Recolher ${project.name}` : `Expandir ${project.name}`}
+                      className="flex h-8 w-6 shrink-0 items-center justify-center text-zinc-500 hover:text-zinc-200"
+                    >
+                      <ChevronRight className={`h-3.5 w-3.5 transition ${expanded ? "rotate-90" : ""}`} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSelectProject(project.id)}
+                      title={project.folderPath}
+                      className="flex min-w-0 flex-1 items-center gap-2 py-1.5 text-left"
+                    >
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#23262e] text-[10px] font-semibold text-blue-300">
+                        {project.name.slice(0, 2).toUpperCase()}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-zinc-100">
+                        {project.name}
+                      </span>
+                      {project.awaitingApprovalCount > 0 && (
+                        <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-200">
+                          {project.awaitingApprovalCount}
                         </span>
-                        <span className="truncate">{project.name}</span>
-                      </span>
-                      <span className="rounded-md bg-white/[0.07] px-1.5 py-0.5 font-mono text-[11px] text-zinc-300">
-                        {project.jobCount}
-                      </span>
-                    </div>
-                    <p className="mt-1.5 truncate pl-9 font-mono text-[11px] text-zinc-500" title={project.folderPath}>
-                      {project.folderPath}
-                    </p>
-                    {project.githubRepoFullName && (
-                      <div className="mt-1 flex items-center gap-1.5 pl-9 text-[10px] text-zinc-400">
-                        <GitHubMark className="h-3 w-3 shrink-0 text-zinc-400" />
-                        <span className="truncate font-mono">{project.githubRepoFullName}</span>
-                        {project.githubRepoPrivate === true && <Lock className="h-2.5 w-2.5 shrink-0 text-amber-300" />}
-                        {project.githubRepoPrivate === false && (
-                          <Globe className="h-2.5 w-2.5 shrink-0 text-emerald-300" />
-                        )}
-                      </div>
-                    )}
-                  </button>
-
-                  <div className="mt-2 flex items-center justify-between pl-9">
-                    <span className="text-[11px] text-zinc-400">
-                      {project.awaitingApprovalCount > 0
-                        ? `${project.awaitingApprovalCount} para aprovar`
-                        : `${project.activeJobCount} ativo(s)`}
-                    </span>
+                      )}
+                    </button>
                     <button
                       type="button"
                       onClick={() => onCreateJob(project.id)}
                       disabled={busy}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-300 opacity-80 hover:text-white hover:opacity-100"
+                      title={`Novo trabalho em ${project.name}`}
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-zinc-500 opacity-0 transition group-hover:opacity-100 hover:bg-white/[0.08] hover:text-zinc-100"
                     >
-                      <Plus className="h-3 w-3" />
-                      Novo
+                      <Plus className="h-3.5 w-3.5" />
                     </button>
                   </div>
+                  {expanded && (
+                    <div className="mt-0.5 ml-4 space-y-0.5 border-l border-white/[0.06] pl-2">
+                      {projectJobs.length === 0 ? (
+                        <p className="px-2 py-1 text-[11px] text-zinc-500">Nenhum trabalho</p>
+                      ) : (
+                        projectJobs.map(renderJobRow)
+                      )}
+                    </div>
+                  )}
                 </section>
               );
             })
           )}
 
-          {visibleJobs.length > 0 && (
-            <>
-              <div className="px-2 pt-4 pb-1 text-[11px] font-medium text-zinc-500">
-                Trabalhos ({visibleJobs.length})
-              </div>
-              <div className="space-y-0.5">
-                {visibleJobs.map((job) => {
-                  const status = STATUS_META[job.status];
-                  const stageActor = actorForStage(job.currentStage, job.roleAssignments);
-                  return (
-                    <button
-                      key={job.id}
-                      type="button"
-                      onClick={() => onOpenJob(job.id)}
-                      onContextMenu={(event) => openJobContextMenu(event, job)}
-                      title="Clique para abrir · Botão direito para opções"
-                      className="group flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition hover:bg-white/[0.06]"
-                    >
-                      <AgentAvatar
-                        agent={stageActor}
-                        size={20}
-                        mood={job.status === "running" || job.githubPublishStatus === "publishing" ? "working" : "idle"}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-xs font-medium text-zinc-200 group-hover:text-white">
-                          {job.title}
-                        </div>
-                        <div className="flex items-center gap-1.5 text-[10px] text-zinc-500">
-                          <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${status.dotClass}`} />
-                          <span className="truncate">{job.projectName ?? status.label}</span>
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </>
+          {orphanJobs.length > 0 && (
+            <section aria-label="Sem projeto" className="pt-2">
+              <div className="px-2 pb-1 text-[11px] font-medium text-zinc-500">Sem projeto</div>
+              <div className="space-y-0.5">{orphanJobs.map(renderJobRow)}</div>
+            </section>
           )}
         </div>
       </aside>

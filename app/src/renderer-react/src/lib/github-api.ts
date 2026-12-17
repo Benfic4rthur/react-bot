@@ -18,7 +18,7 @@ export interface GitHubBridgeApi {
   subscribe(listener: (status: GitHubConnectorStatus) => void): () => void;
 }
 
-interface OpenBotGitHubWindow {
+export interface OpenBotGitHubWindow {
   openbot?: {
     githubConnector?: {
       status?: () => Promise<GitHubConnectorStatus>;
@@ -35,7 +35,7 @@ interface OpenBotGitHubWindow {
 }
 
 export function resolveDesktopGitHubApi(): GitHubBridgeApi {
-  const host = window as unknown as OpenBotGitHubWindow;
+  const host: OpenBotGitHubWindow = window;
   const connector = () => host.openbot?.githubConnector;
 
   return {

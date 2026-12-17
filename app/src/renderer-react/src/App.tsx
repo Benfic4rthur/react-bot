@@ -557,10 +557,11 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
                   },
                 )
               }
-              onSendMessage={(text) =>
+              onSendMessage={(text, onSent) =>
                 void runAction(
                   () => api.sendMessage({ jobId: activeJob.job.id, text }),
                   (detail) => {
+                    onSent();
                     setActiveJob(detail);
                     void loadWorkspace();
                   },

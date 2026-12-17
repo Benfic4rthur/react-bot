@@ -64,7 +64,7 @@ export interface ProvidersBridgeApi {
   subscribe(listener: (update: ProvidersLiveUpdate) => void): () => void;
 }
 
-interface OpenBotExtendedWindow {
+export interface OpenBotProvidersWindow {
   openbot?: {
     agent?: {
       getStatus?: () => Promise<AgentStatus>;
@@ -119,7 +119,7 @@ export const CORE_PROVIDERS: ReadonlyArray<{
 ] as const;
 
 export function resolveDesktopProvidersApi(): ProvidersBridgeApi {
-  const host = window as unknown as OpenBotExtendedWindow;
+  const host: OpenBotProvidersWindow = window;
 
   return {
     async getStatus() {
@@ -167,10 +167,7 @@ export function resolveDesktopProvidersApi(): ProvidersBridgeApi {
               listener({ status: event.status, reloadUsage: true });
             } else if (event.type === "usage-changed") {
               listener({ usage: event.usage });
-            } else if (
-              event.type === "provider-accounts-changed" ||
-              event.type === "usage-credits-changed"
-            ) {
+            } else if (event.type === "provider-accounts-changed" || event.type === "usage-credits-changed") {
               listener({ reloadStatus: true, reloadUsage: true });
             }
           }),
@@ -221,9 +218,8 @@ export function buildProviderQuotaSummaries(
     const groups = limit?.groups ?? [];
 
     const windows = buildDisplayWindows(limit);
-    const ringWindows = buildRingWindows(windows);
-    const remainingPercent =
-      windows.length > 0 ? Math.min(...windows.map((window) => window.remainingPercent)) : null;
+    const ringWindows = buildRingWindows(windows, meta.id);
+    const remainingPercent = windows.length > 0 ? Math.min(...windows.map((window) => window.remainingPercent)) : null;
 
     return {
       id: meta.id,
@@ -304,20 +300,29 @@ function buildDisplayWindows(limit: AccountUsageLimit | null): ProviderQuotaWind
   return list;
 }
 
-function buildRingWindows(windows: readonly ProviderQuotaWindow[]): ProviderQuotaWindow[] {
+function buildRingWindows(windows: readonly ProviderQuotaWindow[], provider: CoreProviderId): ProviderQuotaWindow[] {
+  if (provider === "antigravity") {
+    const gemini = windows.filter((entry) => /gemini/i.test(entry.shortLabel));
+    if (gemini.length) {
+      return gemini.sort((a, b) => (a.windowDurationMins ?? 0) - (b.windowDurationMins ?? 0)).slice(0, 2);
+    }
+  }
   if (windows.length <= 2) return [...windows];
-  return [...windows]
-    .sort((left, right) => left.remainingPercent - right.remainingPercent)
-    .slice(0, 2);
+  return [...windows].sort((a, b) => a.remainingPercent - b.remainingPercent).slice(0, 2);
 }
 
-function pickLimitForProvider(limits: readonly AccountUsageLimit[], providerId: CoreProviderId): AccountUsageLimit | null {
+function pickLimitForProvider(
+  limits: readonly AccountUsageLimit[],
+  providerId: CoreProviderId,
+): AccountUsageLimit | null {
   const direct = limits.find((entry) => entry.id === providerId && !entry.accountId);
   if (direct) return direct;
   const byId = limits.find((entry) => entry.id === providerId || entry.id.startsWith(`${providerId}:`));
   if (byId) return byId;
   if (providerId === "codex") {
-    return limits.find((entry) => entry.id.toLowerCase().includes("codex") || entry.id.toLowerCase().includes("gpt")) ?? null;
+    return (
+      limits.find((entry) => entry.id.toLowerCase().includes("codex") || entry.id.toLowerCase().includes("gpt")) ?? null
+    );
   }
   return limits.find((entry) => entry.id.toLowerCase().includes(providerId)) ?? null;
 }
@@ -362,7 +367,7 @@ export function quotaToneColor(remainingPercent: number, fallbackHex: string): s
   return fallbackHex;
 }
 
-export function providerStateLabel(summary: ProviderQuotaSummary): string {
+export function providerStateLabel(summary: ProviderQuotaSummary) {
   if (summary.off) return "Desativado";
   switch (summary.state) {
     case "available":

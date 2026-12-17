@@ -16,7 +16,7 @@ import { JobService } from "../../backend/jobs/job-service";
 import { App } from "./App";
 import type { GitHubBridgeApi } from "./lib/github-api";
 import type { JobsApi } from "./lib/jobs-api";
-import type { ProvidersBridgeApi, ProvidersLiveUpdate } from "./lib/providers-api";
+import { buildProviderQuotaSummaries, type ProvidersBridgeApi, type ProvidersLiveUpdate } from "./lib/providers-api";
 
 const tempDirs: string[] = [];
 
@@ -170,8 +170,8 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
       fireEvent.change(screen.getByLabelText("Coordenação e planejamento"), { target: { value: "claude" } });
       fireEvent.change(screen.getByLabelText("Implementação e testes"), { target: { value: "codex" } });
       await waitFor(() => {
-        expect(stagePill("Planejamento")).toHaveTextContent("Claude");
-        expect(stagePill("Implementação")).toHaveTextContent("GPT (Codex)");
+        expect(within(stagePill("Planejamento")).getByTitle("Planejamento · Claude")).toBeInTheDocument();
+        expect(within(stagePill("Implementação")).getByTitle("Implementação · GPT (Codex)")).toBeInTheDocument();
       });
 
       fireEvent.change(taskInput(), { target: { value: "Criar relatório consolidado do Glint" } });
@@ -187,6 +187,16 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
         expect(screen.getByRole("region", { name: "Aprovação final" })).toBeInTheDocument();
       });
 
+      expect(screen.queryByRole("article", { name: "Arquivos alterados" })).toBeNull();
+      expect(screen.getByRole("region", { name: "Conversa" })).toHaveTextContent(
+        "Criar relatório consolidado do Glint",
+      );
+      const conversation = screen.getByRole("region", { name: "Conversa" });
+      expect(conversation).toHaveTextContent("Planejamento concluído");
+      expect(conversation).toHaveTextContent("Implementação concluída");
+      expect(conversation).toHaveTextContent("Revisão concluída");
+      expect(conversation).toHaveTextContent("Avaliação concluída");
+      fireEvent.click(screen.getByRole("button", { name: "Ver registro" }));
       expect(screen.getAllByRole("article", { name: "Arquivos alterados" }).length).toBeGreaterThan(0);
       expect(screen.getAllByRole("article", { name: "Resultado dos testes" }).length).toBeGreaterThan(0);
       expect(screen.getAllByRole("article", { name: "Relatório da revisão" }).length).toBeGreaterThan(0);
@@ -200,6 +210,11 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
       await waitFor(() => {
         expect(screen.getByRole("status", { name: "Status do trabalho" })).toHaveTextContent("Aprovado");
       });
+      fireEvent.change(screen.getByPlaceholderText(/Pedir mais alguma coisa/), {
+        target: { value: "Adicionar testes" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Enviar mensagem" }));
+      expect(await screen.findByRole("region", { name: "Aprovação final" })).toBeInTheDocument();
 
       fireEvent.click(screen.getByRole("button", { name: "Projetos" }));
       await waitFor(() => {
@@ -349,6 +364,23 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
           },
         ],
       };
+      const ring = buildProviderQuotaSummaries(null, {
+        credits: null,
+        limits: [
+          {
+            ...antigravityLimit,
+            groups: antigravityLimit.groups
+              .slice()
+              .reverse()
+              .map((group) =>
+                group.name === "Gemini"
+                  ? { ...group, secondary: { usedPercent: 15, windowDurationMins: 10080, resetsAt: future7d } }
+                  : group,
+              ),
+          },
+        ],
+      }).find((entry) => entry.id === "antigravity");
+      expect(ring?.ringWindows.map((entry) => entry.remainingPercent)).toEqual([90, 85]);
       currentUsage = {
         limits: [...currentUsage.limits, antigravityLimit],
         credits: null,
@@ -454,7 +486,7 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
       await intakeHeading();
 
       fireEvent.click(screen.getByRole("button", { name: "Projetos" }));
-      expect(await screen.findByText("Trabalhos (1)")).toBeInTheDocument();
+      expect(await screen.findByRole("region", { name: "Sem projeto" })).toBeInTheDocument();
 
       const card = await screen.findByTitle("Clique para abrir · Botão direito para excluir ou editar");
       fireEvent.contextMenu(card);
