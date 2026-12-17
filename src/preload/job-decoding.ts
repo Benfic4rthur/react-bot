@@ -7,6 +7,7 @@ import {
   type JobSummary,
   type JobWorkspaceOverview,
   type PickJobFolderResult,
+  type ReactBotUpdateState,
   parseJobRoleAssignments,
 } from "@openbot/contracts/ipc";
 import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
@@ -61,6 +62,14 @@ export function decodePickJobFolderResult(value: unknown): PickJobFolderResult {
 export function decodeJobProviderAvailabilityList(value: unknown): JobProviderAvailability[] {
   if (!Array.isArray(value)) throw new Error("Invalid JobProviderAvailability[] payload.");
   return value as JobProviderAvailability[];
+}
+
+export function decodeReactBotUpdateState(value: unknown): ReactBotUpdateState {
+  const record = requireRecord(value, "ReactBotUpdateState");
+  if (!isString(record.phase) || !isString(record.currentVersion)) {
+    throw new Error("Invalid ReactBotUpdateState payload.");
+  }
+  return value as ReactBotUpdateState;
 }
 
 export function decodeJobPushEvent(value: unknown): JobPushEvent {

@@ -12,6 +12,7 @@ import type {
   ListJobsInput,
   PickJobFolderInput,
   PickJobFolderResult,
+  ReactBotUpdateState,
   SendJobMessageInput,
   SetJobExecutionModeInput,
   SetJobFolderInput,
@@ -39,7 +40,11 @@ export interface JobsApi {
   setJobGitHubRepo(input: SetJobGitHubRepoInput): Promise<JobDetail>;
   getProviderAvailability(): Promise<JobProviderAvailability[]>;
   deleteJob(jobId: string): Promise<void>;
+  getUpdateState?(): Promise<ReactBotUpdateState>;
+  checkForUpdates?(): Promise<ReactBotUpdateState>;
+  downloadAndInstallUpdate?(): Promise<ReactBotUpdateState>;
   onEvent(listener: (event: JobPushEvent) => void): () => void;
+  onUpdateEvent?(listener: (state: ReactBotUpdateState) => void): () => void;
 }
 
 declare global {

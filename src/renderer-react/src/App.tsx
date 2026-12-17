@@ -10,8 +10,9 @@ import {
   type JobExecutionMode,
   type JobRoleAssignments,
   type JobWorkspaceOverview,
+  type ReactBotUpdateState,
 } from "@openbot/contracts/ipc-jobs";
-import { AlertCircle, X } from "lucide-react";
+import { AlertCircle, Download, RefreshCw, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppRail } from "./components/AppRail";
 import { JobWorkspacePage } from "./components/JobWorkspacePage";
@@ -74,6 +75,8 @@ export function App({
   const [activeJob, setActiveJob] = useState<JobDetail | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [updateState, setUpdateState] = useState<ReactBotUpdateState | null>(null);
+  const [updateDismissedVersion, setUpdateDismissedVersion] = useState<string | null>(null);
 
   const latestStatusRef = useRef<AgentStatus | null>(null);
   const latestUsageRef = useRef<AccountUsage | null>(null);
@@ -197,6 +200,24 @@ export function App({
     }
     void loadJob(activeJobId);
   }, [activeJobId, loadJob]);
+
+  useEffect(() => {
+    if (!api) return;
+    let active = true;
+    void api
+      .getUpdateState?.()
+      .then((state) => {
+        if (active && state) setUpdateState(state);
+      })
+      .catch(() => undefined);
+    const unsubUpdate = api.onUpdateEvent?.((state) => {
+      setUpdateState(state);
+    });
+    return () => {
+      active = false;
+      unsubUpdate?.();
+    };
+  }, [api]);
 
   useEffect(() => {
     if (!api) return;
@@ -334,6 +355,27 @@ export function App({
     }
   }
 
+  async function handleCheckForUpdates(): Promise<void> {
+    if (!api?.checkForUpdates) return;
+    try {
+      const next = await api.checkForUpdates();
+      setUpdateState(next);
+      setUpdateDismissedVersion(null);
+    } catch (error) {
+      setErrorMessage(toErrorMessage(error));
+    }
+  }
+
+  async function handleDownloadAndInstallUpdate(): Promise<void> {
+    if (!api?.downloadAndInstallUpdate) return;
+    try {
+      const next = await api.downloadAndInstallUpdate();
+      setUpdateState(next);
+    } catch (error) {
+      setErrorMessage(toErrorMessage(error));
+    }
+  }
+
   function handleCreateJob(projectId?: string) {
     if (!api) return;
     void runAction(
@@ -383,6 +425,78 @@ export function App({
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
+        {updateState &&
+          (updateState.phase === "available" ||
+            updateState.phase === "downloading" ||
+            updateState.phase === "installing") &&
+          updateDismissedVersion !== updateState.latestVersion && (
+            <div
+              data-testid="update-available-banner"
+              className="flex flex-wrap items-center justify-between gap-3 border-b border-blue-500/30 bg-blue-950/55 px-5 py-2.5 text-xs text-blue-100"
+            >
+              <div className="flex min-w-0 items-center gap-2.5">
+                {updateState.phase === "downloading" || updateState.phase === "installing" ? (
+                  <RefreshCw className="h-4 w-4 shrink-0 animate-spin text-blue-300" />
+                ) : (
+                  <Download className="h-4 w-4 shrink-0 text-blue-300" />
+                )}
+                <div className="min-w-0">
+                  {updateState.phase === "available" && (
+                    <span>
+                      Nova versão do ReactBot disponível:{" "}
+                      <strong className="font-semibold text-white">v{updateState.latestVersion}</strong> (você está na
+                      v{updateState.currentVersion}). Deseja baixar e instalar agora?
+                    </span>
+                  )}
+                  {updateState.phase === "downloading" && (
+                    <span>
+                      Baixando atualização{" "}
+                      <strong className="font-semibold text-white">v{updateState.latestVersion}</strong>
+                      {updateState.downloadPercent !== null ? ` · ${updateState.downloadPercent}%` : "..."}
+                    </span>
+                  )}
+                  {updateState.phase === "installing" && (
+                    <span>
+                      Aplicando atualização{" "}
+                      <strong className="font-semibold text-white">v{updateState.latestVersion}</strong> e reiniciando
+                      o ReactBot...
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {updateState.phase === "available" && (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="install-update-now-button"
+                    onClick={() => void handleDownloadAndInstallUpdate()}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#f3f4f6] px-3 py-1.5 text-xs font-semibold text-[#111214] transition hover:bg-white"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Baixar e instalar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setUpdateDismissedVersion(updateState.latestVersion)}
+                    className="rounded-lg border border-blue-400/25 px-2.5 py-1.5 text-xs text-blue-200 transition hover:bg-blue-400/10"
+                  >
+                    Depois
+                  </button>
+                </div>
+              )}
+
+              {updateState.phase === "downloading" && updateState.downloadPercent !== null && (
+                <div className="h-1.5 w-36 overflow-hidden rounded-full bg-white/15">
+                  <div
+                    className="h-full rounded-full bg-blue-400 transition-all"
+                    style={{ width: `${updateState.downloadPercent}%` }}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
         {errorMessage && (
           <div
             role="alert"
@@ -411,6 +525,9 @@ export function App({
               busyProvider={busyProvider}
               hasActiveJob={Boolean(activeJob)}
               onReturnToJob={() => setSection("workspace")}
+              updateState={updateState}
+              onCheckForUpdates={() => void handleCheckForUpdates()}
+              onInstallUpdate={() => void handleDownloadAndInstallUpdate()}
               onRefresh={() =>
                 void runProviderAction("refresh", () => providersApi.refreshProviders())
               }

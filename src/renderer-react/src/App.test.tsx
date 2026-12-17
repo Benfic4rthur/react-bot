@@ -445,4 +445,51 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
       await service.dispose();
     }
   });
+
+  it("mostra banner de nova versão disponível e dispara download e instalação ao confirmar", async () => {
+    const { api, providersApi, githubApi, service } = createTestApi([]);
+    let installTriggered = false;
+    api.getUpdateState = async () => ({
+      phase: "available",
+      currentVersion: "0.91.1",
+      latestVersion: "0.91.2",
+      releaseTitle: "ReactBot v0.91.2",
+      releaseNotes: "Novidades",
+      releaseUrl: "https://github.com/Benfic4rthur/react-bot/releases/tag/v0.91.2",
+      downloadPercent: null,
+      assetKind: "zip",
+      checkedAt: new Date().toISOString(),
+      error: null,
+    });
+    api.downloadAndInstallUpdate = async () => {
+      installTriggered = true;
+      return {
+        phase: "downloading",
+        currentVersion: "0.91.1",
+        latestVersion: "0.91.2",
+        releaseTitle: "ReactBot v0.91.2",
+        releaseNotes: "Novidades",
+        releaseUrl: "https://github.com/Benfic4rthur/react-bot/releases/tag/v0.91.2",
+        downloadPercent: 45,
+        assetKind: "zip",
+        checkedAt: new Date().toISOString(),
+        error: null,
+      };
+    };
+
+    try {
+      render(<App api={api} providersApi={providersApi} githubApi={githubApi} />);
+
+      const banner = await screen.findByTestId("update-available-banner");
+      expect(banner).toHaveTextContent("v0.91.2");
+
+      fireEvent.click(screen.getByTestId("install-update-now-button"));
+      await waitFor(() => {
+        expect(installTriggered).toBe(true);
+        expect(screen.getByTestId("update-available-banner")).toHaveTextContent("45%");
+      });
+    } finally {
+      await service.dispose();
+    }
+  });
 });

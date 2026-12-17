@@ -9,6 +9,12 @@ import {
   LocalSandboxStageExecutor,
 } from "./job-executor";
 import { JobService } from "./job-service";
+import {
+  ReactBotUpdater,
+  isTrustedGitHubDownloadUrl,
+  isVersionNewer,
+  pickWindowsReleaseAsset,
+} from "../../main/reactbot-updater";
 
 const tempRoots: string[] = [];
 
@@ -475,5 +481,66 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
     } finally {
       await service.dispose();
     }
+  });
+
+  it("detecta nova versão no GitHub Releases, prioriza pacote .zip seguro e recusa URLs externas", async () => {
+    expect(isVersionNewer("v0.91.2", "0.91.1")).toBe(true);
+    expect(isVersionNewer("0.91.1", "0.91.1")).toBe(false);
+    expect(isVersionNewer("0.90.9", "0.91.1")).toBe(false);
+    expect(
+      isTrustedGitHubDownloadUrl(
+        "https://github.com/Benfic4rthur/react-bot/releases/download/v0.91.2/ReactBot-Update-0.91.2-x64.zip",
+        "Benfic4rthur/react-bot",
+      ),
+    ).toBe(true);
+    expect(isTrustedGitHubDownloadUrl("https://evil.example.com/ReactBot.exe", "Benfic4rthur/react-bot")).toBe(false);
+
+    const picked = pickWindowsReleaseAsset(
+      [
+        {
+          name: "ReactBot-Setup-0.91.2-x64.exe",
+          browser_download_url:
+            "https://github.com/Benfic4rthur/react-bot/releases/download/v0.91.2/ReactBot-Setup-0.91.2-x64.exe",
+        },
+        {
+          name: "ReactBot-Update-0.91.2-x64.zip",
+          browser_download_url:
+            "https://github.com/Benfic4rthur/react-bot/releases/download/v0.91.2/ReactBot-Update-0.91.2-x64.zip",
+        },
+      ],
+      "Benfic4rthur/react-bot",
+    );
+    expect(picked?.kind).toBe("zip");
+
+    const fakeFetch = (async () =>
+      new Response(
+        JSON.stringify({
+          tag_name: "v0.91.2",
+          name: "ReactBot v0.91.2",
+          body: "Melhorias",
+          html_url: "https://github.com/Benfic4rthur/react-bot/releases/tag/v0.91.2",
+          assets: [
+            {
+              name: "ReactBot-Update-0.91.2-x64.zip",
+              browser_download_url:
+                "https://github.com/Benfic4rthur/react-bot/releases/download/v0.91.2/ReactBot-Update-0.91.2-x64.zip",
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      )) as unknown as typeof fetch;
+
+    const updater = new ReactBotUpdater({
+      currentVersion: "0.91.1",
+      enabled: true,
+      isPackaged: true,
+      execPath: "C:\\Users\\test\\AppData\\Local\\Programs\\ReactBot\\ReactBot.exe",
+      fetchImpl: fakeFetch,
+    });
+    const state = await updater.checkForUpdates();
+    expect(state.phase).toBe("available");
+    expect(state.latestVersion).toBe("0.91.2");
+    expect(state.assetKind).toBe("zip");
+    updater.dispose();
   });
 });

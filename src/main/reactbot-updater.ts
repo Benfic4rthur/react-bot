@@ -1,0 +1,417 @@
+import { spawn } from "node:child_process";
+import { createWriteStream } from "node:fs";
+import { mkdir, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import type { ReactBotUpdateState } from "@openbot/contracts/ipc-jobs";
+
+const DEFAULT_GITHUB_REPO = "Benfic4rthur/react-bot";
+const STARTUP_CHECK_DELAY_MS = 12_000;
+const PERIODIC_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1_000;
+
+interface GitHubReleaseAsset {
+  name: string;
+  browser_download_url: string;
+  size?: number;
+}
+
+interface GitHubLatestRelease {
+  tag_name?: string;
+  name?: string;
+  body?: string;
+  html_url?: string;
+  draft?: boolean;
+  prerelease?: boolean;
+  assets?: GitHubReleaseAsset[];
+}
+
+export interface ReactBotUpdaterOptions {
+  currentVersion: string;
+  enabled: boolean;
+  isPackaged: boolean;
+  execPath: string;
+  repo?: string;
+  fetchImpl?: typeof fetch;
+  requestQuit?: () => void;
+  now?: () => string;
+}
+
+export function normalizeVersion(raw: string): string {
+  return raw.trim().replace(/^v/iu, "");
+}
+
+export function compareVersions(leftRaw: string, rightRaw: string): number {
+  const left = normalizeVersion(leftRaw).split("-")[0] ?? "";
+  const right = normalizeVersion(rightRaw).split("-")[0] ?? "";
+  const leftParts = left.split(".").map((part) => Number.parseInt(part, 10) || 0);
+  const rightParts = right.split(".").map((part) => Number.parseInt(part, 10) || 0);
+  const maxLen = Math.max(leftParts.length, rightParts.length, 3);
+  for (let i = 0; i < maxLen; i += 1) {
+    const a = leftParts[i] ?? 0;
+    const b = rightParts[i] ?? 0;
+    if (a !== b) return a > b ? 1 : -1;
+  }
+  return 0;
+}
+
+export function isVersionNewer(candidate: string, current: string): boolean {
+  return compareVersions(candidate, current) > 0;
+}
+
+export function isTrustedGitHubDownloadUrl(rawUrl: string, repo: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.toLowerCase();
+    if (host === "github.com") {
+      return parsed.pathname.toLowerCase().startsWith(`/${repo.toLowerCase()}/releases/`);
+    }
+    return host === "objects.githubusercontent.com" || host === "release-assets.githubusercontent.com";
+  } catch {
+    return false;
+  }
+}
+
+export function pickWindowsReleaseAsset(
+  assets: readonly GitHubReleaseAsset[],
+  repo: string,
+): { asset: GitHubReleaseAsset; kind: "zip" | "installer" } | null {
+  const safeAssets = assets.filter((item) => isTrustedGitHubDownloadUrl(item.browser_download_url, repo));
+  const zip = safeAssets.find((item) => /reactbot.*x64.*\.zip$/iu.test(item.name));
+  if (zip) return { asset: zip, kind: "zip" };
+  const installer = safeAssets.find((item) => /reactbot-setup.*x64.*\.exe$/iu.test(item.name));
+  if (installer) return { asset: installer, kind: "installer" };
+  return null;
+}
+
+export class ReactBotUpdater {
+  readonly #currentVersion: string;
+  readonly #enabled: boolean;
+  readonly #isPackaged: boolean;
+  readonly #execPath: string;
+  readonly #repo: string;
+  readonly #fetch: typeof fetch;
+  readonly #requestQuit: () => void;
+  readonly #now: () => string;
+  readonly #listeners = new Set<(state: ReactBotUpdateState) => void>();
+  #state: ReactBotUpdateState;
+  #pendingDownloadUrl: string | null = null;
+  #pendingAssetName: string | null = null;
+  #pendingAssetKind: "zip" | "installer" | null = null;
+  #startupTimer: ReturnType<typeof setTimeout> | null = null;
+  #periodicTimer: ReturnType<typeof setInterval> | null = null;
+  #checkInFlight: Promise<ReactBotUpdateState> | null = null;
+  #installInFlight = false;
+
+  constructor(options: ReactBotUpdaterOptions) {
+    this.#currentVersion = normalizeVersion(options.currentVersion);
+    this.#enabled = options.enabled;
+    this.#isPackaged = options.isPackaged;
+    this.#execPath = options.execPath;
+    this.#repo = options.repo ?? DEFAULT_GITHUB_REPO;
+    this.#fetch = options.fetchImpl ?? fetch;
+    this.#requestQuit = options.requestQuit ?? (() => undefined);
+    this.#now = options.now ?? (() => new Date().toISOString());
+    this.#state = {
+      phase: "idle",
+      currentVersion: this.#currentVersion,
+      latestVersion: null,
+      releaseTitle: null,
+      releaseNotes: null,
+      releaseUrl: null,
+      downloadPercent: null,
+      assetKind: null,
+      checkedAt: null,
+      error: null,
+    };
+  }
+
+  getState(): ReactBotUpdateState {
+    return { ...this.#state };
+  }
+
+  subscribe(listener: (state: ReactBotUpdateState) => void): () => void {
+    this.#listeners.add(listener);
+    return () => {
+      this.#listeners.delete(listener);
+    };
+  }
+
+  start(): void {
+    if (!this.#enabled) return;
+    if (this.#startupTimer || this.#periodicTimer) return;
+    this.#startupTimer = setTimeout(() => {
+      this.#startupTimer = null;
+      void this.checkForUpdates().catch(() => undefined);
+    }, STARTUP_CHECK_DELAY_MS);
+    this.#periodicTimer = setInterval(() => {
+      void this.checkForUpdates().catch(() => undefined);
+    }, PERIODIC_CHECK_INTERVAL_MS);
+  }
+
+  dispose(): void {
+    if (this.#startupTimer) {
+      clearTimeout(this.#startupTimer);
+      this.#startupTimer = null;
+    }
+    if (this.#periodicTimer) {
+      clearInterval(this.#periodicTimer);
+      this.#periodicTimer = null;
+    }
+  }
+
+  #setState(patch: Partial<ReactBotUpdateState>): ReactBotUpdateState {
+    this.#state = { ...this.#state, ...patch };
+    const snapshot = this.getState();
+    for (const listener of this.#listeners) {
+      try {
+        listener(snapshot);
+      } catch {
+      }
+    }
+    return snapshot;
+  }
+
+  async checkForUpdates(): Promise<ReactBotUpdateState> {
+    if (this.#installInFlight) return this.getState();
+    if (this.#checkInFlight) return this.#checkInFlight;
+
+    const work = this.#runCheck().finally(() => {
+      this.#checkInFlight = null;
+    });
+    this.#checkInFlight = work;
+    return work;
+  }
+
+  async #runCheck(): Promise<ReactBotUpdateState> {
+    this.#setState({ phase: "checking", error: null, downloadPercent: null });
+    try {
+      const response = await this.#fetch(`https://api.github.com/repos/${this.#repo}/releases/latest`, {
+        headers: {
+          Accept: "application/vnd.github+json",
+          "User-Agent": `ReactBot/${this.#currentVersion}`,
+        },
+      });
+      if (!response.ok) {
+        throw new Error(`Falha ao consultar atualizações no GitHub (HTTP ${response.status}).`);
+      }
+      const release = (await response.json()) as GitHubLatestRelease;
+      const latestTag = release.tag_name?.trim();
+      if (!latestTag) {
+        return this.#setState({
+          phase: "up-to-date",
+          latestVersion: this.#currentVersion,
+          checkedAt: this.#now(),
+          error: null,
+        });
+      }
+      const latestVersion = normalizeVersion(latestTag);
+      const checkedAt = this.#now();
+      if (!isVersionNewer(latestVersion, this.#currentVersion)) {
+        this.#pendingDownloadUrl = null;
+        this.#pendingAssetName = null;
+        this.#pendingAssetKind = null;
+        return this.#setState({
+          phase: "up-to-date",
+          latestVersion,
+          releaseTitle: release.name ?? latestTag,
+          releaseNotes: release.body ?? null,
+          releaseUrl: release.html_url ?? `https://github.com/${this.#repo}/releases/latest`,
+          assetKind: null,
+          checkedAt,
+          error: null,
+        });
+      }
+
+      const chosen = pickWindowsReleaseAsset(release.assets ?? [], this.#repo);
+      if (!chosen) {
+        throw new Error(`A versão v${latestVersion} foi encontrada, mas não há pacote Windows (.zip ou .exe) anexado.`);
+      }
+
+      this.#pendingDownloadUrl = chosen.asset.browser_download_url;
+      this.#pendingAssetName = chosen.asset.name;
+      this.#pendingAssetKind = chosen.kind;
+
+      return this.#setState({
+        phase: "available",
+        latestVersion,
+        releaseTitle: release.name ?? `ReactBot v${latestVersion}`,
+        releaseNotes: release.body ?? null,
+        releaseUrl: release.html_url ?? `https://github.com/${this.#repo}/releases/tag/${latestTag}`,
+        downloadPercent: null,
+        assetKind: chosen.kind,
+        checkedAt,
+        error: null,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return this.#setState({
+        phase: "error",
+        checkedAt: this.#now(),
+        error: message,
+      });
+    }
+  }
+
+  async downloadAndInstallUpdate(): Promise<ReactBotUpdateState> {
+    if (this.#installInFlight) return this.getState();
+    if (!this.#pendingDownloadUrl || !this.#pendingAssetName || !this.#pendingAssetKind) {
+      const refreshed = await this.checkForUpdates();
+      if (refreshed.phase !== "available" || !this.#pendingDownloadUrl || !this.#pendingAssetName || !this.#pendingAssetKind) {
+        return refreshed;
+      }
+    }
+    if (process.platform !== "win32") {
+      return this.#setState({
+        phase: "error",
+        error: "Instalação automática suportada apenas no Windows.",
+      });
+    }
+    if (!this.#isPackaged) {
+      return this.#setState({
+        phase: "error",
+        error: "A atualização automática só aplica no aplicativo Windows instalado.",
+      });
+    }
+
+    this.#installInFlight = true;
+    const downloadUrl = this.#pendingDownloadUrl;
+    const assetName = this.#pendingAssetName;
+    const assetKind = this.#pendingAssetKind;
+    const targetVersion = this.#state.latestVersion ?? "latest";
+
+    try {
+      this.#setState({ phase: "downloading", downloadPercent: 0, error: null });
+      const updateDir = join(tmpdir(), "reactbot-updates", `${targetVersion}-${Date.now()}`);
+      await mkdir(updateDir, { recursive: true });
+      const filePath = join(updateDir, assetName.replace(/[^A-Za-z0-9._-]/gu, "_"));
+
+      await this.#downloadFile(downloadUrl, filePath);
+      const info = await stat(filePath);
+      if (info.size < 1024) {
+        throw new Error("O arquivo baixado da atualização está incompleto.");
+      }
+
+      this.#setState({ phase: "installing", downloadPercent: 100, error: null });
+      await this.#spawnWindowsUpdaterScript({
+        updateDir,
+        downloadedFilePath: filePath,
+        assetKind,
+        installDir: dirname(this.#execPath),
+        exePath: this.#execPath,
+        parentPid: process.pid,
+      });
+
+      setTimeout(() => {
+        this.#requestQuit();
+      }, 400);
+
+      return this.getState();
+    } catch (error) {
+      this.#installInFlight = false;
+      const message = error instanceof Error ? error.message : String(error);
+      return this.#setState({
+        phase: "error",
+        downloadPercent: null,
+        error: message,
+      });
+    }
+  }
+
+  async #downloadFile(url: string, destinationPath: string): Promise<void> {
+    const response = await this.#fetch(url, {
+      redirect: "follow",
+      headers: { "User-Agent": `ReactBot/${this.#currentVersion}` },
+    });
+    if (!response.ok || !response.body) {
+      throw new Error(`Falha ao baixar atualização (HTTP ${response.status}).`);
+    }
+    if (response.url && !isTrustedGitHubDownloadUrl(response.url, this.#repo)) {
+      throw new Error("Origem de download não confiável recusada.");
+    }
+
+    const totalBytes = Number(response.headers.get("content-length") ?? "0") || 0;
+    let receivedBytes = 0;
+    let lastReportedPct = -1;
+
+    const writer = createWriteStream(destinationPath);
+    const reader = response.body.getReader();
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          receivedBytes += value.byteLength;
+          await new Promise<void>((resolveWrite, rejectWrite) => {
+            writer.write(Buffer.from(value), (err) => (err ? rejectWrite(err) : resolveWrite()));
+          });
+          if (totalBytes > 0) {
+            const pct = Math.min(99, Math.floor((receivedBytes / totalBytes) * 100));
+            if (pct !== lastReportedPct) {
+              lastReportedPct = pct;
+              this.#setState({ phase: "downloading", downloadPercent: pct });
+            }
+          }
+        }
+      }
+      await new Promise<void>((resolveEnd, rejectEnd) => {
+        writer.end((err?: Error | null) => (err ? rejectEnd(err) : resolveEnd()));
+      });
+    } catch (error) {
+      writer.destroy();
+      await rm(destinationPath, { force: true }).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  async #spawnWindowsUpdaterScript(input: {
+    updateDir: string;
+    downloadedFilePath: string;
+    assetKind: "zip" | "installer";
+    installDir: string;
+    exePath: string;
+    parentPid: number;
+  }): Promise<void> {
+    const scriptPath = join(input.updateDir, "apply-update.ps1");
+    const esc = (value: string) => value.replace(/'/gu, "''");
+    const lines =
+      input.assetKind === "zip"
+        ? [
+            "$ErrorActionPreference = 'Stop'",
+            `$parentPid = ${input.parentPid}`,
+            `for ($i = 0; $i -lt 60; $i++) { if (-not (Get-Process -Id $parentPid -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 500 }`,
+            "Get-Process -Name 'ReactBot' -ErrorAction SilentlyContinue | Stop-Process -Force",
+            "Start-Sleep -Milliseconds 600",
+            `$extractDir = '${esc(join(input.updateDir, "extracted"))}'`,
+            `Expand-Archive -Path '${esc(input.downloadedFilePath)}' -DestinationPath $extractDir -Force`,
+            `robocopy $extractDir '${esc(input.installDir)}' /E /NFL /NDL /NJH /NJS /NC /NS | Out-Null`,
+            `Start-Process -FilePath '${esc(input.exePath)}'`,
+            "Start-Sleep -Seconds 2",
+            `Remove-Item -Path '${esc(input.updateDir)}' -Recurse -Force -ErrorAction SilentlyContinue`,
+          ]
+        : [
+            "$ErrorActionPreference = 'Stop'",
+            `$parentPid = ${input.parentPid}`,
+            `for ($i = 0; $i -lt 60; $i++) { if (-not (Get-Process -Id $parentPid -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 500 }`,
+            "Get-Process -Name 'ReactBot' -ErrorAction SilentlyContinue | Stop-Process -Force",
+            "Start-Sleep -Milliseconds 600",
+            `Start-Process -FilePath '${esc(input.downloadedFilePath)}' -ArgumentList '/S' -Wait`,
+            `Start-Process -FilePath '${esc(input.exePath)}'`,
+            "Start-Sleep -Seconds 2",
+            `Remove-Item -Path '${esc(input.updateDir)}' -Recurse -Force -ErrorAction SilentlyContinue`,
+          ];
+
+    await writeFile(scriptPath, `${lines.join("\r\n")}\r\n`, "utf8");
+    const child = spawn(
+      "powershell.exe",
+      ["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", scriptPath],
+      {
+        detached: true,
+        stdio: "ignore",
+        windowsHide: true,
+      },
+    );
+    child.unref();
+  }
+}

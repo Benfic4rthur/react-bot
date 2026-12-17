@@ -108,6 +108,7 @@ import {
   isReactBotApp,
   windowsAppUserModelId,
 } from "./reactbot-identity";
+import { ReactBotUpdater } from "./reactbot-updater";
 import { jobIpcHandlers } from "./ipc/job-handlers";
 import { registerIpcGroups } from "./ipc/define-ipc-group";
 import { dynamicIslandIpcHandlers } from "./ipc/dynamic-island-handlers";
@@ -1326,10 +1327,30 @@ function registerIpcHandlers({
       browserView,
       localSignIn,
     }),
-    ...jobIpcHandlers({
-      jobs,
-      getMainWindow: getDialogParent,
-    }),
+    ...(() => {
+      const reactBotUpdater = new ReactBotUpdater({
+        currentVersion: app.getVersion(),
+        enabled: isReactBotApp() && app.isPackaged,
+        isPackaged: app.isPackaged,
+        execPath: process.execPath,
+        requestQuit: () => quitFor("update"),
+      });
+      const stopUpdateForwarding = reactBotUpdater.subscribe((state) => {
+        for (const window of BrowserWindow.getAllWindows()) {
+          sendToRenderer(window, IPC_ENDPOINTS.jobs.updateEvent, state);
+        }
+      });
+      reactBotUpdater.start();
+      app.once("will-quit", () => {
+        stopUpdateForwarding();
+        reactBotUpdater.dispose();
+      });
+      return jobIpcHandlers({
+        jobs,
+        updater: reactBotUpdater,
+        getMainWindow: getDialogParent,
+      });
+    })(),
   });
   const stopJobsForwarding = jobs.subscribe((event) => {
     for (const window of BrowserWindow.getAllWindows()) {

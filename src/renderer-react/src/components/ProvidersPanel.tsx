@@ -1,5 +1,5 @@
 import type { DownloadableProviderId } from "@openbot/contracts/ipc";
-import type { JobProviderAvailability, JobRoleAssignments } from "@openbot/contracts/ipc-jobs";
+import type { JobProviderAvailability, JobRoleAssignments, ReactBotUpdateState } from "@openbot/contracts/ipc-jobs";
 import {
   ArrowLeft,
   Bell,
@@ -61,6 +61,9 @@ interface ProvidersPanelProps {
   busyProvider: CoreProviderId | "refresh" | "roles" | null;
   hasActiveJob?: boolean;
   onReturnToJob?: () => void;
+  updateState?: ReactBotUpdateState | null;
+  onCheckForUpdates?: () => void;
+  onInstallUpdate?: () => void;
   onRefresh: () => void;
   onConnect: (provider: CoreProviderId) => void;
   onToggleOn: (provider: CoreProviderId, on: boolean) => void;
@@ -86,6 +89,9 @@ export function ProvidersPanel({
   busyProvider,
   hasActiveJob = false,
   onReturnToJob,
+  updateState = null,
+  onCheckForUpdates,
+  onInstallUpdate,
   onRefresh,
   onConnect,
   onToggleOn,
@@ -907,6 +913,71 @@ export function ProvidersPanel({
                 )}
               </div>
             )}
+          </section>
+
+          <section
+            data-testid="reactbot-updates-section"
+            className="rounded-2xl border border-white/[0.08] bg-[#16171a] p-5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-sm font-semibold text-zinc-100">Atualizações automáticas do ReactBot</h2>
+                  {updateState && (
+                    <span className="rounded-md bg-white/[0.05] px-2 py-0.5 font-mono text-[11px] text-zinc-300">
+                      v{updateState.currentVersion}
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+                  {updateState?.phase === "available"
+                    ? `Nova versão v${updateState.latestVersion} disponível no GitHub. Clique para baixar e atualizar preservando seu ícone na barra de tarefas.`
+                    : updateState?.phase === "downloading"
+                      ? `Baixando atualização v${updateState.latestVersion}${updateState.downloadPercent !== null ? ` (${updateState.downloadPercent}%)` : "..."}`
+                      : updateState?.phase === "installing"
+                        ? `Aplicando atualização v${updateState.latestVersion} e reiniciando...`
+                        : updateState?.phase === "up-to-date"
+                          ? `Você já está na versão mais recente (v${updateState.latestVersion ?? updateState.currentVersion}).`
+                          : updateState?.phase === "checking"
+                            ? "Consultando lançamentos no GitHub..."
+                            : updateState?.phase === "error"
+                              ? (updateState.error ?? "Não foi possível verificar atualizações.")
+                              : "O ReactBot verifica automaticamente novas versões no GitHub e avisa você antes de baixar e instalar."}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {updateState?.phase === "available" && onInstallUpdate && (
+                  <button
+                    type="button"
+                    data-testid="settings-install-update-button"
+                    onClick={onInstallUpdate}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#f3f4f6] px-3.5 py-2 text-xs font-semibold text-[#111214] transition hover:bg-white"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Baixar e instalar v{updateState.latestVersion}
+                  </button>
+                )}
+                {onCheckForUpdates && (
+                  <button
+                    type="button"
+                    data-testid="settings-check-updates-button"
+                    disabled={
+                      updateState?.phase === "checking" ||
+                      updateState?.phase === "downloading" ||
+                      updateState?.phase === "installing"
+                    }
+                    onClick={onCheckForUpdates}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#1c1e22] px-3 py-2 text-xs font-medium text-zinc-200 transition hover:bg-[#25282e] disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 ${updateState?.phase === "checking" ? "animate-spin" : ""}`}
+                    />
+                    Verificar atualizações
+                  </button>
+                )}
+              </div>
+            </div>
           </section>
         </div>
       </div>

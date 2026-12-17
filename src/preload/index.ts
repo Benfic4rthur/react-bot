@@ -13,6 +13,7 @@ import {
   decodeJobSummaryList,
   decodeJobWorkspaceOverview,
   decodePickJobFolderResult,
+  decodeReactBotUpdateState,
 } from "./job-decoding";
 import { ATTACHMENT_LIMITS, INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import {
@@ -2060,7 +2061,11 @@ const openbotApi: OpenBotDesktopApi = {
     setJobGitHubRepo: decodeJobDetail,
     getProviderAvailability: decodeJobProviderAvailabilityList,
     deleteJob: decodeVoid,
+    getUpdateState: decodeReactBotUpdateState,
+    checkForUpdates: decodeReactBotUpdateState,
+    downloadAndInstallUpdate: decodeReactBotUpdateState,
     event: decodeJobPushEvent,
+    updateEvent: decodeReactBotUpdateState,
   }),
 };
 

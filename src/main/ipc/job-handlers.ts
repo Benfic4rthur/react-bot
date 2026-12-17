@@ -16,14 +16,16 @@ import {
 import type { BrowserWindow } from "electron";
 import type { JobService } from "../../backend/jobs/job-service";
 import { pickFolder } from "../folder-dialog";
+import type { ReactBotUpdater } from "../reactbot-updater";
 import { type IpcGroupHandlers, handler, payloadHandler } from "./define-ipc-group";
 
 export interface JobIpcDependencies {
   jobs: JobService;
+  updater?: ReactBotUpdater;
   getMainWindow: () => BrowserWindow | null;
 }
 
-export function jobIpcHandlers({ jobs, getMainWindow }: JobIpcDependencies): Pick<IpcGroupHandlers, "jobs"> {
+export function jobIpcHandlers({ jobs, updater, getMainWindow }: JobIpcDependencies): Pick<IpcGroupHandlers, "jobs"> {
   return {
     jobs: {
       getWorkspace: handler(() => jobs.getWorkspace()),
@@ -72,6 +74,54 @@ export function jobIpcHandlers({ jobs, getMainWindow }: JobIpcDependencies): Pic
       ),
       getProviderAvailability: handler(() => jobs.getProviderAvailability()),
       deleteJob: payloadHandler(parseJobId, (jobId) => jobs.deleteJob(jobId)),
+      getUpdateState: handler(() =>
+        updater
+          ? updater.getState()
+          : {
+              phase: "idle" as const,
+              currentVersion: "0.0.0",
+              latestVersion: null,
+              releaseTitle: null,
+              releaseNotes: null,
+              releaseUrl: null,
+              downloadPercent: null,
+              assetKind: null,
+              checkedAt: null,
+              error: null,
+            },
+      ),
+      checkForUpdates: handler(async () =>
+        updater
+          ? updater.checkForUpdates()
+          : {
+              phase: "idle" as const,
+              currentVersion: "0.0.0",
+              latestVersion: null,
+              releaseTitle: null,
+              releaseNotes: null,
+              releaseUrl: null,
+              downloadPercent: null,
+              assetKind: null,
+              checkedAt: null,
+              error: null,
+            },
+      ),
+      downloadAndInstallUpdate: handler(async () =>
+        updater
+          ? updater.downloadAndInstallUpdate()
+          : {
+              phase: "error" as const,
+              currentVersion: "0.0.0",
+              latestVersion: null,
+              releaseTitle: null,
+              releaseNotes: null,
+              releaseUrl: null,
+              downloadPercent: null,
+              assetKind: null,
+              checkedAt: null,
+              error: "Atualizador indisponível.",
+            },
+      ),
     },
   };
 }

@@ -325,6 +325,28 @@ export interface SetJobRoleAssignmentsInput {
   roleAssignments: JobRoleAssignments;
 }
 
+export type ReactBotUpdatePhase =
+  | "idle"
+  | "checking"
+  | "up-to-date"
+  | "available"
+  | "downloading"
+  | "installing"
+  | "error";
+
+export interface ReactBotUpdateState {
+  phase: ReactBotUpdatePhase;
+  currentVersion: string;
+  latestVersion: string | null;
+  releaseTitle: string | null;
+  releaseNotes: string | null;
+  releaseUrl: string | null;
+  downloadPercent: number | null;
+  assetKind: "zip" | "installer" | null;
+  checkedAt: string | null;
+  error: string | null;
+}
+
 export interface JobPushEvent {
   type: "workspace-updated" | "job-updated";
   jobId?: string;

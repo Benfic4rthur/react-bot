@@ -10,7 +10,6 @@ protocols:
     schemes:
       - reactbot
 asar: true
-artifactName: ReactBot-Setup-${version}-${arch}.${ext}
 publish: null
 electronFuses:
   runAsNode: false
@@ -69,12 +68,17 @@ directories:
 win:
   icon: build-reactbot/icon.ico
   executableName: ReactBot
+  artifactName: ReactBot-Update-${version}-${arch}.${ext}
   signAndEditExecutable: true
   target:
     - target: nsis
       arch:
         - x64
+    - target: zip
+      arch:
+        - x64
 nsis:
+  artifactName: ReactBot-Setup-${version}-${arch}.${ext}
   guid: 7b4e9c12-4d83-4f1a-9a62-8c5e31d7f042
   oneClick: false
   perMachine: false
