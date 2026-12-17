@@ -1,5 +1,7 @@
+import { execFile } from "node:child_process";
 import { realpath, stat } from "node:fs/promises";
 import { basename, parse, resolve } from "node:path";
+import { promisify } from "node:util";
 import { folderInside } from "@openbot/contracts/ipc";
 import {
   type ConfirmJobStartInput,
@@ -20,7 +22,9 @@ import {
   type SendJobMessageInput,
   type SetJobExecutionModeInput,
   type SetJobFolderInput,
+  type SetJobGitHubRepoInput,
   type SetJobRoleAssignmentsInput,
+  type SetProjectGitHubRepoInput,
   normalizeRoleAssignments,
   jobProviderDisplayName,
 } from "@openbot/contracts/ipc-jobs";
@@ -30,6 +34,8 @@ import {
   type JobStageExecutor,
   LocalSandboxStageExecutor,
 } from "./job-executor";
+
+const execFileAsync = promisify(execFile);
 
 export interface JobServiceOptions {
   dbPath: string;
@@ -217,6 +223,8 @@ export class JobService {
       const created = this.db.createJob({
         projectId: project?.id ?? null,
         draftFolderPath: project?.folderPath ?? null,
+        githubRepoFullName: project?.githubRepoFullName ?? null,
+        githubRepoPrivate: project?.githubRepoPrivate ?? null,
         title: project ? `Novo trabalho em ${project.name}` : "Novo trabalho",
         executionMode: mode,
         roleAssignments,
@@ -300,18 +308,74 @@ export class JobService {
     return this.getJob(job.id);
   }
 
+  setProjectGitHubRepo(input: SetProjectGitHubRepoInput): JobProjectSummary {
+    const existing = this.db.getProjectById(input.projectId);
+    if (!existing) throw new Error(`Projeto não encontrado: ${input.projectId}`);
+    const now = this.#now();
+    const updated = this.db.setProjectGitHubRepo(
+      input.projectId,
+      input.repoFullName,
+      input.repoPrivate ?? null,
+      now,
+    );
+    if (!updated) throw new Error(`Projeto não encontrado: ${input.projectId}`);
+    this.#emit({ type: "workspace-updated" });
+    return updated;
+  }
+
+  setJobGitHubRepo(input: SetJobGitHubRepoInput): JobDetail {
+    const job = this.#requireJob(input.jobId);
+    const now = this.#now();
+    const repoPrivate = input.repoFullName ? (input.repoPrivate ?? null) : null;
+    this.db.transaction(() => {
+      this.db.updateJob(job.id, {
+        githubRepoFullName: input.repoFullName,
+        githubRepoPrivate: repoPrivate,
+        updatedAt: now,
+      });
+      if (job.projectId && input.repoFullName) {
+        const project = this.db.getProjectById(job.projectId);
+        if (project && !project.githubRepoFullName) {
+          this.db.setProjectGitHubRepo(project.id, input.repoFullName, repoPrivate, now);
+        }
+      }
+      this.db.appendTimelineEvent({
+        jobId: job.id,
+        kind: "decision",
+        actor: "user",
+        stage: job.currentStage ?? "intake",
+        title: input.repoFullName
+          ? `Repositório GitHub vinculado: ${input.repoFullName}`
+          : "Repositório GitHub desvinculado deste trabalho",
+        body: input.repoFullName
+          ? `Repositório ${input.repoFullName}${repoPrivate === true ? " (privado)" : repoPrivate === false ? " (público)" : ""} selecionado para este trabalho.`
+          : "Este trabalho permanecerá apenas local, sem vínculo com GitHub.",
+        metadata: { githubRepoFullName: input.repoFullName, githubRepoPrivate: repoPrivate },
+        createdAt: now,
+      });
+    });
+    this.#emit({ type: "workspace-updated", jobId: job.id });
+    return this.getJob(job.id);
+  }
+
   async setJobFolder(input: SetJobFolderInput): Promise<JobDetail> {
     const job = this.#requireJob(input.jobId);
     if (job.status !== "awaiting_intake" && job.status !== "awaiting_confirmation") {
       throw new Error("A pasta local só pode ser alterada antes da confirmação de início do trabalho.");
     }
     const canonical = await this.validateProjectFolder(input.folderPath);
+    const detectedOrigin = await detectGitHubOriginRepo(canonical);
     const now = this.#now();
     const coordinatorId = job.roleAssignments.plan;
     const coordinatorLabel = jobProviderDisplayName(coordinatorId);
 
     this.db.transaction(() => {
-      const project = this.db.upsertProjectByFolder(canonical, now);
+      let project = this.db.upsertProjectByFolder(canonical, now);
+      if (!project.githubRepoFullName && detectedOrigin) {
+        project = this.db.setProjectGitHubRepo(project.id, detectedOrigin, null, now) ?? project;
+      }
+      const nextRepoFullName = job.githubRepoFullName ?? project.githubRepoFullName ?? detectedOrigin;
+      const nextRepoPrivate = job.githubRepoFullName ? job.githubRepoPrivate : project.githubRepoPrivate;
       const hasTask = job.draftTask.trim().length > 0;
       const nextStatus = hasTask ? "awaiting_confirmation" : "awaiting_intake";
       const nextTitle = hasTask ? deriveJobTitle(job.draftTask) : `Novo trabalho em ${project.name}`;
@@ -319,6 +383,8 @@ export class JobService {
       this.db.updateJob(job.id, {
         projectId: project.id,
         draftFolderPath: project.folderPath,
+        githubRepoFullName: nextRepoFullName,
+        githubRepoPrivate: nextRepoPrivate,
         title: nextTitle,
         status: nextStatus,
         updatedAt: now,
@@ -485,15 +551,29 @@ export class JobService {
       );
     }
 
+    const detectedOrigin = await detectGitHubOriginRepo(canonicalFolder);
     const now = this.#now();
     this.db.transaction(() => {
-      const project = this.db.upsertProjectByFolder(canonicalFolder, now);
+      let project = this.db.upsertProjectByFolder(canonicalFolder, now);
+      const chosenRepo =
+        input.githubRepoFullName !== undefined
+          ? input.githubRepoFullName
+          : (job.githubRepoFullName ?? project.githubRepoFullName ?? detectedOrigin);
+      const chosenRepoPrivate =
+        input.githubRepoFullName !== undefined
+          ? (input.githubRepoPrivate ?? null)
+          : (job.githubRepoFullName ? job.githubRepoPrivate : project.githubRepoPrivate);
+      if (!project.githubRepoFullName && chosenRepo) {
+        project = this.db.setProjectGitHubRepo(project.id, chosenRepo, chosenRepoPrivate, now) ?? project;
+      }
       this.db.updateJob(job.id, {
         projectId: project.id,
         title: deriveJobTitle(finalTask),
         taskDescription: finalTask,
         draftTask: finalTask,
         draftFolderPath: project.folderPath,
+        githubRepoFullName: chosenRepo,
+        githubRepoPrivate: chosenRepo ? chosenRepoPrivate : null,
         status: "running",
         currentStage: "gpt_plan",
         interruptedStage: null,
@@ -509,8 +589,24 @@ export class JobService {
         actor: "user",
         stage: "intake",
         title: "Tarefa, pasta e agentes confirmados para início",
-        body: `Confirmado iniciar o trabalho no projeto "${project.name}" (${project.folderPath}).\nTarefa: ${finalTask}\nAgentes: ${formatRoleAssignmentsSummary(roleAssignments)}`,
-        metadata: { projectId: project.id, folderPath: project.folderPath, executionMode, roleAssignments },
+        body: [
+          `Confirmado iniciar o trabalho no projeto "${project.name}" (${project.folderPath}).`,
+          `Tarefa: ${finalTask}`,
+          `Agentes: ${formatRoleAssignmentsSummary(roleAssignments)}`,
+          chosenRepo
+            ? `Repositório GitHub: ${chosenRepo}${chosenRepoPrivate === true ? " (privado)" : chosenRepoPrivate === false ? " (público)" : ""}`
+            : null,
+        ]
+          .filter(Boolean)
+          .join("\n"),
+        metadata: {
+          projectId: project.id,
+          folderPath: project.folderPath,
+          executionMode,
+          roleAssignments,
+          githubRepoFullName: chosenRepo,
+          githubRepoPrivate: chosenRepoPrivate,
+        },
         createdAt: now,
       });
     });
@@ -587,12 +683,23 @@ export class JobService {
     const note = input.note?.trim() || null;
 
     if (input.approved) {
+      const targetRepo =
+        input.githubRepoFullName !== undefined ? input.githubRepoFullName : job.githubRepoFullName;
+      const targetRepoPrivate =
+        input.githubRepoFullName !== undefined
+          ? (input.githubRepoPrivate ?? null)
+          : job.githubRepoPrivate;
+      const shouldPublish = Boolean(input.publishToGitHub && targetRepo);
+
       this.db.transaction(() => {
         this.db.resolveApproval(pending.id, "approved", note, now);
         this.db.updateJob(job.id, {
           status: "approved",
           currentStage: "user_approval",
           interruptedStage: null,
+          githubRepoFullName: targetRepo,
+          githubRepoPrivate: targetRepo ? targetRepoPrivate : null,
+          githubPublishStatus: shouldPublish ? "publishing" : job.githubPublishStatus,
           completedAt: now,
           updatedAt: now,
         });
@@ -601,13 +708,31 @@ export class JobService {
           kind: "approval_response",
           actor: "user",
           stage: "user_approval",
-          title: "Resultado final aprovado por você",
-          body: note ? `Aprovado com observação: ${note}` : "Entrega final aprovada e concluída.",
-          metadata: { approvalId: pending.id, approved: true, note },
+          title: shouldPublish
+            ? `Resultado aprovado — publicação autorizada no GitHub (${targetRepo})`
+            : "Resultado final aprovado por você",
+          body: [
+            note ? `Aprovado com observação: ${note}` : "Entrega final aprovada.",
+            shouldPublish
+              ? `O agente ${jobProviderDisplayName(job.roleAssignments.evaluate)} recebeu autonomia para escolher a forma mais segura de enviar as atualizações para ${targetRepo}.`
+              : null,
+          ]
+            .filter(Boolean)
+            .join("\n"),
+          metadata: {
+            approvalId: pending.id,
+            approved: true,
+            note,
+            publishToGitHub: shouldPublish,
+            githubRepoFullName: targetRepo,
+          },
           createdAt: now,
         });
       });
       this.#emit({ type: "workspace-updated", jobId: job.id });
+      if (shouldPublish && targetRepo) {
+        this.#launchGitHubPublish(job.id, targetRepo, targetRepoPrivate, note);
+      }
       return this.getJob(job.id);
     }
 
@@ -705,6 +830,132 @@ export class JobService {
       if (current?.abort === abort) this.#activeRuns.delete(jobId);
     });
     this.#activeRuns.set(jobId, { abort, promise });
+  }
+
+  #launchGitHubPublish(
+    jobId: string,
+    repoFullName: string,
+    repoPrivate: boolean | null,
+    approvalNote: string | null,
+  ): void {
+    const existing = this.#activeRuns.get(jobId);
+    if (existing) existing.abort.abort();
+
+    const abort = new AbortController();
+    const promise = this.#runGitHubPublish(jobId, repoFullName, repoPrivate, approvalNote, abort.signal).finally(() => {
+      const current = this.#activeRuns.get(jobId);
+      if (current?.abort === abort) this.#activeRuns.delete(jobId);
+    });
+    this.#activeRuns.set(jobId, { abort, promise });
+  }
+
+  async #runGitHubPublish(
+    jobId: string,
+    repoFullName: string,
+    repoPrivate: boolean | null,
+    approvalNote: string | null,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const job = this.db.getJobSummary(jobId);
+    if (!job?.projectPath || !job.projectName) return;
+    const executor = this.#executorFor(job.executionMode);
+    const publisherId = job.roleAssignments.evaluate;
+    const publisherLabel = jobProviderDisplayName(publisherId);
+
+    try {
+      if (!executor.runGitHubPublish) {
+        throw new Error("Executor atual não oferece suporte à publicação no GitHub.");
+      }
+      const stageRuns = this.db.listStageRuns(jobId);
+      const latestPlanRun = [...stageRuns]
+        .reverse()
+        .find((run) => run.stage === "gpt_plan" && run.status === "completed");
+      const result = await executor.runGitHubPublish({
+        job,
+        projectName: job.projectName,
+        projectPath: job.projectPath,
+        round: job.revisionRound,
+        stageRole: "evaluate",
+        providerId: publisherId,
+        providerLabel: publisherLabel,
+        roleAssignments: job.roleAssignments,
+        planSummary: latestPlanRun?.outputSummary ?? job.taskDescription,
+        correctionNotes: [],
+        changedFiles: this.db.listChangedFiles(jobId),
+        testResults: this.db.listTestResults(jobId),
+        latestReview: this.db.listReviewReports(jobId).at(-1) ?? null,
+        sessionMap: this.db.getSessionMap(jobId),
+        saveSessionMap: (next) => this.db.setSessionMap(jobId, next, this.#now()),
+        recordAction: (actor, title, body, metadata) => {
+          if (signal.aborted || this.#disposed) return;
+          this.db.appendTimelineEvent({
+            jobId,
+            kind: "agent_action",
+            actor,
+            stage: "user_approval",
+            title,
+            body,
+            metadata,
+            createdAt: this.#now(),
+          });
+          this.#emit({ type: "job-updated", jobId });
+        },
+        signal,
+        repoFullName,
+        repoPrivate,
+        approvalNote,
+      });
+
+      if (signal.aborted || this.#disposed) return;
+      const doneAt = this.#now();
+      this.db.transaction(() => {
+        this.db.updateJob(jobId, {
+          githubPublishStatus: "published",
+          githubPublishSummary: result.summary,
+          updatedAt: doneAt,
+        });
+        this.db.appendTimelineEvent({
+          jobId,
+          kind: "stage_completed",
+          actor: publisherId,
+          stage: "user_approval",
+          title: `Publicado no GitHub (${repoFullName}) por ${publisherLabel}`,
+          body: result.details,
+          metadata: {
+            githubPublish: true,
+            repoFullName,
+            repoPrivate,
+            strategyUsed: result.strategyUsed,
+            providerId: publisherId,
+            providerLabel: publisherLabel,
+          },
+          createdAt: doneAt,
+        });
+      });
+      this.#emit({ type: "workspace-updated", jobId });
+    } catch (error) {
+      if (signal.aborted || this.#disposed) return;
+      const message = error instanceof Error ? error.message : String(error);
+      const failedAt = this.#now();
+      this.db.transaction(() => {
+        this.db.updateJob(jobId, {
+          githubPublishStatus: "failed",
+          githubPublishSummary: message,
+          updatedAt: failedAt,
+        });
+        this.db.appendTimelineEvent({
+          jobId,
+          kind: "system_notice",
+          actor: "system",
+          stage: "user_approval",
+          title: `Falha ao publicar no GitHub (${repoFullName})`,
+          body: `${message}\nO resultado aprovado localmente foi preservado na pasta do projeto.`,
+          metadata: { githubPublishError: message, repoFullName },
+          createdAt: failedAt,
+        });
+      });
+      this.#emit({ type: "workspace-updated", jobId });
+    }
   }
 
   async #runPipeline(
@@ -1129,4 +1380,27 @@ function deriveJobTitle(task: string): string {
 
 export function projectNameFromPath(folderPath: string): string {
   return basename(folderPath) || folderPath;
+}
+
+export function parseGitHubRepoFromRemoteUrl(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim();
+  const httpsMatch = trimmed.match(/^https?:\/\/(?:[^@]+@)?github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?\/?$/iu);
+  if (httpsMatch?.[1]) return httpsMatch[1];
+  const sshMatch = trimmed.match(/^git@github\.com:([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?$/iu);
+  if (sshMatch?.[1]) return sshMatch[1];
+  const sshProtoMatch = trimmed.match(/^ssh:\/\/git@github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?\/?$/iu);
+  if (sshProtoMatch?.[1]) return sshProtoMatch[1];
+  return null;
+}
+
+async function detectGitHubOriginRepo(folderPath: string): Promise<string | null> {
+  try {
+    const { stdout } = await execFileAsync("git", ["remote", "get-url", "origin"], {
+      cwd: folderPath,
+      timeout: 4_000,
+    });
+    return parseGitHubRepoFromRemoteUrl(stdout);
+  } catch {
+    return null;
+  }
 }

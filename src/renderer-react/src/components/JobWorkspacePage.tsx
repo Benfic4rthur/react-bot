@@ -13,6 +13,8 @@ import {
   CheckCircle2,
   FileCode2,
   FolderOpen,
+  Globe,
+  Lock,
   PauseCircle,
   Play,
   Plus,
@@ -20,8 +22,10 @@ import {
   ShieldCheck,
   Terminal,
   Trash2,
+  Upload,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import type { GitHubConnectorRepository, GitHubConnectorStatus } from "../lib/github-api";
 import {
   PIPELINE_STAGES,
   STATUS_META,
@@ -31,25 +35,39 @@ import {
 } from "../lib/stage-meta";
 import { AgentAvatar } from "./AgentAvatar";
 import { AgentRoleConfig, findUnavailableAssignedRoles } from "./AgentRoleConfig";
+import { GitHubMark, GitHubRepoPicker } from "./GitHubRepoPicker";
 import { TimelineItem } from "./TimelineItem";
 
 type TimelineFilter = "all" | "conversation" | "actions" | "files" | "tests" | "review" | "approvals";
 
 interface JobWorkspacePageProps {
   detail: JobDetail;
+  githubStatus: GitHubConnectorStatus;
+  githubRepositories: GitHubConnectorRepository[];
+  githubBusy: boolean;
   busy: boolean;
   onBack: () => void;
   onPickFolder: () => void;
   onSendMessage: (text: string) => void;
   onChangeRoles: (roleAssignments: JobRoleAssignments) => void;
+  onChangeGitHubRepo: (repoFullName: string | null, repoPrivate: boolean | null) => void;
+  onRefreshGitHubRepos: () => void;
   onConfirmStart: (input: {
     taskDescription: string;
     folderPath: string;
     executionMode: JobExecutionMode;
     roleAssignments: JobRoleAssignments;
+    githubRepoFullName?: string | null;
+    githubRepoPrivate?: boolean | null;
   }) => void;
   onResume: () => void;
-  onDecideApproval: (approved: boolean, note?: string) => void;
+  onDecideApproval: (input: {
+    approved: boolean;
+    note?: string;
+    publishToGitHub?: boolean;
+    githubRepoFullName?: string | null;
+    githubRepoPrivate?: boolean | null;
+  }) => void;
   onChangeMode: (mode: JobExecutionMode) => void;
   onOpenProviders: () => void;
   onDeleteJob: () => void;
@@ -67,11 +85,16 @@ const FILTER_OPTIONS: ReadonlyArray<{ id: TimelineFilter; label: string }> = [
 
 export function JobWorkspacePage({
   detail,
+  githubStatus,
+  githubRepositories,
+  githubBusy,
   busy,
   onBack,
   onPickFolder,
   onSendMessage,
   onChangeRoles,
+  onChangeGitHubRepo,
+  onRefreshGitHubRepos,
   onConfirmStart,
   onResume,
   onDecideApproval,
@@ -158,6 +181,35 @@ export function JobWorkspacePage({
               <span className="rounded-md bg-white/[0.05] px-2 py-0.5 font-mono text-[11px] text-zinc-400">
                 Rodada {job.revisionRound}/{job.maxRevisionRounds}
               </span>
+              {job.githubRepoFullName && (
+                <span
+                  data-testid="job-github-badge"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.04] px-2 py-0.5 font-mono text-[11px] text-zinc-200"
+                >
+                  <GitHubMark className="h-3 w-3 text-zinc-300" />
+                  {job.githubRepoFullName}
+                  {job.githubRepoPrivate === true && <Lock className="h-2.5 w-2.5 text-amber-300" />}
+                  {job.githubRepoPrivate === false && <Globe className="h-2.5 w-2.5 text-emerald-300" />}
+                </span>
+              )}
+              {job.githubPublishStatus === "publishing" && (
+                <span className="rounded-full border border-blue-400/30 bg-blue-500/15 px-2.5 py-0.5 text-[11px] font-medium text-blue-200">
+                  Publicando no GitHub...
+                </span>
+              )}
+              {job.githubPublishStatus === "published" && (
+                <span
+                  data-testid="job-github-published-badge"
+                  className="rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-medium text-emerald-200"
+                >
+                  Publicado no GitHub
+                </span>
+              )}
+              {job.githubPublishStatus === "failed" && (
+                <span className="rounded-full border border-rose-400/30 bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-medium text-rose-200">
+                  Falha ao publicar no GitHub
+                </span>
+              )}
             </div>
             <h1 className="mt-1 truncate text-sm font-semibold text-zinc-100">{job.title}</h1>
             {selectedFolder && (
@@ -247,11 +299,26 @@ export function JobWorkspacePage({
                     <Check className="h-3.5 w-3.5" />
                   </span>
                 ) : (
-                  <AgentAvatar role={actor} size={24} />
+                  <AgentAvatar
+                    role={actor}
+                    size={26}
+                    mood={
+                      state === "active" && stage.id !== "user_approval"
+                        ? "working"
+                        : state === "active"
+                          ? "waiting"
+                          : "idle"
+                    }
+                    className={state === "pending" ? "opacity-55" : ""}
+                  />
                 )}
                 <div className="min-w-0">
                   <div className="truncate font-medium">{stage.shortLabel}</div>
-                  <div className="truncate text-[10px] opacity-80">{assignedLabel}</div>
+                  <div className="truncate text-[10px] opacity-80">
+                    {state === "active" && stage.id !== "user_approval"
+                      ? `${assignedLabel} · trabalhando...`
+                      : assignedLabel}
+                  </div>
                 </div>
               </li>
             );
@@ -320,9 +387,33 @@ export function JobWorkspacePage({
                       </div>
                     </div>
 
+                    <div>
+                      <span className="block text-xs font-medium text-zinc-300">
+                        3. Repositório GitHub (opcional — público ou privado)
+                      </span>
+                      <p className="mt-0.5 text-[11px] text-zinc-400">
+                        Se você escolher um repositório, ao final do trabalho o agente perguntará se deve subir as
+                        atualizações com autonomia para escolher a estratégia mais segura.
+                      </p>
+                      <div className="mt-1.5">
+                        <GitHubRepoPicker
+                          value={job.githubRepoFullName}
+                          valuePrivate={job.githubRepoPrivate}
+                          githubStatus={githubStatus}
+                          repositories={githubRepositories}
+                          loadingRepos={githubBusy}
+                          disabled={busy}
+                          testId="job-intake-github-picker"
+                          onSelect={onChangeGitHubRepo}
+                          onRefreshRepos={onRefreshGitHubRepos}
+                          onOpenGitHubSettings={onOpenProviders}
+                        />
+                      </div>
+                    </div>
+
                     <div className="border-t border-white/[0.07] pt-3">
                       <AgentRoleConfig
-                        title="3. Agentes escolhidos para este trabalho"
+                        title="4. Agentes escolhidos para este trabalho"
                         subtitle="Esta escolha fica salva neste trabalho e não é afetada por mudanças futuras no padrão."
                         assignments={job.roleAssignments}
                         providers={providerStatus}
@@ -382,6 +473,8 @@ export function JobWorkspacePage({
                           folderPath: selectedFolder,
                           executionMode: job.executionMode,
                           roleAssignments: job.roleAssignments,
+                          githubRepoFullName: job.githubRepoFullName,
+                          githubRepoPrivate: job.githubRepoPrivate,
                         })
                       }
                       className="inline-flex items-center gap-2 rounded-xl bg-[#f3f4f6] px-4 py-2 text-xs font-semibold text-[#111214] transition hover:bg-white disabled:cursor-not-allowed disabled:bg-white/[0.08] disabled:text-zinc-500"
@@ -434,6 +527,32 @@ export function JobWorkspacePage({
                     {pendingApproval.summary}
                   </p>
 
+                  <div className="mt-3 rounded-xl border border-white/[0.08] bg-[#111214]/90 p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-200">
+                        <GitHubMark className="h-3.5 w-3.5" />
+                        Publicação no GitHub após aprovação
+                      </span>
+                      <span className="text-[11px] text-zinc-400">
+                        O agente escolhe a forma mais segura de subir sem quebrar o repositório
+                      </span>
+                    </div>
+                    <div className="mt-2">
+                      <GitHubRepoPicker
+                        value={job.githubRepoFullName}
+                        valuePrivate={job.githubRepoPrivate}
+                        githubStatus={githubStatus}
+                        repositories={githubRepositories}
+                        loadingRepos={githubBusy}
+                        disabled={busy}
+                        testId="approval-github-picker"
+                        onSelect={onChangeGitHubRepo}
+                        onRefreshRepos={onRefreshGitHubRepos}
+                        onOpenGitHubSettings={onOpenProviders}
+                      />
+                    </div>
+                  </div>
+
                   <textarea
                     rows={2}
                     data-testid="approval-note-input"
@@ -449,7 +568,7 @@ export function JobWorkspacePage({
                       disabled={busy}
                       data-testid="request-changes-button"
                       onClick={() => {
-                        onDecideApproval(false, approvalNote.trim() || undefined);
+                        onDecideApproval({ approved: false, note: approvalNote.trim() || undefined });
                         setApprovalNote("");
                       }}
                       className="rounded-xl border border-white/[0.12] bg-[#1d1f24] px-3.5 py-2 text-xs font-medium text-zinc-200 hover:bg-[#262930] disabled:opacity-50"
@@ -461,14 +580,43 @@ export function JobWorkspacePage({
                       disabled={busy}
                       data-testid="approve-final-button"
                       onClick={() => {
-                        onDecideApproval(true, approvalNote.trim() || undefined);
+                        onDecideApproval({
+                          approved: true,
+                          note: approvalNote.trim() || undefined,
+                          publishToGitHub: false,
+                        });
                         setApprovalNote("");
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#f3f4f6] px-4 py-2 text-xs font-semibold text-[#111214] hover:bg-white disabled:opacity-50"
+                      className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition disabled:opacity-50 ${
+                        job.githubRepoFullName
+                          ? "border border-white/[0.14] bg-[#1d1f24] text-zinc-100 hover:bg-[#262930]"
+                          : "bg-[#f3f4f6] text-[#111214] hover:bg-white"
+                      }`}
                     >
                       <Check className="h-4 w-4" />
-                      Aprovar resultado
+                      {job.githubRepoFullName ? "Aprovar apenas localmente" : "Aprovar resultado"}
                     </button>
+                    {job.githubRepoFullName && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        data-testid="approve-and-publish-button"
+                        onClick={() => {
+                          onDecideApproval({
+                            approved: true,
+                            note: approvalNote.trim() || undefined,
+                            publishToGitHub: true,
+                            githubRepoFullName: job.githubRepoFullName,
+                            githubRepoPrivate: job.githubRepoPrivate,
+                          });
+                          setApprovalNote("");
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#f3f4f6] px-4 py-2 text-xs font-semibold text-[#111214] hover:bg-white disabled:opacity-50"
+                      >
+                        <Upload className="h-4 w-4" />
+                        Aprovar e subir no GitHub
+                      </button>
+                    )}
                   </div>
                 </section>
               )}

@@ -75,7 +75,6 @@ export function AppRail({
 
       <div className="flex flex-col items-center gap-2.5 pb-1" data-testid="rail-quota-rings">
         {providers.map((provider) => {
-          const shortCode = provider.role === "gpt" ? "G" : provider.role === "claude" ? "C" : "A";
           const firstWin = provider.ringWindows[0] ?? null;
           const secondWin = provider.ringWindows[1] ?? null;
           const tooltipLines =
@@ -102,9 +101,9 @@ export function AppRail({
                   secondWin ? quotaToneColor(secondWin.remainingPercent, provider.accentHex) : provider.accentHex
                 }
                 available={provider.available}
-                size={32}
-                strokeWidth={2.5}
-                label={shortCode}
+                size={36}
+                strokeWidth={2.25}
+                center={<AgentAvatar role={provider.id} size={15} />}
               />
             </button>
           );

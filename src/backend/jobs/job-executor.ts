@@ -80,12 +80,25 @@ export interface GptEvaluateStageOutput {
   approvalSummary: string;
 }
 
+export interface GitHubPublishStageOutput {
+  summary: string;
+  strategyUsed: string;
+  details: string;
+}
+
+export interface GitHubPublishStageContext extends JobStageContext {
+  repoFullName: string;
+  repoPrivate: boolean | null;
+  approvalNote: string | null;
+}
+
 export interface JobStageExecutor {
   getProviderAvailability(): JobProviderAvailability[];
   runGptPlan(ctx: JobStageContext): Promise<GptPlanStageOutput>;
   runClaudeImplement(ctx: JobStageContext): Promise<ClaudeImplementStageOutput>;
   runAntigravityReview(ctx: JobStageContext): Promise<AntigravityReviewStageOutput>;
   runGptEvaluate(ctx: JobStageContext): Promise<GptEvaluateStageOutput>;
+  runGitHubPublish?(ctx: GitHubPublishStageContext): Promise<GitHubPublishStageOutput>;
 }
 
 export interface LocalSandboxExecutorOptions {
@@ -420,6 +433,29 @@ export class LocalSandboxStageExecutor implements JobStageExecutor {
       ].join("\n"),
     };
   }
+
+  async runGitHubPublish(ctx: GitHubPublishStageContext): Promise<GitHubPublishStageOutput> {
+    await waitAbortable(this.#stepDelayMs, ctx.signal);
+    const visibility = ctx.repoPrivate === true ? "privado" : ctx.repoPrivate === false ? "público" : "GitHub";
+    ctx.recordAction(
+      ctx.providerId,
+      `Simulando estratégia segura de envio para ${ctx.repoFullName}`,
+      `Modo Sandbox Local: nenhum git push real foi executado. Em modo OpenBot real, ${ctx.providerLabel} inspecionaria git status, branch e remoto para escolher a forma mais segura de publicar em ${ctx.repoFullName} (${visibility}).`,
+      { repoFullName: ctx.repoFullName, repoPrivate: ctx.repoPrivate, sandbox: true },
+    );
+    return {
+      strategyUsed: "Simulação Sandbox (sem push real)",
+      summary: `Publicação simulada para ${ctx.repoFullName} (${visibility}) em modo Sandbox Local.`,
+      details: [
+        `Repositório alvo: https://github.com/${ctx.repoFullName} (${visibility})`,
+        `Agente responsável: ${ctx.providerLabel}`,
+        `Estratégia simulada: verificar branch atual e histórico, criar commit limpo e enviar sem --force (ou abrir branch dedicada se houver proteção/divergência).`,
+        ctx.approvalNote ? `Observação do usuário: ${ctx.approvalNote}` : null,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    };
+  }
 }
 
 export interface OpenBotLiveBridge {
@@ -499,14 +535,20 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
       `Pasta vinculada exclusivamente a este trabalho: ${ctx.projectPath}`,
       { providerId: ctx.providerId },
     );
+    const repoHint = ctx.job.githubRepoFullName
+      ? `Repositório GitHub vinculado: https://github.com/${ctx.job.githubRepoFullName} (${ctx.job.githubRepoPrivate ? "privado" : "público"}). NÃO execute git push nesta etapa — a publicação só acontece após a aprovação final do usuário.`
+      : "";
     const reply = await this.#invoke(
       ctx,
       [
         `Você está atuando no papel de Coordenação e Planejamento (${ctx.providerLabel}) do trabalho ${ctx.job.id} no projeto "${ctx.projectName}".`,
         `Pasta local autorizada: ${ctx.projectPath}`,
+        repoHint,
         `Tarefa confirmada pelo usuário: ${ctx.job.taskDescription}`,
         `Investigue apenas a pasta acima (sem alterar arquivos ainda) e produza um plano objetivo de implementação e testes.`,
-      ].join("\n"),
+      ]
+        .filter(Boolean)
+        .join("\n"),
     );
     return {
       summary: firstLine(reply, `Plano gerado por ${ctx.providerLabel} para ${ctx.projectName}.`),
@@ -527,16 +569,22 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
       ctx.correctionNotes.length > 0
         ? `\nCorreções obrigatórias solicitadas na avaliação da revisão:\n${ctx.correctionNotes.join("\n")}`
         : "";
+    const repoHint = ctx.job.githubRepoFullName
+      ? `Repositório GitHub vinculado: https://github.com/${ctx.job.githubRepoFullName}. NÃO execute git push ainda — aguarde a aprovação final do usuário.`
+      : "";
     const reply = await this.#invoke(
       ctx,
       [
         `Você está atuando no papel de Implementação e Testes (${ctx.providerLabel}) para o trabalho ${ctx.job.id} no projeto "${ctx.projectName}".`,
         `Pasta local: ${ctx.projectPath}`,
+        repoHint,
         `Tarefa: ${ctx.job.taskDescription}`,
         `Plano aprovado:\n${ctx.planSummary}`,
         correctionBlock,
         `Implemente as mudanças na pasta do projeto, execute os testes pertinentes e resuma arquivos alterados e resultados dos testes.`,
-      ].join("\n"),
+      ]
+        .filter(Boolean)
+        .join("\n"),
     );
     const gitFiles = await readGitChangedFiles(ctx.projectPath);
     const failedHint = /\b(fail|failed|falhou|erro nos testes)\b/iu.test(reply);
@@ -638,6 +686,38 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
       correctionPrompt: null,
       approvalTitle: `Aprovar entrega: ${ctx.job.title}`,
       approvalSummary: reply,
+    };
+  }
+
+  async runGitHubPublish(ctx: GitHubPublishStageContext): Promise<GitHubPublishStageOutput> {
+    const visibility = ctx.repoPrivate === true ? "privado" : ctx.repoPrivate === false ? "público" : "GitHub";
+    ctx.recordAction(
+      ctx.providerId,
+      `${ctx.providerLabel} iniciando publicação no GitHub (${ctx.repoFullName})`,
+      `Analisando o estado do Git em ${ctx.projectPath} para escolher a estratégia mais segura de envio para https://github.com/${ctx.repoFullName} (${visibility}).`,
+      { repoFullName: ctx.repoFullName, repoPrivate: ctx.repoPrivate, providerId: ctx.providerId },
+    );
+    const reply = await this.#invoke(
+      ctx,
+      [
+        `O usuário aprovou o resultado final do trabalho "${ctx.job.title}" e autorizou você (${ctx.providerLabel}) a publicar as atualizações no GitHub.`,
+        `Pasta local do projeto: ${ctx.projectPath}`,
+        `Repositório GitHub alvo: https://github.com/${ctx.repoFullName}.git (${visibility})`,
+        ctx.approvalNote ? `Observação do usuário na aprovação: ${ctx.approvalNote}` : "",
+        `Você tem liberdade para escolher a melhor e mais segura forma de subir as alterações sem quebrar nada no repositório:`,
+        `1. Inspecione git status, git branch, git remote -v e o histórico recente.`,
+        `2. Se a pasta ainda não tiver remote origin configurado para https://github.com/${ctx.repoFullName}.git, configure-o com segurança.`,
+        `3. Escolha a melhor estratégia para este repositório: commit limpo direto na branch atual se estiver limpa e segura, ou criar uma branch dedicada (e abrir Pull Request se fizer sentido) caso haja proteção de branch, divergência ou risco de conflito.`,
+        `4. Nunca use comandos destrutivos (proibido git push --force, git reset --hard ou apagar histórico) e nunca inclua segredos, tokens ou arquivos temporários no commit.`,
+        `5. Ao concluir, informe objetivamente qual estratégia escolheu, a branch, o hash do commit (e link do PR se criou) e o resultado do push.`,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    );
+    return {
+      strategyUsed: "Autônoma do agente",
+      summary: firstLine(reply, `${ctx.providerLabel} publicou as alterações em ${ctx.repoFullName}.`),
+      details: reply,
     };
   }
 }

@@ -5,12 +5,14 @@ import {
   Folder,
   FolderOpen,
   Gauge,
+  Globe,
+  Lock,
   Plus,
   RefreshCw,
   Search,
-  SlidersHorizontal,
 } from "lucide-react";
 import { useState } from "react";
+import type { GitHubConnectorRepository, GitHubConnectorStatus } from "../lib/github-api";
 import {
   type CoreProviderId,
   type ProviderQuotaSummary,
@@ -26,18 +28,24 @@ import {
   stageLabel,
 } from "../lib/stage-meta";
 import { AgentAvatar, QuotaRing } from "./AgentAvatar";
+import { GitHubMark, GitHubRepoPicker } from "./GitHubRepoPicker";
 
 interface WorkspaceHomeProps {
   projects: JobProjectSummary[];
   jobs: JobSummary[];
   providers: ProviderQuotaSummary[];
   defaultRoleAssignments: JobRoleAssignments;
+  githubStatus: GitHubConnectorStatus;
+  githubRepositories: GitHubConnectorRepository[];
+  githubBusy: boolean;
   selectedProjectId: string | null;
   busy: boolean;
   onSelectProject: (projectId: string | null) => void;
   onCreateJob: (projectId?: string) => void;
   onOpenJob: (jobId: string) => void;
   onOpenProviders: (focus?: CoreProviderId) => void;
+  onSetProjectGitHubRepo: (projectId: string, repoFullName: string | null, repoPrivate: boolean | null) => void;
+  onRefreshGitHubRepos: () => void;
   onRefresh: () => void;
 }
 
@@ -48,12 +56,17 @@ export function WorkspaceHome({
   jobs,
   providers,
   defaultRoleAssignments,
+  githubStatus,
+  githubRepositories,
+  githubBusy,
   selectedProjectId,
   busy,
   onSelectProject,
   onCreateJob,
   onOpenJob,
   onOpenProviders,
+  onSetProjectGitHubRepo,
+  onRefreshGitHubRepos,
   onRefresh,
 }: WorkspaceHomeProps) {
   const [searchQuery, setSearchQuery] = useState("");
@@ -193,6 +206,14 @@ export function WorkspaceHome({
                     <p className="mt-1.5 truncate pl-9 font-mono text-[11px] text-zinc-500" title={project.folderPath}>
                       {project.folderPath}
                     </p>
+                    {project.githubRepoFullName && (
+                      <div className="mt-1 flex items-center gap-1.5 pl-9 text-[10px] text-zinc-400">
+                        <GitHubMark className="h-3 w-3 shrink-0 text-zinc-400" />
+                        <span className="truncate font-mono">{project.githubRepoFullName}</span>
+                        {project.githubRepoPrivate === true && <Lock className="h-2.5 w-2.5 shrink-0 text-amber-300" />}
+                        {project.githubRepoPrivate === false && <Globe className="h-2.5 w-2.5 shrink-0 text-emerald-300" />}
+                      </div>
+                    )}
                   </button>
 
                   <div className="mt-2 flex items-center justify-between pl-9">
@@ -235,15 +256,23 @@ export function WorkspaceHome({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => onOpenProviders()}
-              data-testid="header-providers-button"
-              className="inline-flex items-center gap-2 rounded-lg border border-white/[0.08] bg-[#18191d] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-[#202228]"
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5 text-zinc-400" />
-              Configuração dos agentes
-            </button>
+            {selectedProject && (
+              <GitHubRepoPicker
+                value={selectedProject.githubRepoFullName}
+                valuePrivate={selectedProject.githubRepoPrivate}
+                githubStatus={githubStatus}
+                repositories={githubRepositories}
+                loadingRepos={githubBusy}
+                disabled={busy}
+                compact
+                testId="project-github-repo-picker"
+                onSelect={(repoFullName, repoPrivate) =>
+                  onSetProjectGitHubRepo(selectedProject.id, repoFullName, repoPrivate)
+                }
+                onRefreshRepos={onRefreshGitHubRepos}
+                onOpenGitHubSettings={() => onOpenProviders()}
+              />
+            )}
 
             <button
               type="button"
@@ -455,7 +484,11 @@ export function WorkspaceHome({
 
                         <div className="mt-auto flex items-center justify-between gap-3 pt-4 text-xs text-zinc-500">
                           <span className="inline-flex items-center gap-2">
-                            <AgentAvatar role={stageActor} size={18} />
+                            <AgentAvatar
+                              role={stageActor}
+                              size={20}
+                              mood={job.status === "running" || job.githubPublishStatus === "publishing" ? "working" : "idle"}
+                            />
                             <Clock className="h-3 w-3" />
                             {formatShortTime(job.updatedAt)} · {stageLabel(job.currentStage)}
                           </span>

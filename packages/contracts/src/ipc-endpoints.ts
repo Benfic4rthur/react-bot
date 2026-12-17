@@ -3,6 +3,7 @@ import type {
   CreateJobInput,
   DecideJobApprovalInput,
   JobDetail,
+  JobProjectSummary,
   JobProviderAvailability,
   JobPushEvent,
   JobRoleAssignments,
@@ -14,7 +15,9 @@ import type {
   SendJobMessageInput,
   SetJobExecutionModeInput,
   SetJobFolderInput,
+  SetJobGitHubRepoInput,
   SetJobRoleAssignmentsInput,
+  SetProjectGitHubRepoInput,
 } from "./ipc-jobs";
 import type { AccountDeletionStatus } from "./account-deletion";
 import type { AgentProviderRef, DownloadableProviderId, ManagedProviderId } from "./agent-providers";
@@ -2525,6 +2528,8 @@ export const IPC_ENDPOINTS = {
     getDefaultRoleAssignments: request<undefined, JobRoleAssignments>()("jobs:get-default-role-assignments"),
     setDefaultRoleAssignments: request<JobRoleAssignments, JobRoleAssignments>()("jobs:set-default-role-assignments"),
     setJobRoleAssignments: request<SetJobRoleAssignmentsInput, JobDetail>()("jobs:set-job-role-assignments"),
+    setProjectGitHubRepo: request<SetProjectGitHubRepoInput, JobProjectSummary>()("jobs:set-project-github-repo"),
+    setJobGitHubRepo: request<SetJobGitHubRepoInput, JobDetail>()("jobs:set-job-github-repo"),
     getProviderAvailability: request<undefined, JobProviderAvailability[]>()("jobs:get-provider-availability"),
     deleteJob: request<string, void>()("jobs:delete-job"),
     event: event<JobPushEvent>()("jobs:event"),

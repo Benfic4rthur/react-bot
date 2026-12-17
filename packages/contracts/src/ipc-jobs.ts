@@ -101,6 +101,8 @@ export interface JobProjectSummary {
   id: string;
   name: string;
   folderPath: string;
+  githubRepoFullName: string | null;
+  githubRepoPrivate: boolean | null;
   createdAt: string;
   updatedAt: string;
   jobCount: number;
@@ -108,6 +110,8 @@ export interface JobProjectSummary {
   awaitingApprovalCount: number;
   lastJobAt: string | null;
 }
+
+export type JobGitHubPublishStatus = "idle" | "publishing" | "published" | "failed";
 
 export interface JobSummary {
   id: string;
@@ -118,6 +122,10 @@ export interface JobSummary {
   taskDescription: string;
   draftTask: string;
   draftFolderPath: string | null;
+  githubRepoFullName: string | null;
+  githubRepoPrivate: boolean | null;
+  githubPublishStatus: JobGitHubPublishStatus | null;
+  githubPublishSummary: string | null;
   status: JobStatus;
   currentStage: JobStageId | null;
   interruptedStage: JobStageId | null;
@@ -282,12 +290,29 @@ export interface ConfirmJobStartInput {
   folderPath?: string;
   executionMode?: JobExecutionMode;
   roleAssignments?: JobRoleAssignments;
+  githubRepoFullName?: string | null;
+  githubRepoPrivate?: boolean | null;
 }
 
 export interface DecideJobApprovalInput {
   jobId: string;
   approved: boolean;
   note?: string;
+  publishToGitHub?: boolean;
+  githubRepoFullName?: string | null;
+  githubRepoPrivate?: boolean | null;
+}
+
+export interface SetProjectGitHubRepoInput {
+  projectId: string;
+  repoFullName: string | null;
+  repoPrivate?: boolean | null;
+}
+
+export interface SetJobGitHubRepoInput {
+  jobId: string;
+  repoFullName: string | null;
+  repoPrivate?: boolean | null;
 }
 
 export interface SetJobExecutionModeInput {
@@ -411,6 +436,25 @@ export function parseSetJobFolderInput(value: unknown): SetJobFolderInput {
   };
 }
 
+function optionalNullableRepoName(value: unknown, label: string): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (!isString(value)) throw new Error(`Expected string or null for ${label}.`);
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u.test(trimmed)) {
+    throw new Error(`Invalid GitHub repository format for ${label}: expected owner/repo.`);
+  }
+  return trimmed;
+}
+
+function optionalNullableBoolean(value: unknown, label: string): boolean | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== "boolean") throw new Error(`Expected boolean or null for ${label}.`);
+  return value;
+}
+
 export function parseConfirmJobStartInput(value: unknown): ConfirmJobStartInput {
   const record = requireRecord(value, "ConfirmJobStartInput");
   return {
@@ -419,16 +463,44 @@ export function parseConfirmJobStartInput(value: unknown): ConfirmJobStartInput 
     folderPath: optionalString(record.folderPath, "folderPath"),
     executionMode: optionalExecutionMode(record.executionMode),
     roleAssignments: record.roleAssignments === undefined ? undefined : parseJobRoleAssignments(record.roleAssignments),
+    githubRepoFullName: optionalNullableRepoName(record.githubRepoFullName, "githubRepoFullName"),
+    githubRepoPrivate: optionalNullableBoolean(record.githubRepoPrivate, "githubRepoPrivate"),
   };
 }
 
 export function parseDecideJobApprovalInput(value: unknown): DecideJobApprovalInput {
   const record = requireRecord(value, "DecideJobApprovalInput");
   if (typeof record.approved !== "boolean") throw new Error("Expected boolean approved.");
+  if (record.publishToGitHub !== undefined && typeof record.publishToGitHub !== "boolean") {
+    throw new Error("Expected boolean publishToGitHub.");
+  }
   return {
     jobId: requireNonEmptyString(record.jobId, "jobId"),
     approved: record.approved,
     note: optionalString(record.note, "note"),
+    publishToGitHub: record.publishToGitHub,
+    githubRepoFullName: optionalNullableRepoName(record.githubRepoFullName, "githubRepoFullName"),
+    githubRepoPrivate: optionalNullableBoolean(record.githubRepoPrivate, "githubRepoPrivate"),
+  };
+}
+
+export function parseSetProjectGitHubRepoInput(value: unknown): SetProjectGitHubRepoInput {
+  const record = requireRecord(value, "SetProjectGitHubRepoInput");
+  const repoFullName = optionalNullableRepoName(record.repoFullName, "repoFullName");
+  return {
+    projectId: requireNonEmptyString(record.projectId, "projectId"),
+    repoFullName: repoFullName ?? null,
+    repoPrivate: optionalNullableBoolean(record.repoPrivate, "repoPrivate") ?? null,
+  };
+}
+
+export function parseSetJobGitHubRepoInput(value: unknown): SetJobGitHubRepoInput {
+  const record = requireRecord(value, "SetJobGitHubRepoInput");
+  const repoFullName = optionalNullableRepoName(record.repoFullName, "repoFullName");
+  return {
+    jobId: requireNonEmptyString(record.jobId, "jobId"),
+    repoFullName: repoFullName ?? null,
+    repoPrivate: optionalNullableBoolean(record.repoPrivate, "repoPrivate") ?? null,
   };
 }
 

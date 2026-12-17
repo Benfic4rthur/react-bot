@@ -6,6 +6,7 @@ import {
 import { decodeGoogleAppsUsage } from "@openbot/contracts/google-apps-usage";
 import {
   decodeJobDetail,
+  decodeJobProjectSummary,
   decodeJobProviderAvailabilityList,
   decodeJobPushEvent,
   decodeJobRoleAssignments,
@@ -2055,6 +2056,8 @@ const openbotApi: OpenBotDesktopApi = {
     getDefaultRoleAssignments: decodeJobRoleAssignments,
     setDefaultRoleAssignments: decodeJobRoleAssignments,
     setJobRoleAssignments: decodeJobDetail,
+    setProjectGitHubRepo: decodeJobProjectSummary,
+    setJobGitHubRepo: decodeJobDetail,
     getProviderAvailability: decodeJobProviderAvailabilityList,
     deleteJob: decodeVoid,
     event: decodeJobPushEvent,

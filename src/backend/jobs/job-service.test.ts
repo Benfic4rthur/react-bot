@@ -421,4 +421,59 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       await service.dispose();
     }
   });
+
+  it("salva repositório GitHub privado por projeto, herda nos trabalhos e executa publicação segura após aprovação", async () => {
+    const env = createTempWorkspace();
+    const service = new JobService({
+      dbPath: env.dbPath,
+      protectedRoots: [env.protectedDir],
+      sandboxExecutor: new LocalSandboxStageExecutor({ stepDelayMs: 5 }),
+    });
+
+    try {
+      const first = service.createJob();
+      await service.setJobFolder({ jobId: first.job.id, folderPath: env.glintFolder });
+      const projectId = service.getJob(first.job.id).job.projectId!;
+
+      const updatedProject = service.setProjectGitHubRepo({
+        projectId,
+        repoFullName: "Benfic4rthur/glint-private",
+        repoPrivate: true,
+      });
+      expect(updatedProject.githubRepoFullName).toBe("Benfic4rthur/glint-private");
+      expect(updatedProject.githubRepoPrivate).toBe(true);
+
+      const inherited = service.createJob({ projectId });
+      expect(inherited.job.githubRepoFullName).toBe("Benfic4rthur/glint-private");
+      expect(inherited.job.githubRepoPrivate).toBe(true);
+
+      await service.confirmJobStart({
+        jobId: inherited.job.id,
+        taskDescription: "Implementar módulo e preparar envio ao GitHub",
+      });
+      await service.waitForIdle(inherited.job.id);
+
+      const approved = service.decideApproval({
+        jobId: inherited.job.id,
+        approved: true,
+        note: "Pode subir da melhor forma",
+        publishToGitHub: true,
+      });
+      expect(approved.job.status).toBe("approved");
+      expect(approved.job.githubPublishStatus).toBe("publishing");
+
+      await service.waitForIdle(inherited.job.id);
+
+      const published = service.getJob(inherited.job.id);
+      expect(published.job.githubPublishStatus).toBe("published");
+      expect(published.job.githubPublishSummary).toContain("Benfic4rthur/glint-private");
+      expect(
+        published.timeline.some(
+          (evt) => evt.kind === "stage_completed" && evt.title.includes("Publicado no GitHub"),
+        ),
+      ).toBe(true);
+    } finally {
+      await service.dispose();
+    }
+  });
 });

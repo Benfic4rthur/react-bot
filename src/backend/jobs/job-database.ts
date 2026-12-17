@@ -8,6 +8,7 @@ import {
   type JobApprovalRecord,
   type JobChangedFile,
   type JobExecutionMode,
+  type JobGitHubPublishStatus,
   type JobProjectSummary,
   type JobReviewFinding,
   type JobReviewReport,
@@ -27,6 +28,8 @@ interface ProjectRow {
   id: string;
   name: string;
   folder_path: string;
+  github_repo_full_name: string | null;
+  github_repo_private: number | null;
   created_at: string;
   updated_at: string;
   job_count: number;
@@ -44,6 +47,10 @@ interface JobRow {
   task_description: string;
   draft_task: string;
   draft_folder_path: string | null;
+  github_repo_full_name: string | null;
+  github_repo_private: number | null;
+  github_publish_status: JobGitHubPublishStatus | null;
+  github_publish_summary: string | null;
   status: JobStatus;
   current_stage: JobStageId | null;
   interrupted_stage: JobStageId | null;
@@ -151,6 +158,8 @@ export interface AppendTimelineEventInput {
 export interface CreateJobRecordInput {
   projectId: string | null;
   draftFolderPath: string | null;
+  githubRepoFullName?: string | null;
+  githubRepoPrivate?: boolean | null;
   title: string;
   executionMode: JobExecutionMode;
   roleAssignments: JobRoleAssignments;
@@ -303,11 +312,31 @@ export class JobDatabase {
       CREATE INDEX IF NOT EXISTS idx_approvals_job ON job_approvals(job_id, created_at DESC);
     `);
 
+    const projectColumns = this.db.prepare("PRAGMA table_info(projects)").all() as Array<{ name: string }>;
+    if (!projectColumns.some((col) => col.name === "github_repo_full_name")) {
+      this.db.exec("ALTER TABLE projects ADD COLUMN github_repo_full_name TEXT");
+    }
+    if (!projectColumns.some((col) => col.name === "github_repo_private")) {
+      this.db.exec("ALTER TABLE projects ADD COLUMN github_repo_private INTEGER");
+    }
+
     const jobColumns = this.db.prepare("PRAGMA table_info(jobs)").all() as Array<{ name: string }>;
     if (!jobColumns.some((col) => col.name === "role_assignments_json")) {
       this.db.exec(
         `ALTER TABLE jobs ADD COLUMN role_assignments_json TEXT NOT NULL DEFAULT '${JSON.stringify(DEFAULT_JOB_ROLE_ASSIGNMENTS)}'`,
       );
+    }
+    if (!jobColumns.some((col) => col.name === "github_repo_full_name")) {
+      this.db.exec("ALTER TABLE jobs ADD COLUMN github_repo_full_name TEXT");
+    }
+    if (!jobColumns.some((col) => col.name === "github_repo_private")) {
+      this.db.exec("ALTER TABLE jobs ADD COLUMN github_repo_private INTEGER");
+    }
+    if (!jobColumns.some((col) => col.name === "github_publish_status")) {
+      this.db.exec("ALTER TABLE jobs ADD COLUMN github_publish_status TEXT");
+    }
+    if (!jobColumns.some((col) => col.name === "github_publish_summary")) {
+      this.db.exec("ALTER TABLE jobs ADD COLUMN github_publish_summary TEXT");
     }
   }
 
@@ -364,6 +393,19 @@ export class JobDatabase {
     return created;
   }
 
+  setProjectGitHubRepo(
+    projectId: string,
+    repoFullName: string | null,
+    repoPrivate: boolean | null,
+    updatedAt: string,
+  ): JobProjectSummary | null {
+    const privateVal = repoFullName ? (repoPrivate === null ? null : repoPrivate ? 1 : 0) : null;
+    this.db
+      .prepare("UPDATE projects SET github_repo_full_name = ?, github_repo_private = ?, updated_at = ? WHERE id = ?")
+      .run(repoFullName, privateVal, updatedAt, projectId);
+    return this.getProjectById(projectId);
+  }
+
   getProjectById(projectId: string): JobProjectSummary | null {
     const row = this.db
       .prepare(`
@@ -371,6 +413,8 @@ export class JobDatabase {
           p.id,
           p.name,
           p.folder_path,
+          p.github_repo_full_name,
+          p.github_repo_private,
           p.created_at,
           p.updated_at,
           COUNT(j.id) AS job_count,
@@ -393,6 +437,8 @@ export class JobDatabase {
           p.id,
           p.name,
           p.folder_path,
+          p.github_repo_full_name,
+          p.github_repo_private,
           p.created_at,
           p.updated_at,
           COUNT(j.id) AS job_count,
@@ -410,19 +456,28 @@ export class JobDatabase {
 
   createJob(input: CreateJobRecordInput): JobSummary {
     const id = `job_${randomUUID()}`;
+    const repoPrivateVal =
+      input.githubRepoFullName && input.githubRepoPrivate !== undefined && input.githubRepoPrivate !== null
+        ? input.githubRepoPrivate
+          ? 1
+          : 0
+        : null;
     this.db
       .prepare(`
         INSERT INTO jobs(
           id, project_id, title, task_description, draft_task, draft_folder_path,
+          github_repo_full_name, github_repo_private,
           status, current_stage, interrupted_stage, revision_round, max_revision_rounds,
           execution_mode, role_assignments_json, openbot_session_map_json, created_at, updated_at
-        ) VALUES (?, ?, ?, '', '', ?, 'awaiting_intake', NULL, NULL, 1, ?, ?, ?, '{}', ?, ?)
+        ) VALUES (?, ?, ?, '', '', ?, ?, ?, 'awaiting_intake', NULL, NULL, 1, ?, ?, ?, '{}', ?, ?)
       `)
       .run(
         id,
         input.projectId,
         input.title,
         input.draftFolderPath,
+        input.githubRepoFullName ?? null,
+        repoPrivateVal,
         input.maxRevisionRounds,
         input.executionMode,
         JSON.stringify(input.roleAssignments),
@@ -496,6 +551,10 @@ export class JobDatabase {
       taskDescription?: string;
       draftTask?: string;
       draftFolderPath?: string | null;
+      githubRepoFullName?: string | null;
+      githubRepoPrivate?: boolean | null;
+      githubPublishStatus?: JobGitHubPublishStatus | null;
+      githubPublishSummary?: string | null;
       status?: JobStatus;
       currentStage?: JobStageId | null;
       interruptedStage?: JobStageId | null;
@@ -529,6 +588,22 @@ export class JobDatabase {
     if (patch.draftFolderPath !== undefined) {
       assignments.push("draft_folder_path = ?");
       values.push(patch.draftFolderPath);
+    }
+    if (patch.githubRepoFullName !== undefined) {
+      assignments.push("github_repo_full_name = ?");
+      values.push(patch.githubRepoFullName);
+    }
+    if (patch.githubRepoPrivate !== undefined) {
+      assignments.push("github_repo_private = ?");
+      values.push(patch.githubRepoPrivate === null ? null : patch.githubRepoPrivate ? 1 : 0);
+    }
+    if (patch.githubPublishStatus !== undefined) {
+      assignments.push("github_publish_status = ?");
+      values.push(patch.githubPublishStatus);
+    }
+    if (patch.githubPublishSummary !== undefined) {
+      assignments.push("github_publish_summary = ?");
+      values.push(patch.githubPublishSummary);
     }
     if (patch.status !== undefined) {
       assignments.push("status = ?");
@@ -941,6 +1016,8 @@ function mapProjectRow(row: ProjectRow): JobProjectSummary {
     id: row.id,
     name: row.name,
     folderPath: row.folder_path,
+    githubRepoFullName: row.github_repo_full_name ?? null,
+    githubRepoPrivate: row.github_repo_private === null || row.github_repo_private === undefined ? null : row.github_repo_private === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     jobCount: Number(row.job_count ?? 0),
@@ -964,6 +1041,10 @@ function mapJobRow(row: JobRow): JobSummary {
     taskDescription: row.task_description,
     draftTask: row.draft_task,
     draftFolderPath: row.draft_folder_path,
+    githubRepoFullName: row.github_repo_full_name ?? null,
+    githubRepoPrivate: row.github_repo_private === null || row.github_repo_private === undefined ? null : row.github_repo_private === 1,
+    githubPublishStatus: row.github_publish_status ?? null,
+    githubPublishSummary: row.github_publish_summary ?? null,
     status: row.status,
     currentStage: row.current_stage,
     interruptedStage: row.interrupted_stage,

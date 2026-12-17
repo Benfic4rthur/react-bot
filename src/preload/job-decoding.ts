@@ -1,5 +1,6 @@
 import {
   type JobDetail,
+  type JobProjectSummary,
   type JobProviderAvailability,
   type JobPushEvent,
   type JobRoleAssignments,
@@ -30,6 +31,14 @@ export function decodeJobWorkspaceOverview(value: unknown): JobWorkspaceOverview
 export function decodeJobSummaryList(value: unknown): JobSummary[] {
   if (!Array.isArray(value)) throw new Error("Invalid JobSummary[] payload.");
   return value as JobSummary[];
+}
+
+export function decodeJobProjectSummary(value: unknown): JobProjectSummary {
+  const record = requireRecord(value, "JobProjectSummary");
+  if (!isString(record.id) || !isString(record.folderPath)) {
+    throw new Error("Invalid JobProjectSummary payload.");
+  }
+  return value as JobProjectSummary;
 }
 
 export function decodeJobDetail(value: unknown): JobDetail {

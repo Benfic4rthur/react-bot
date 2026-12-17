@@ -43,3 +43,81 @@ body,
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.24);
 }
+
+@keyframes rb-avatar-bob {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  25% {
+    transform: translateY(-2.2px) rotate(-3deg);
+  }
+  75% {
+    transform: translateY(-1.6px) rotate(3deg);
+  }
+}
+
+@keyframes rb-avatar-eyes-work {
+  0%,
+  100% {
+    transform: translate(0px, 0px);
+  }
+  20% {
+    transform: translate(-1.4px, -0.4px);
+  }
+  50% {
+    transform: translate(1.4px, -0.4px);
+  }
+  80% {
+    transform: translate(0px, 0.5px);
+  }
+}
+
+@keyframes rb-avatar-blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  96% {
+    transform: scaleY(0.12);
+  }
+}
+
+@keyframes rb-avatar-halo {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.16);
+  }
+}
+
+.rb-avatar-working {
+  animation: rb-avatar-bob 1.25s ease-in-out infinite;
+}
+
+.rb-avatar-eyes-working {
+  animation: rb-avatar-eyes-work 1.6s ease-in-out infinite;
+}
+
+.rb-avatar-eyes-idle {
+  transform-origin: center;
+  animation: rb-avatar-blink 5.4s ease-in-out infinite;
+}
+
+.rb-avatar-halo {
+  animation: rb-avatar-halo 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rb-avatar-working,
+  .rb-avatar-eyes-working,
+  .rb-avatar-eyes-idle,
+  .rb-avatar-halo {
+    animation: none;
+  }
+}

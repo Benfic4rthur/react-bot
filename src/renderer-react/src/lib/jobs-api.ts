@@ -3,6 +3,7 @@ import type {
   CreateJobInput,
   DecideJobApprovalInput,
   JobDetail,
+  JobProjectSummary,
   JobProviderAvailability,
   JobPushEvent,
   JobRoleAssignments,
@@ -14,7 +15,9 @@ import type {
   SendJobMessageInput,
   SetJobExecutionModeInput,
   SetJobFolderInput,
+  SetJobGitHubRepoInput,
   SetJobRoleAssignmentsInput,
+  SetProjectGitHubRepoInput,
 } from "@openbot/contracts/ipc-jobs";
 
 export interface JobsApi {
@@ -32,6 +35,8 @@ export interface JobsApi {
   getDefaultRoleAssignments(): Promise<JobRoleAssignments>;
   setDefaultRoleAssignments(assignments: JobRoleAssignments): Promise<JobRoleAssignments>;
   setJobRoleAssignments(input: SetJobRoleAssignmentsInput): Promise<JobDetail>;
+  setProjectGitHubRepo(input: SetProjectGitHubRepoInput): Promise<JobProjectSummary>;
+  setJobGitHubRepo(input: SetJobGitHubRepoInput): Promise<JobDetail>;
   getProviderAvailability(): Promise<JobProviderAvailability[]>;
   deleteJob(jobId: string): Promise<void>;
   onEvent(listener: (event: JobPushEvent) => void): () => void;

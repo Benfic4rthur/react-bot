@@ -1,4 +1,9 @@
-import type { AccountUsage, AgentStatus, DownloadableProviderId } from "@openbot/contracts/ipc";
+import {
+  type AccountUsage,
+  type AgentStatus,
+  DISCONNECTED_GITHUB_CONNECTOR,
+  type DownloadableProviderId,
+} from "@openbot/contracts/ipc";
 import {
   DEFAULT_JOB_ROLE_ASSIGNMENTS,
   type JobDetail,
@@ -12,6 +17,12 @@ import { AppRail } from "./components/AppRail";
 import { JobWorkspacePage } from "./components/JobWorkspacePage";
 import { ProvidersPanel } from "./components/ProvidersPanel";
 import { WorkspaceHome } from "./components/WorkspaceHome";
+import {
+  type GitHubBridgeApi,
+  type GitHubConnectorRepository,
+  type GitHubConnectorStatus,
+  resolveDesktopGitHubApi,
+} from "./lib/github-api";
 import { type JobsApi, resolveDesktopJobsApi } from "./lib/jobs-api";
 import {
   CORE_PROVIDERS,
@@ -26,13 +37,22 @@ import {
 export interface AppProps {
   api?: JobsApi | null;
   providersApi?: ProvidersBridgeApi;
+  githubApi?: GitHubBridgeApi;
 }
 
-export function App({ api: injectedApi, providersApi: injectedProvidersApi }: AppProps) {
+export function App({
+  api: injectedApi,
+  providersApi: injectedProvidersApi,
+  githubApi: injectedGitHubApi,
+}: AppProps) {
   const api = injectedApi !== undefined ? injectedApi : resolveDesktopJobsApi();
   const providersApi = useMemo(
     () => injectedProvidersApi ?? resolveDesktopProvidersApi(),
     [injectedProvidersApi],
+  );
+  const githubApi = useMemo(
+    () => injectedGitHubApi ?? resolveDesktopGitHubApi(),
+    [injectedGitHubApi],
   );
 
   const [workspace, setWorkspace] = useState<JobWorkspaceOverview>({
@@ -42,6 +62,9 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi }: Ap
     defaultRoleAssignments: { ...DEFAULT_JOB_ROLE_ASSIGNMENTS },
   });
   const [providers, setProviders] = useState<ProviderQuotaSummary[]>(() => buildProviderQuotaSummaries(null, null));
+  const [githubStatus, setGitHubStatus] = useState<GitHubConnectorStatus>(DISCONNECTED_GITHUB_CONNECTOR);
+  const [githubRepositories, setGitHubRepositories] = useState<GitHubConnectorRepository[]>([]);
+  const [githubBusy, setGitHubBusy] = useState(false);
   const [section, setSection] = useState<"workspace" | "providers">("workspace");
   const [focusedProvider, setFocusedProvider] = useState<CoreProviderId | null>(null);
   const [busyProvider, setBusyProvider] = useState<CoreProviderId | "refresh" | "roles" | null>(null);
@@ -109,6 +132,31 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi }: Ap
     }
   }, [providersApi, applyProviderSnapshots]);
 
+  const loadGitHubRepositories = useCallback(async () => {
+    setGitHubBusy(true);
+    try {
+      const result = await githubApi.repositories();
+      setGitHubRepositories(result.repositories);
+    } catch {
+    } finally {
+      setGitHubBusy(false);
+    }
+  }, [githubApi]);
+
+  const loadGitHub = useCallback(async () => {
+    try {
+      const status = await githubApi.status();
+      setGitHubStatus(status);
+      if (status.state === "connected") {
+        const result = await githubApi.repositories();
+        setGitHubRepositories(result.repositories);
+      } else {
+        setGitHubRepositories([]);
+      }
+    } catch {
+    }
+  }, [githubApi]);
+
   const loadJob = useCallback(
     async (jobId: string) => {
       if (!api) return;
@@ -125,7 +173,19 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi }: Ap
   useEffect(() => {
     void loadWorkspace();
     void loadProviders();
-  }, [loadWorkspace, loadProviders]);
+    void loadGitHub();
+  }, [loadWorkspace, loadProviders, loadGitHub]);
+
+  useEffect(() => {
+    return githubApi.subscribe((nextStatus) => {
+      setGitHubStatus(nextStatus);
+      if (nextStatus.state === "connected") {
+        void loadGitHubRepositories();
+      } else {
+        setGitHubRepositories([]);
+      }
+    });
+  }, [githubApi, loadGitHubRepositories]);
 
   useEffect(() => {
     if (!activeJobId) {
@@ -238,6 +298,19 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi }: Ap
     }
   }
 
+  async function runGitHubAction(work: () => Promise<unknown>): Promise<void> {
+    setGitHubBusy(true);
+    setErrorMessage(null);
+    try {
+      await work();
+      await loadGitHub();
+    } catch (error) {
+      setErrorMessage(toErrorMessage(error));
+    } finally {
+      setGitHubBusy(false);
+    }
+  }
+
   function handleCreateJob(projectId?: string) {
     if (!api) return;
     void runAction(
@@ -308,6 +381,9 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi }: Ap
               providers={providers}
               roleProviderAvailability={workspace.providerStatus}
               defaultRoleAssignments={workspace.defaultRoleAssignments}
+              githubStatus={githubStatus}
+              githubRepositories={githubRepositories}
+              githubBusy={githubBusy}
               focusedProvider={focusedProvider}
               busyProvider={busyProvider}
               onRefresh={() =>
@@ -330,10 +406,19 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi }: Ap
               onSaveDefaultRoles={(next: JobRoleAssignments) =>
                 void runProviderAction("roles", () => api.setDefaultRoleAssignments(next))
               }
+              onConnectGitHub={() => void runGitHubAction(() => githubApi.connect())}
+              onCancelGitHub={() => void runGitHubAction(() => githubApi.cancel())}
+              onDisconnectGitHub={() => void runGitHubAction(() => githubApi.disconnect())}
+              onOpenGitHubVerification={() => void runGitHubAction(() => githubApi.openVerification())}
+              onOpenGitHubInstall={() => void runGitHubAction(() => githubApi.openInstall())}
+              onRefreshGitHubRepos={() => void loadGitHubRepositories()}
             />
           ) : activeJob ? (
             <JobWorkspacePage
               detail={activeJob}
+              githubStatus={githubStatus}
+              githubRepositories={githubRepositories}
+              githubBusy={githubBusy}
               busy={busy}
               onBack={() => {
                 setActiveJobId(null);
@@ -370,6 +455,28 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi }: Ap
                   },
                 );
               }}
+              onChangeGitHubRepo={(repoFullName, repoPrivate) => {
+                setActiveJob((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        job: {
+                          ...prev.job,
+                          githubRepoFullName: repoFullName,
+                          githubRepoPrivate: repoPrivate,
+                        },
+                      }
+                    : prev,
+                );
+                void runAction(
+                  () => api.setJobGitHubRepo({ jobId: activeJob.job.id, repoFullName, repoPrivate }),
+                  (detail) => {
+                    setActiveJob(detail);
+                    void loadWorkspace();
+                  },
+                );
+              }}
+              onRefreshGitHubRepos={() => void loadGitHubRepositories()}
               onConfirmStart={(input) =>
                 void runAction(
                   () =>
@@ -379,6 +486,8 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi }: Ap
                       folderPath: input.folderPath,
                       executionMode: input.executionMode,
                       roleAssignments: input.roleAssignments,
+                      githubRepoFullName: input.githubRepoFullName,
+                      githubRepoPrivate: input.githubRepoPrivate,
                     }),
                   (detail) => {
                     setActiveJob(detail);
@@ -395,9 +504,17 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi }: Ap
                   },
                 )
               }
-              onDecideApproval={(approved, note) =>
+              onDecideApproval={(input) =>
                 void runAction(
-                  () => api.decideApproval({ jobId: activeJob.job.id, approved, note }),
+                  () =>
+                    api.decideApproval({
+                      jobId: activeJob.job.id,
+                      approved: input.approved,
+                      note: input.note,
+                      publishToGitHub: input.publishToGitHub,
+                      githubRepoFullName: input.githubRepoFullName,
+                      githubRepoPrivate: input.githubRepoPrivate,
+                    }),
                   (detail) => {
                     setActiveJob(detail);
                     void loadWorkspace();
@@ -417,6 +534,7 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi }: Ap
                 setFocusedProvider(null);
                 setSection("providers");
                 void loadProviders();
+                void loadGitHub();
               }}
               onDeleteJob={() =>
                 void runAction(
@@ -435,6 +553,9 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi }: Ap
               jobs={workspace.jobs}
               providers={providers}
               defaultRoleAssignments={workspace.defaultRoleAssignments}
+              githubStatus={githubStatus}
+              githubRepositories={githubRepositories}
+              githubBusy={githubBusy}
               selectedProjectId={selectedProjectId}
               busy={busy}
               onSelectProject={setSelectedProjectId}
@@ -445,10 +566,21 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi }: Ap
                 setSection("providers");
                 void loadProviders();
                 void loadWorkspace();
+                void loadGitHub();
               }}
+              onSetProjectGitHubRepo={(projectId, repoFullName, repoPrivate) =>
+                void runAction(
+                  () => api.setProjectGitHubRepo({ projectId, repoFullName, repoPrivate }),
+                  () => {
+                    void loadWorkspace();
+                  },
+                )
+              }
+              onRefreshGitHubRepos={() => void loadGitHubRepositories()}
               onRefresh={() => {
                 void runAction(() => loadWorkspace());
                 void loadProviders();
+                void loadGitHub();
               }}
             />
           )}

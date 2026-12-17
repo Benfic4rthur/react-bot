@@ -1,12 +1,20 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AccountUsage, AgentProviderId, AgentStatus } from "@openbot/contracts/ipc";
+import {
+  type AccountUsage,
+  type AgentProviderId,
+  type AgentStatus,
+  DISCONNECTED_GITHUB_CONNECTOR,
+  type GitHubConnectorRepository,
+  type GitHubConnectorStatus,
+} from "@openbot/contracts/ipc";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { LocalSandboxStageExecutor } from "../../backend/jobs/job-executor";
 import { JobService } from "../../backend/jobs/job-service";
 import { App } from "./App";
+import type { GitHubBridgeApi } from "./lib/github-api";
 import type { JobsApi } from "./lib/jobs-api";
 import type { ProvidersBridgeApi, ProvidersLiveUpdate } from "./lib/providers-api";
 
@@ -14,8 +22,12 @@ const tempDirs: string[] = [];
 
 function createTestApi(
   folderQueue: string[],
-  options?: { unavailableProviders?: readonly AgentProviderId[] },
-): { api: JobsApi; providersApi: ProvidersBridgeApi; service: JobService } {
+  options?: {
+    unavailableProviders?: readonly AgentProviderId[];
+    githubStatus?: GitHubConnectorStatus;
+    githubRepositories?: GitHubConnectorRepository[];
+  },
+): { api: JobsApi; providersApi: ProvidersBridgeApi; githubApi: GitHubBridgeApi; service: JobService } {
   const root = mkdtempSync(join(tmpdir(), "reactbot-ui-test-"));
   tempDirs.push(root);
   const service = new JobService({
@@ -49,6 +61,8 @@ function createTestApi(
     getDefaultRoleAssignments: async () => service.getDefaultRoleAssignments(),
     setDefaultRoleAssignments: async (assignments) => service.setDefaultRoleAssignments(assignments),
     setJobRoleAssignments: async (input) => service.setJobRoleAssignments(input),
+    setProjectGitHubRepo: async (input) => service.setProjectGitHubRepo(input),
+    setJobGitHubRepo: async (input) => service.setJobGitHubRepo(input),
     getProviderAvailability: async () => service.getProviderAvailability(),
     deleteJob: async (jobId) => service.deleteJob(jobId),
     onEvent: (listener) => service.subscribe(listener),
@@ -65,7 +79,21 @@ function createTestApi(
     subscribe: () => () => undefined,
   };
 
-  return { api, providersApi, service };
+  const initialGitHubStatus = options?.githubStatus ?? DISCONNECTED_GITHUB_CONNECTOR;
+  const initialGitHubRepos = options?.githubRepositories ?? [];
+
+  const githubApi: GitHubBridgeApi = {
+    status: async () => initialGitHubStatus,
+    connect: async () => initialGitHubStatus,
+    cancel: async () => initialGitHubStatus,
+    disconnect: async () => DISCONNECTED_GITHUB_CONNECTOR,
+    repositories: async () => ({ repositories: initialGitHubRepos, total: initialGitHubRepos.length }),
+    openVerification: async () => undefined,
+    openInstall: async () => undefined,
+    subscribe: () => () => undefined,
+  };
+
+  return { api, providersApi, githubApi, service };
 }
 
 function createSampleFolder(name: string): string {
@@ -89,10 +117,12 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
   it("exige tarefa + pasta + confirmação, permite trocar os agentes por etapa e exibe rótulos por função", async () => {
     const glintSample = createSampleFolder("sample-glint");
     const natContSample = createSampleFolder("sample-natcont");
-    const { api, providersApi, service } = createTestApi([glintSample, natContSample]);
+    const { api, providersApi, githubApi, service } = createTestApi([glintSample, natContSample]);
 
     try {
-      render(<App api={api} providersApi={providersApi} />);
+      render(<App api={api} providersApi={providersApi} githubApi={githubApi} />);
+
+      expect(screen.queryByTestId("header-providers-button")).not.toBeInTheDocument();
 
       const newJobBtn = await screen.findByTestId("new-job-button");
       fireEvent.click(newJobBtn);
@@ -163,12 +193,12 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
 
   it("mostra aviso e bloqueia início quando um provedor escolhido está indisponível até trocar de agente", async () => {
     const sample = createSampleFolder("sample-blocked");
-    const { api, providersApi, service } = createTestApi([sample], {
+    const { api, providersApi, githubApi, service } = createTestApi([sample], {
       unavailableProviders: ["antigravity"],
     });
 
     try {
-      render(<App api={api} providersApi={providersApi} />);
+      render(<App api={api} providersApi={providersApi} githubApi={githubApi} />);
 
       fireEvent.click(await screen.findByTestId("new-job-button"));
       await screen.findByTestId("intake-confirmation-panel");
@@ -193,7 +223,7 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
   });
 
   it("exibe franquias de 5h e semanal no GPT e Claude e atualiza Antigravity ao vivo quando sai de Verificando", async () => {
-    const { api, service } = createTestApi([]);
+    const { api, githubApi, service } = createTestApi([]);
     const listeners = new Set<(update: ProvidersLiveUpdate) => void>();
     const future5h = Date.now() + 2 * 60 * 60 * 1000;
     const future7d = Date.now() + 3 * 24 * 60 * 60 * 1000;
@@ -243,7 +273,7 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
     };
 
     try {
-      render(<App api={api} providersApi={liveProvidersApi} />);
+      render(<App api={api} providersApi={liveProvidersApi} githubApi={githubApi} />);
 
       const gptCard = await screen.findByTestId("home-provider-card-codex");
       const claudeCard = await screen.findByTestId("home-provider-card-claude");
@@ -317,6 +347,61 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
         expect(claudeCard).toHaveTextContent("Semanal");
       });
       expect(usageCalls).toBe(callsAfterStatus);
+    } finally {
+      await service.dispose();
+    }
+  });
+
+  it("permite escolher repositório privado do GitHub no trabalho e publicar após aprovação final", async () => {
+    const sample = createSampleFolder("sample-github");
+    const { api, providersApi, githubApi, service } = createTestApi([sample], {
+      githubStatus: {
+        available: true,
+        state: "connected",
+        login: "Benfic4rthur",
+        avatarUrl: null,
+        userCode: null,
+        verificationUri: null,
+        error: null,
+        accounts: [{ login: "Benfic4rthur", avatarUrl: null, state: "connected" }],
+      },
+      githubRepositories: [
+        { fullName: "Benfic4rthur/glint-privado", private: true },
+        { fullName: "Benfic4rthur/react-bot", private: false },
+      ],
+    });
+
+    try {
+      render(<App api={api} providersApi={providersApi} githubApi={githubApi} />);
+
+      fireEvent.click(await screen.findByTestId("new-job-button"));
+      await screen.findByTestId("intake-confirmation-panel");
+
+      fireEvent.click(screen.getByTestId("job-intake-github-picker"));
+      const privateOption = await screen.findByTestId("job-intake-github-picker-option-Benfic4rthur/glint-privado");
+      expect(privateOption).toHaveTextContent("Privado");
+      fireEvent.click(privateOption);
+
+      await waitFor(() => {
+        expect(screen.getByTestId("job-github-badge")).toHaveTextContent("Benfic4rthur/glint-privado");
+        expect(screen.getByTestId("pick-folder-button")).toBeEnabled();
+      });
+
+      fireEvent.change(screen.getByTestId("intake-task-input"), { target: { value: "Subir entrega pro repo privado" } });
+      fireEvent.click(screen.getByTestId("pick-folder-button"));
+      await waitFor(() => {
+        expect(screen.getByTestId("selected-folder-path").textContent).toContain("sample-github");
+      });
+
+      fireEvent.click(screen.getByTestId("confirm-start-button"));
+      await screen.findByTestId("final-approval-panel");
+
+      const publishBtn = await screen.findByTestId("approve-and-publish-button");
+      fireEvent.click(publishBtn);
+
+      await waitFor(() => {
+        expect(screen.getByTestId("job-github-published-badge")).toHaveTextContent("Publicado no GitHub");
+      });
     } finally {
       await service.dispose();
     }

@@ -9,7 +9,9 @@ import {
   parseSendJobMessageInput,
   parseSetJobExecutionModeInput,
   parseSetJobFolderInput,
+  parseSetJobGitHubRepoInput,
   parseSetJobRoleAssignmentsInput,
+  parseSetProjectGitHubRepoInput,
 } from "@openbot/contracts/ipc";
 import type { BrowserWindow } from "electron";
 import type { JobService } from "../../backend/jobs/job-service";
@@ -61,6 +63,12 @@ export function jobIpcHandlers({ jobs, getMainWindow }: JobIpcDependencies): Pic
       ),
       setJobRoleAssignments: payloadHandler(parseSetJobRoleAssignmentsInput, (input) =>
         jobs.setJobRoleAssignments(input),
+      ),
+      setProjectGitHubRepo: payloadHandler(parseSetProjectGitHubRepoInput, (input) =>
+        jobs.setProjectGitHubRepo(input),
+      ),
+      setJobGitHubRepo: payloadHandler(parseSetJobGitHubRepoInput, (input) =>
+        jobs.setJobGitHubRepo(input),
       ),
       getProviderAvailability: handler(() => jobs.getProviderAvailability()),
       deleteJob: payloadHandler(parseJobId, (jobId) => jobs.deleteJob(jobId)),
