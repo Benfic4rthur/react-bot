@@ -317,13 +317,15 @@ export function JobWorkspacePage({
                     role={actor}
                     size={26}
                     mood={
-                      state === "active" && stage.id !== "user_approval"
-                        ? "working"
-                        : state === "active"
+                      state === "active"
+                        ? stage.id === "user_approval"
                           ? "waiting"
+                          : "working"
+                        : stage.id !== "user_approval"
+                          ? "sleeping"
                           : "idle"
                     }
-                    className={state === "pending" ? "opacity-55" : ""}
+                    className={state === "pending" ? "opacity-75" : ""}
                   />
                 )}
                 <div className="min-w-0">
@@ -333,7 +335,9 @@ export function JobWorkspacePage({
                       ? stage.id === "user_approval"
                         ? "Sua vez de aprovar"
                         : `${assignedLabel} · trabalhando...`
-                      : assignedLabel}
+                      : state === "pending" && stage.id !== "user_approval"
+                        ? `${assignedLabel} · Zzz`
+                        : assignedLabel}
                   </div>
                 </div>
               </li>

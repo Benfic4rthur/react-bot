@@ -100,7 +100,10 @@ export function ProvidersPanel({
   onRefreshGitHubRepos,
 }: ProvidersPanelProps) {
   const [copiedCode, setCopiedCode] = useState(false);
-  const [previewWorkingId, setPreviewWorkingId] = useState<CoreProviderId | "user" | null>(null);
+  const [previewState, setPreviewState] = useState<{
+    target: CoreProviderId | "user";
+    mood: "working" | "sleeping" | "idle" | "waiting";
+  } | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const appearances = useAgentAppearances();
@@ -387,7 +390,9 @@ export function ProvidersPanel({
             <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
               {providers.map((provider) => {
                 const style = appearances[provider.id];
-                const isPreviewWorking = previewWorkingId === provider.id;
+                const activeMood = previewState?.target === provider.id ? previewState.mood : "sleeping";
+                const isPreviewWorking = activeMood === "working";
+                const isPreviewAwake = activeMood === "idle";
                 return (
                   <div
                     key={provider.id}
@@ -398,19 +403,29 @@ export function ProvidersPanel({
                       <div className="flex items-center gap-2.5">
                         <AgentAvatar
                           role={provider.id}
-                          size={38}
-                          mood={isPreviewWorking ? "working" : "idle"}
+                          size={40}
+                          mood={isPreviewWorking ? "working" : isPreviewAwake ? "idle" : "sleeping"}
                         />
                         <div>
                           <div className="text-xs font-semibold text-zinc-100">{provider.name}</div>
                           <div className="text-[11px] text-zinc-400">
-                            {isPreviewWorking ? "Trabalhando agora..." : "Em repouso"}
+                            {isPreviewWorking
+                              ? "Trabalhando agora..."
+                              : isPreviewAwake
+                                ? "Acordado"
+                                : "Dormindo (Zzz)"}
                           </div>
                         </div>
                       </div>
                       <button
                         type="button"
-                        onClick={() => setPreviewWorkingId(isPreviewWorking ? null : provider.id)}
+                        onClick={() =>
+                          setPreviewState(
+                            isPreviewWorking
+                              ? { target: provider.id, mood: "sleeping" }
+                              : { target: provider.id, mood: "working" },
+                          )
+                        }
                         className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
                           isPreviewWorking
                             ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
@@ -418,7 +433,7 @@ export function ProvidersPanel({
                         }`}
                       >
                         <Sparkles className="h-3 w-3" />
-                        {isPreviewWorking ? "Ativo" : "Testar"}
+                        {isPreviewWorking ? "Ativo" : "Acordar"}
                       </button>
                     </div>
 
@@ -471,7 +486,10 @@ export function ProvidersPanel({
                             <button
                               key={expr.id}
                               type="button"
-                              onClick={() => updateAgentAppearance(provider.id, { expression: expr.id })}
+                              onClick={() => {
+                                updateAgentAppearance(provider.id, { expression: expr.id });
+                                setPreviewState({ target: provider.id, mood: "idle" });
+                              }}
                               className={`rounded-md px-2 py-0.5 text-[11px] transition ${
                                 style.expression === expr.id
                                   ? "bg-white/[0.14] font-medium text-white"
@@ -497,26 +515,30 @@ export function ProvidersPanel({
                     <AgentAvatar
                       role="user"
                       size={38}
-                      mood={previewWorkingId === "user" ? "waiting" : "idle"}
+                      mood={previewState?.target === "user" ? "waiting" : "idle"}
                     />
                     <div>
                       <div className="text-xs font-semibold text-zinc-100">Você · Aprovação</div>
                       <div className="text-[11px] text-zinc-400">
-                        {previewWorkingId === "user" ? "Sua vez de aprovar!" : "Etapa final"}
+                        {previewState?.target === "user" ? "Sua vez de aprovar!" : "Etapa final"}
                       </div>
                     </div>
                   </div>
                   <button
                     type="button"
-                    onClick={() => setPreviewWorkingId(previewWorkingId === "user" ? null : "user")}
+                    onClick={() =>
+                      setPreviewState(
+                        previewState?.target === "user" ? null : { target: "user", mood: "waiting" },
+                      )
+                    }
                     className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
-                      previewWorkingId === "user"
+                      previewState?.target === "user"
                         ? "border-teal-500/40 bg-teal-500/15 text-teal-200"
                         : "border-white/[0.1] bg-[#1a1b1f] text-zinc-300 hover:bg-[#23252a]"
                     }`}
                   >
                     <Sparkles className="h-3 w-3" />
-                    {previewWorkingId === "user" ? "Ativo" : "Testar"}
+                    {previewState?.target === "user" ? "Ativo" : "Testar"}
                   </button>
                 </div>
 

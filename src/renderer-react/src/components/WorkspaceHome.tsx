@@ -127,6 +127,16 @@ export function WorkspaceHome({
     return true;
   });
 
+  const activeProviderIds = new Set<string>(
+    jobs
+      .filter((job) => job.status === "running" || job.githubPublishStatus === "publishing")
+      .map((job) =>
+        job.githubPublishStatus === "publishing"
+          ? job.roleAssignments.evaluate
+          : actorForStage(job.currentStage, job.roleAssignments),
+      ),
+  );
+
   return (
     <div className="grid h-full min-h-0 grid-cols-1 bg-[#111214] lg:grid-cols-[288px_1fr]">
       <aside className="flex min-h-0 flex-col border-b border-white/[0.07] bg-[#131417] lg:border-r lg:border-b-0">
@@ -372,6 +382,7 @@ export function WorkspaceHome({
               {providers.map((provider) => {
                 const firstWin = provider.ringWindows[0] ?? null;
                 const secondWin = provider.ringWindows[1] ?? null;
+                const isProviderWorking = activeProviderIds.has(provider.id);
                 return (
                   <button
                     key={provider.id}
@@ -382,7 +393,11 @@ export function WorkspaceHome({
                   >
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex min-w-0 items-center gap-3">
-                        <AgentAvatar role={provider.id} size={34} />
+                        <AgentAvatar
+                          role={provider.id}
+                          size={36}
+                          mood={isProviderWorking ? "working" : "sleeping"}
+                        />
                         <div className="min-w-0">
                           <div className="truncate text-sm font-medium text-zinc-100">{provider.name}</div>
                           <div className="truncate text-[11px] text-zinc-400">

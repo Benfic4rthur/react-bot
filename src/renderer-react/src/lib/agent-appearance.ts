@@ -3,7 +3,7 @@ import type { CoreProviderId } from "./providers-api";
 
 export type MascotShape = "droplet" | "pill" | "diamond" | "round" | "cloud" | "star";
 export type MascotExpression = "curious" | "happy" | "focused" | "sparkle";
-export type MascotMood = "idle" | "working" | "waiting" | "done";
+export type MascotMood = "idle" | "sleeping" | "working" | "waiting" | "done";
 
 export interface AgentAppearance {
   shape: MascotShape;

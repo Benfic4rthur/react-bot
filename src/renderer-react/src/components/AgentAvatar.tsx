@@ -46,13 +46,16 @@ export function AgentAvatar({
   if (coreId || appearanceOverride) {
     const profile = appearanceOverride ?? appearances[coreId!];
     const isWorking = mood === "working";
+    const isSleeping = mood === "sleeping";
     const isIdle = mood === "idle" || mood === "waiting";
     return (
       <span
-        data-testid={isWorking ? `avatar-working-${role}` : undefined}
+        data-testid={
+          isWorking ? `avatar-working-${role}` : isSleeping ? `avatar-sleeping-${role}` : undefined
+        }
         data-mood={mood}
         style={{ width: size, height: size }}
-        className={`relative inline-flex shrink-0 items-center justify-center ${className}`}
+        className={`relative inline-flex shrink-0 items-center justify-center overflow-visible ${className}`}
       >
         {isWorking && (
           <span
@@ -69,13 +72,28 @@ export function AgentAvatar({
           viewBox="0 0 36 36"
           fill="none"
           aria-hidden="true"
-          className={`relative shrink-0 ${isWorking ? "rb-avatar-working" : ""}`}
+          className={`relative shrink-0 ${
+            isWorking ? "rb-avatar-working" : isSleeping ? "rb-avatar-sleeping" : ""
+          }`}
         >
           <MascotBody shape={profile.shape} color={profile.color} />
           <g className={isWorking ? "rb-avatar-eyes-working" : isIdle ? "rb-avatar-eyes-idle" : ""}>
-            <MascotFace expression={profile.expression} working={isWorking} />
+            <MascotFace expression={profile.expression} working={isWorking} sleeping={isSleeping} />
           </g>
         </svg>
+        {isSleeping && size >= 22 && (
+          <>
+            <span aria-hidden="true" className="rb-sleep-z rb-sleep-z-1">
+              z
+            </span>
+            <span aria-hidden="true" className="rb-sleep-z rb-sleep-z-2">
+              Z
+            </span>
+            <span aria-hidden="true" className="rb-sleep-z rb-sleep-z-3">
+              Z
+            </span>
+          </>
+        )}
         {isWorking && (
           <span
             aria-hidden="true"
@@ -208,7 +226,32 @@ function MascotBody({ shape, color }: { shape: MascotShape; color: string }) {
   }
 }
 
-function MascotFace({ expression, working }: { expression: MascotExpression; working: boolean }) {
+function MascotFace({
+  expression,
+  working,
+  sleeping = false,
+}: {
+  expression: MascotExpression;
+  working: boolean;
+  sleeping?: boolean;
+}) {
+  if (sleeping) {
+    return (
+      <>
+        <path d="M11.2 16.8C12.3 19.1 15.1 19.1 16.2 16.8" stroke="#0B1220" strokeWidth="2.1" strokeLinecap="round" />
+        <path d="M19.8 16.8C20.9 19.1 23.7 19.1 24.8 16.8" stroke="#0B1220" strokeWidth="2.1" strokeLinecap="round" />
+        <ellipse cx="18" cy="22.4" rx="2.3" ry="1.8" fill="#0B1220" />
+        <g className="rb-avatar-drool">
+          <path
+            d="M19.7 22.7C21.3 22.8 22.2 24.2 22.1 26.2C22 27.6 21 28.4 20.1 28.1C19.2 27.8 18.8 26.5 19.2 24.8L19.7 22.7Z"
+            fill="#7DD3FC"
+          />
+          <circle cx="20.7" cy="25.9" r="0.65" fill="#F0F9FF" />
+        </g>
+      </>
+    );
+  }
+
   if (expression === "happy" && !working) {
     return (
       <>
