@@ -7,7 +7,7 @@
 **A project-first coding workspace built from OpenBot.**  
 **Um espaço de programação organizado por projeto, derivado do OpenBot.**
 
-[English](#english) · [Português](#português) · [Downloads](#downloads--downloads) · [OpenBot](https://github.com/openbot-hub/openbot)
+[English](#english) · [Português](#português) · [Source code](https://github.com/Benfic4rthur/react-bot/tree/app) · [Downloads](#downloads--downloads) · [OpenBot](https://github.com/openbot-hub/openbot)
 
 <img src="assets/reactbot-mascot-cover.png" alt="ReactBot cover: separate coding workspaces linked by an agent workflow" width="100%" />
 
@@ -35,11 +35,11 @@ The interface aims to show the whole job in one timeline instead of making you p
 
 ### Status
 
-The ReactBot implementation is being prepared in a separate local copy of OpenBot. This repository currently contains the project identity, documentation, and artwork. **There is no installer release yet.** The live integrations and packaged Windows app still need validation before a download is published. This page will be updated as the code and installer are added.
+The ReactBot application code is available on the [app branch](https://github.com/Benfic4rthur/react-bot/tree/app). This default branch is the project's public landing page, with its documentation and artwork. **There is no installer release yet.** The live integrations and packaged Windows app still need validation before a download is published.
 
 ### For contributors and automation agents
 
-The application code will be pushed here from the existing local ReactBot implementation. Keep ReactBot's identity, Windows application data, and installer separate from an official OpenBot installation. Use the artwork in [`assets/reactbot-mascot-icon.png`](assets/reactbot-mascot-icon.png) and [`assets/reactbot-mascot-cover.png`](assets/reactbot-mascot-cover.png). Do not publish a release until its installer has been built and tested on Windows.
+Push application code to the [app branch](https://github.com/Benfic4rthur/react-bot/tree/app); keep this landing page focused on the product. Keep ReactBot's identity, Windows application data, and installer separate from an official OpenBot installation. Use the artwork in [`assets/reactbot-mascot-icon.png`](assets/reactbot-mascot-icon.png) and [`assets/reactbot-mascot-cover.png`](assets/reactbot-mascot-cover.png). Do not publish a release until its installer has been built and tested on Windows.
 
 ## Português
 
@@ -63,11 +63,11 @@ A interface busca reunir o trabalho inteiro em uma linha do tempo, sem exigir qu
 
 ### Estado atual
 
-A implementação do ReactBot está sendo preparada em uma cópia local separada do OpenBot. Este repositório contém, por enquanto, a identidade do projeto, a documentação e as imagens. **Ainda não existe um instalador publicado.** As integrações reais e o aplicativo Windows empacotado precisam ser validados antes de oferecer um download. Esta página será atualizada quando o código e o instalador forem adicionados.
+O código do aplicativo ReactBot está na [branch app](https://github.com/Benfic4rthur/react-bot/tree/app). Esta branch padrão é a página de apresentação do projeto, com documentação e imagens. **Ainda não existe um instalador publicado.** As integrações reais e o aplicativo Windows empacotado precisam ser validados antes de oferecer um download.
 
 ### Para colaboradores e agentes de automação
 
-O código do aplicativo será enviado para cá a partir da implementação local do ReactBot. Mantenha a identidade, os dados do aplicativo Windows e o instalador separados da instalação oficial do OpenBot. Use as imagens em [`assets/reactbot-mascot-icon.png`](assets/reactbot-mascot-icon.png) e [`assets/reactbot-mascot-cover.png`](assets/reactbot-mascot-cover.png). Não publique uma versão antes de compilar e testar o instalador no Windows.
+Envie o código do aplicativo para a [branch app](https://github.com/Benfic4rthur/react-bot/tree/app); mantenha esta página inicial voltada à apresentação do produto. Mantenha a identidade, os dados do aplicativo Windows e o instalador separados da instalação oficial do OpenBot. Use as imagens em [`assets/reactbot-mascot-icon.png`](assets/reactbot-mascot-icon.png) e [`assets/reactbot-mascot-cover.png`](assets/reactbot-mascot-cover.png). Não publique uma versão antes de compilar e testar o instalador no Windows.
 
 ## Downloads / Downloads
 
