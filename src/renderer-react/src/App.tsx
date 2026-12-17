@@ -17,6 +17,7 @@ import { AppRail } from "./components/AppRail";
 import { JobWorkspacePage } from "./components/JobWorkspacePage";
 import { ProvidersPanel } from "./components/ProvidersPanel";
 import { WorkspaceHome } from "./components/WorkspaceHome";
+import { playApprovalChime, useApprovalSoundPreference } from "./lib/agent-appearance";
 import {
   type GitHubBridgeApi,
   type GitHubConnectorRepository,
@@ -80,6 +81,8 @@ export function App({
   const usageInFlightRef = useRef(false);
   const providersInFlightRef = useRef(false);
   const lastAutoUsageAtRef = useRef(0);
+  const seenAwaitingApprovalRef = useRef<Set<string>>(new Set());
+  const soundPref = useApprovalSoundPreference();
 
   const applyProviderSnapshots = useCallback((status: AgentStatus | null, usage: AccountUsage | null) => {
     latestStatusRef.current = status;
@@ -204,6 +207,26 @@ export function App({
       }
     });
   }, [api, activeJobId, loadWorkspace, loadJob]);
+
+  useEffect(() => {
+    const awaitingIds = workspace.jobs
+      .filter((job) => job.status === "awaiting_approval")
+      .map((job) => job.id);
+    const prev = seenAwaitingApprovalRef.current;
+    const newlyAwaiting = awaitingIds.some((id) => !prev.has(id));
+    seenAwaitingApprovalRef.current = new Set(awaitingIds);
+
+    if (!soundPref.enabled || awaitingIds.length === 0) return;
+    if (newlyAwaiting) {
+      playApprovalChime();
+    }
+    if (soundPref.repeatMinutes <= 0) return;
+
+    const timer = setInterval(() => {
+      playApprovalChime();
+    }, soundPref.repeatMinutes * 60_000);
+    return () => clearInterval(timer);
+  }, [workspace.jobs, soundPref.enabled, soundPref.repeatMinutes]);
 
   useEffect(() => {
     let settleTicks = 0;
@@ -386,6 +409,8 @@ export function App({
               githubBusy={githubBusy}
               focusedProvider={focusedProvider}
               busyProvider={busyProvider}
+              hasActiveJob={Boolean(activeJob)}
+              onReturnToJob={() => setSection("workspace")}
               onRefresh={() =>
                 void runProviderAction("refresh", () => providersApi.refreshProviders())
               }
@@ -561,6 +586,18 @@ export function App({
               onSelectProject={setSelectedProjectId}
               onCreateJob={handleCreateJob}
               onOpenJob={(jobId) => setActiveJobId(jobId)}
+              onDeleteJob={(jobId) =>
+                void runAction(
+                  () => api.deleteJob(jobId),
+                  () => {
+                    if (activeJobId === jobId) {
+                      setActiveJobId(null);
+                      setActiveJob(null);
+                    }
+                    void loadWorkspace();
+                  },
+                )
+              }
               onOpenProviders={(focus) => {
                 setFocusedProvider(focus ?? null);
                 setSection("providers");

@@ -406,4 +406,43 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
       await service.dispose();
     }
   });
+
+  it("exibe rascunho na barra lateral, abre configurações dentro do trabalho e exclui com botão direito e confirmação", async () => {
+    const { api, providersApi, githubApi, service } = createTestApi([]);
+
+    try {
+      render(<App api={api} providersApi={providersApi} githubApi={githubApi} />);
+
+      fireEvent.click(await screen.findByTestId("new-job-button"));
+      await screen.findByTestId("intake-confirmation-panel");
+
+      fireEvent.click(screen.getByTestId("job-header-settings-button"));
+      await screen.findByTestId("providers-panel");
+      expect(screen.getByTestId("return-to-job-button")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId("return-to-job-button"));
+      await screen.findByTestId("intake-confirmation-panel");
+
+      fireEvent.click(screen.getByTestId("back-to-home-button"));
+      const sidebarList = await screen.findByTestId("sidebar-jobs-list");
+      expect(sidebarList).toHaveTextContent("Novo trabalho");
+
+      const createdJobId = service.listJobs()[0]!.id;
+      const card = await screen.findByTestId(`job-card-${createdJobId}`);
+      fireEvent.contextMenu(card);
+
+      const deleteOption = await screen.findByTestId("context-menu-delete-job");
+      fireEvent.click(deleteOption);
+
+      await screen.findByTestId("delete-job-confirm-dialog");
+      fireEvent.click(screen.getByTestId("confirm-delete-job-button"));
+
+      await waitFor(() => {
+        expect(screen.queryByTestId(`job-card-${createdJobId}`)).not.toBeInTheDocument();
+        expect(screen.queryByTestId("sidebar-jobs-list")).not.toBeInTheDocument();
+      });
+    } finally {
+      await service.dispose();
+    }
+  });
 });

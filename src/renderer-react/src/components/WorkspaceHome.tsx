@@ -7,11 +7,13 @@ import {
   Gauge,
   Globe,
   Lock,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
+  Trash2,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { GitHubConnectorRepository, GitHubConnectorStatus } from "../lib/github-api";
 import {
   type CoreProviderId,
@@ -28,6 +30,7 @@ import {
   stageLabel,
 } from "../lib/stage-meta";
 import { AgentAvatar, QuotaRing } from "./AgentAvatar";
+import { DeleteJobDialog } from "./DeleteJobDialog";
 import { GitHubMark, GitHubRepoPicker } from "./GitHubRepoPicker";
 
 interface WorkspaceHomeProps {
@@ -43,6 +46,7 @@ interface WorkspaceHomeProps {
   onSelectProject: (projectId: string | null) => void;
   onCreateJob: (projectId?: string) => void;
   onOpenJob: (jobId: string) => void;
+  onDeleteJob: (jobId: string) => void;
   onOpenProviders: (focus?: CoreProviderId) => void;
   onSetProjectGitHubRepo: (projectId: string, repoFullName: string | null, repoPrivate: boolean | null) => void;
   onRefreshGitHubRepos: () => void;
@@ -64,6 +68,7 @@ export function WorkspaceHome({
   onSelectProject,
   onCreateJob,
   onOpenJob,
+  onDeleteJob,
   onOpenProviders,
   onSetProjectGitHubRepo,
   onRefreshGitHubRepos,
@@ -71,6 +76,30 @@ export function WorkspaceHome({
 }: WorkspaceHomeProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [filterTab, setFilterTab] = useState<JobFilterTab>("all");
+  const [contextMenu, setContextMenu] = useState<{ job: JobSummary; x: number; y: number } | null>(null);
+  const [pendingDeleteJob, setPendingDeleteJob] = useState<JobSummary | null>(null);
+
+  useEffect(() => {
+    if (!contextMenu) return;
+    const close = () => setContextMenu(null);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setContextMenu(null);
+    };
+    window.addEventListener("click", close);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [contextMenu]);
+
+  function openJobContextMenu(event: React.MouseEvent, job: JobSummary) {
+    event.preventDefault();
+    event.stopPropagation();
+    const x = Math.min(event.clientX, window.innerWidth - 210);
+    const y = Math.min(event.clientY, window.innerHeight - 120);
+    setContextMenu({ job, x: Math.max(8, x), y: Math.max(8, y) });
+  }
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const selectedProject = selectedProjectId
@@ -172,7 +201,7 @@ export function WorkspaceHome({
 
           {filteredProjects.length === 0 ? (
             <p className="px-3 py-2 text-xs leading-relaxed text-zinc-500">
-              Seus projetos locais aparecem aqui assim que você inicia o primeiro trabalho.
+              Escolha a pasta de um projeto ao criar um trabalho para ele aparecer agrupado aqui.
             </p>
           ) : (
             filteredProjects.map((project) => {
@@ -235,6 +264,46 @@ export function WorkspaceHome({
                 </div>
               );
             })
+          )}
+
+          {visibleJobs.length > 0 && (
+            <>
+              <div className="px-2 pt-4 pb-1 text-[11px] font-medium text-zinc-500">
+                Trabalhos ({visibleJobs.length})
+              </div>
+              <div className="space-y-0.5" data-testid="sidebar-jobs-list">
+                {visibleJobs.map((job) => {
+                  const status = STATUS_META[job.status];
+                  const stageActor = actorForStage(job.currentStage, job.roleAssignments);
+                  return (
+                    <button
+                      key={job.id}
+                      type="button"
+                      data-testid={`sidebar-job-${job.id}`}
+                      onClick={() => onOpenJob(job.id)}
+                      onContextMenu={(event) => openJobContextMenu(event, job)}
+                      title="Clique para abrir · Botão direito para opções"
+                      className="group flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition hover:bg-white/[0.06]"
+                    >
+                      <AgentAvatar
+                        role={stageActor}
+                        size={20}
+                        mood={job.status === "running" || job.githubPublishStatus === "publishing" ? "working" : "idle"}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-xs font-medium text-zinc-200 group-hover:text-white">
+                          {job.title}
+                        </div>
+                        <div className="flex items-center gap-1.5 text-[10px] text-zinc-500">
+                          <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${status.dotClass}`} />
+                          <span className="truncate">{job.projectName ?? status.label}</span>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
           )}
         </div>
       </aside>
@@ -442,7 +511,7 @@ export function WorkspaceHome({
                   </h2>
                 </div>
 
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
                   {visibleJobs.map((job) => {
                     const status = STATUS_META[job.status];
                     const stageActor = actorForStage(job.currentStage, job.roleAssignments);
@@ -452,8 +521,10 @@ export function WorkspaceHome({
                         key={job.id}
                         type="button"
                         onClick={() => onOpenJob(job.id)}
+                        onContextMenu={(event) => openJobContextMenu(event, job)}
                         data-testid={`job-card-${job.id}`}
-                        className="group flex flex-col rounded-2xl border border-white/[0.07] bg-[#16171b] p-4 text-left transition hover:border-white/[0.16] hover:bg-[#1a1c21]"
+                        title="Clique para abrir · Botão direito para excluir ou editar"
+                        className="group flex flex-col rounded-2xl border border-white/[0.07] bg-[#16171b] p-3.5 text-left transition hover:border-white/[0.16] hover:bg-[#1a1c21]"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/[0.05] px-2.5 py-1 text-xs font-medium text-zinc-200">
@@ -506,6 +577,56 @@ export function WorkspaceHome({
           </div>
         </div>
       </main>
+
+      {contextMenu && (
+        <div
+          role="menu"
+          data-testid="job-context-menu"
+          style={{ left: contextMenu.x, top: contextMenu.y }}
+          className="fixed z-50 w-48 rounded-xl border border-white/[0.12] bg-[#181a1f] p-1.5 shadow-2xl"
+          onClick={(event) => event.stopPropagation()}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="context-menu-open-job"
+            onClick={() => {
+              const target = contextMenu.job;
+              setContextMenu(null);
+              onOpenJob(target.id);
+            }}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-zinc-200 transition hover:bg-white/[0.08]"
+          >
+            <Pencil className="h-3.5 w-3.5 text-zinc-400" />
+            Abrir / Configurar
+          </button>
+          <div className="my-1 h-px bg-white/[0.07]" />
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="context-menu-delete-job"
+            onClick={() => {
+              const target = contextMenu.job;
+              setContextMenu(null);
+              setPendingDeleteJob(target);
+            }}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-rose-300 transition hover:bg-rose-500/15"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Excluir trabalho
+          </button>
+        </div>
+      )}
+
+      <DeleteJobDialog
+        job={pendingDeleteJob}
+        busy={busy}
+        onCancel={() => setPendingDeleteJob(null)}
+        onConfirm={(jobId) => {
+          setPendingDeleteJob(null);
+          onDeleteJob(jobId);
+        }}
+      />
     </div>
   );
 }

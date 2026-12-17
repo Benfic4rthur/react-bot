@@ -1,3 +1,4 @@
+import { type ProviderLogoVariant, providerLogoShape } from "@openbot/brand/provider-logo-shape";
 import type { JobAgentRole } from "@openbot/contracts/ipc-jobs";
 import type { ReactNode } from "react";
 import reactbotMascotUrl from "../assets/reactbot-icon.png";
@@ -8,6 +9,7 @@ import {
   type MascotShape,
   coreProviderForRole,
   useAgentAppearances,
+  useUserAvatar,
 } from "../lib/agent-appearance";
 
 interface AgentAvatarProps {
@@ -26,6 +28,7 @@ export function AgentAvatar({
   className = "",
 }: AgentAvatarProps) {
   const appearances = useAgentAppearances();
+  const userAvatar = useUserAvatar();
 
   if (role === "reactbot") {
     return (
@@ -84,13 +87,73 @@ export function AgentAvatar({
     );
   }
 
-  if (role === "user" || role === "system") {
+  if (role === "user") {
+    const isWaiting = mood === "waiting" || mood === "working";
+    const glowColor = userAvatar.color;
+    return (
+      <span
+        data-testid={isWaiting ? "avatar-waiting-user" : undefined}
+        data-mood={mood}
+        style={{ width: size, height: size }}
+        className={`relative inline-flex shrink-0 items-center justify-center ${className}`}
+      >
+        {isWaiting && (
+          <span
+            aria-hidden="true"
+            className="rb-avatar-halo pointer-events-none absolute inset-0 rounded-full"
+            style={{
+              background: `radial-gradient(circle, ${glowColor}70 0%, ${glowColor}00 72%)`,
+            }}
+          />
+        )}
+        {userAvatar.mode === "photo" && userAvatar.photoDataUrl ? (
+          <img
+            src={userAvatar.photoDataUrl}
+            alt="Seu avatar"
+            width={size}
+            height={size}
+            className={`relative shrink-0 rounded-full object-cover ring-1 ring-white/20 ${isWaiting ? "rb-avatar-working" : ""}`}
+            style={{ width: size, height: size }}
+          />
+        ) : userAvatar.mode === "mascot" ? (
+          <svg
+            width={size}
+            height={size}
+            viewBox="0 0 36 36"
+            fill="none"
+            aria-hidden="true"
+            className={`relative shrink-0 ${isWaiting ? "rb-avatar-working" : ""}`}
+          >
+            <MascotBody shape={userAvatar.shape} color={userAvatar.color} />
+            <g className={isWaiting ? "rb-avatar-eyes-working" : "rb-avatar-eyes-idle"}>
+              <MascotFace expression={userAvatar.expression} working={isWaiting} />
+            </g>
+          </svg>
+        ) : (
+          <div
+            style={{ width: size, height: size, backgroundColor: userAvatar.color }}
+            className={`relative flex shrink-0 items-center justify-center rounded-full text-xs font-semibold text-[#111214] ${isWaiting ? "rb-avatar-working" : ""}`}
+          >
+            {userAvatar.initial}
+          </div>
+        )}
+        {isWaiting && (
+          <span
+            aria-hidden="true"
+            className="absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#111214] bg-teal-400"
+          />
+        )}
+      </span>
+    );
+  }
+
+  if (role === "system") {
     return (
       <div
         style={{ width: size, height: size }}
         className={`flex shrink-0 items-center justify-center rounded-full bg-[#2a2c32] text-xs font-medium text-zinc-200 ${className}`}
       >
-        {role === "user" ? "A" : "S"}
+        S
       </div>
     );
   }
@@ -189,6 +252,38 @@ function MascotFace({ expression, working }: { expression: MascotExpression; wor
       <circle cx="14.7" cy="16" r="0.8" fill="#F0F9FF" />
       <circle cx="22.7" cy="16" r="0.8" fill="#F0F9FF" />
     </>
+  );
+}
+
+export function ProviderBrandLogo({
+  provider,
+  size = 14,
+  className = "text-zinc-100",
+}: {
+  provider: ProviderLogoVariant;
+  size?: number;
+  className?: string;
+}) {
+  const shape = providerLogoShape(provider);
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox={shape.viewBox}
+      fill="currentColor"
+      aria-hidden="true"
+      data-provider-logo={provider}
+      className={`shrink-0 ${className}`}
+    >
+      {shape.paths.map((path) => (
+        <path
+          key={path.d}
+          d={path.d}
+          opacity={path.opacity}
+          fillRule={path.evenOdd ? "evenodd" : undefined}
+        />
+      ))}
+    </svg>
   );
 }
 

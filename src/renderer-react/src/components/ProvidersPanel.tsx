@@ -1,11 +1,15 @@
 import type { DownloadableProviderId } from "@openbot/contracts/ipc";
 import type { JobProviderAvailability, JobRoleAssignments } from "@openbot/contracts/ipc-jobs";
 import {
+  ArrowLeft,
+  Bell,
+  BellOff,
   Check,
   Copy,
   Download,
   ExternalLink,
   Globe,
+  ImagePlus,
   Lock,
   LogIn,
   LogOut,
@@ -14,16 +18,26 @@ import {
   RefreshCw,
   RotateCcw,
   Sparkles,
+  Volume2,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
+  APPROVAL_SOUND_INTERVALS,
+  type ApprovalSoundRepeatMinutes,
   MASCOT_COLORS,
   MASCOT_EXPRESSIONS,
   MASCOT_SHAPES,
+  playApprovalChime,
   resetAgentAppearances,
+  resetUserAvatar,
+  resizeImageFileToDataUrl,
   updateAgentAppearance,
+  updateApprovalSoundPreference,
+  updateUserAvatar,
   useAgentAppearances,
+  useApprovalSoundPreference,
+  useUserAvatar,
 } from "../lib/agent-appearance";
 import type { GitHubConnectorRepository, GitHubConnectorStatus } from "../lib/github-api";
 import {
@@ -45,6 +59,8 @@ interface ProvidersPanelProps {
   githubBusy: boolean;
   focusedProvider: CoreProviderId | null;
   busyProvider: CoreProviderId | "refresh" | "roles" | null;
+  hasActiveJob?: boolean;
+  onReturnToJob?: () => void;
   onRefresh: () => void;
   onConnect: (provider: CoreProviderId) => void;
   onToggleOn: (provider: CoreProviderId, on: boolean) => void;
@@ -68,6 +84,8 @@ export function ProvidersPanel({
   githubBusy,
   focusedProvider,
   busyProvider,
+  hasActiveJob = false,
+  onReturnToJob,
   onRefresh,
   onConnect,
   onToggleOn,
@@ -82,8 +100,25 @@ export function ProvidersPanel({
   onRefreshGitHubRepos,
 }: ProvidersPanelProps) {
   const [copiedCode, setCopiedCode] = useState(false);
-  const [previewWorkingId, setPreviewWorkingId] = useState<CoreProviderId | null>(null);
+  const [previewWorkingId, setPreviewWorkingId] = useState<CoreProviderId | "user" | null>(null);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
   const appearances = useAgentAppearances();
+  const userAvatar = useUserAvatar();
+  const soundPref = useApprovalSoundPreference();
+
+  async function handleUserPhotoChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setPhotoError(null);
+    try {
+      const dataUrl = await resizeImageFileToDataUrl(file);
+      updateUserAvatar({ mode: "photo", photoDataUrl: dataUrl });
+    } catch (error) {
+      setPhotoError(error instanceof Error ? error.message : "Erro ao carregar foto.");
+    }
+  }
 
   function copyUserCode(code: string) {
     void navigator.clipboard?.writeText(code).catch(() => undefined);
@@ -105,16 +140,29 @@ export function ProvidersPanel({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={onRefresh}
-          disabled={busyProvider !== null}
-          data-testid="refresh-quotas-button"
-          className="inline-flex items-center gap-2 rounded-lg border border-white/[0.1] bg-[#1a1b1f] px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:bg-[#23252a] disabled:opacity-50"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${busyProvider === "refresh" ? "animate-spin" : ""}`} />
-          Atualizar franquias
-        </button>
+        <div className="flex items-center gap-2">
+          {hasActiveJob && onReturnToJob && (
+            <button
+              type="button"
+              onClick={onReturnToJob}
+              data-testid="return-to-job-button"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#1a1b1f] px-3 py-2 text-xs font-medium text-zinc-200 transition hover:bg-[#23252a]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Voltar ao trabalho
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={busyProvider !== null}
+            data-testid="refresh-quotas-button"
+            className="inline-flex items-center gap-2 rounded-lg border border-white/[0.1] bg-[#1a1b1f] px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:bg-[#23252a] disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${busyProvider === "refresh" ? "animate-spin" : ""}`} />
+            Atualizar franquias
+          </button>
+        </div>
       </header>
 
       <div className="flex-1 overflow-y-auto px-7 py-6">
@@ -325,15 +373,18 @@ export function ProvidersPanel({
               </div>
               <button
                 type="button"
-                onClick={() => resetAgentAppearances()}
+                onClick={() => {
+                  resetAgentAppearances();
+                  resetUserAvatar();
+                }}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#1c1e22] px-2.5 py-1.5 text-xs text-zinc-300 transition hover:bg-[#25282e]"
               >
                 <RotateCcw className="h-3 w-3" />
-                Restaurar cores padrão
+                Restaurar padrão
               </button>
             </div>
 
-            <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-3">
+            <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
               {providers.map((provider) => {
                 const style = appearances[provider.id];
                 const isPreviewWorking = previewWorkingId === provider.id;
@@ -436,6 +487,216 @@ export function ProvidersPanel({
                   </div>
                 );
               })}
+
+              <div
+                data-testid="appearance-editor-user"
+                className="rounded-xl border border-white/[0.07] bg-[#111214] p-3.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <AgentAvatar
+                      role="user"
+                      size={38}
+                      mood={previewWorkingId === "user" ? "waiting" : "idle"}
+                    />
+                    <div>
+                      <div className="text-xs font-semibold text-zinc-100">Você · Aprovação</div>
+                      <div className="text-[11px] text-zinc-400">
+                        {previewWorkingId === "user" ? "Sua vez de aprovar!" : "Etapa final"}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewWorkingId(previewWorkingId === "user" ? null : "user")}
+                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
+                      previewWorkingId === "user"
+                        ? "border-teal-500/40 bg-teal-500/15 text-teal-200"
+                        : "border-white/[0.1] bg-[#1a1b1f] text-zinc-300 hover:bg-[#23252a]"
+                    }`}
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    {previewWorkingId === "user" ? "Ativo" : "Testar"}
+                  </button>
+                </div>
+
+                <div className="mt-3 space-y-2.5">
+                  <div>
+                    <span className="text-[10px] font-medium text-zinc-400">Estilo</span>
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      <button
+                        type="button"
+                        onClick={() => updateUserAvatar({ mode: "mascot" })}
+                        className={`rounded-md px-2 py-0.5 text-[11px] transition ${
+                          userAvatar.mode === "mascot"
+                            ? "bg-white/[0.14] font-medium text-white"
+                            : "bg-white/[0.04] text-zinc-400 hover:text-zinc-200"
+                        }`}
+                      >
+                        Desenho
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => photoInputRef.current?.click()}
+                        className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] transition ${
+                          userAvatar.mode === "photo"
+                            ? "bg-white/[0.14] font-medium text-white"
+                            : "bg-white/[0.04] text-zinc-400 hover:text-zinc-200"
+                        }`}
+                      >
+                        <ImagePlus className="h-3 w-3" />
+                        {userAvatar.photoDataUrl ? "Trocar foto" : "Enviar foto"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateUserAvatar({ mode: "initial" })}
+                        className={`rounded-md px-2 py-0.5 text-[11px] transition ${
+                          userAvatar.mode === "initial"
+                            ? "bg-white/[0.14] font-medium text-white"
+                            : "bg-white/[0.04] text-zinc-400 hover:text-zinc-200"
+                        }`}
+                      >
+                        Inicial
+                      </button>
+                      <input
+                        ref={photoInputRef}
+                        type="file"
+                        accept="image/*"
+                        onChange={(event) => void handleUserPhotoChange(event)}
+                        className="hidden"
+                      />
+                    </div>
+                    {photoError && <p className="mt-1 text-[10px] text-rose-300">{photoError}</p>}
+                  </div>
+
+                  <div>
+                    <span className="text-[10px] font-medium text-zinc-400">Cor</span>
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      {MASCOT_COLORS.map((swatch) => (
+                        <button
+                          key={swatch.hex}
+                          type="button"
+                          title={swatch.label}
+                          aria-label={`Seu avatar: cor ${swatch.label}`}
+                          onClick={() => updateUserAvatar({ color: swatch.hex })}
+                          className={`h-5 w-5 rounded-full transition ${
+                            userAvatar.color.toLowerCase() === swatch.hex.toLowerCase()
+                              ? "ring-2 ring-white ring-offset-2 ring-offset-[#111214]"
+                              : "opacity-80 hover:opacity-100"
+                          }`}
+                          style={{ backgroundColor: swatch.hex }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  {userAvatar.mode === "mascot" && (
+                    <>
+                      <div>
+                        <span className="text-[10px] font-medium text-zinc-400">Formato</span>
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {MASCOT_SHAPES.map((shape) => (
+                            <button
+                              key={shape.id}
+                              type="button"
+                              onClick={() => updateUserAvatar({ shape: shape.id })}
+                              className={`rounded-md px-2 py-0.5 text-[11px] transition ${
+                                userAvatar.shape === shape.id
+                                  ? "bg-white/[0.14] font-medium text-white"
+                                  : "bg-white/[0.04] text-zinc-400 hover:text-zinc-200"
+                              }`}
+                            >
+                              {shape.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div>
+                        <span className="text-[10px] font-medium text-zinc-400">Expressão</span>
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {MASCOT_EXPRESSIONS.map((expr) => (
+                            <button
+                              key={expr.id}
+                              type="button"
+                              onClick={() => updateUserAvatar({ expression: expr.id })}
+                              className={`rounded-md px-2 py-0.5 text-[11px] transition ${
+                                userAvatar.expression === expr.id
+                                  ? "bg-white/[0.14] font-medium text-white"
+                                  : "bg-white/[0.04] text-zinc-400 hover:text-zinc-200"
+                              }`}
+                            >
+                              {expr.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div
+              data-testid="approval-sound-settings"
+              className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-[#111214] px-4 py-3"
+            >
+              <div className="flex items-center gap-2.5">
+                {soundPref.enabled ? (
+                  <Bell className="h-4 w-4 text-teal-300" />
+                ) : (
+                  <BellOff className="h-4 w-4 text-zinc-500" />
+                )}
+                <div>
+                  <div className="text-xs font-medium text-zinc-100">Aviso sonoro quando chegar sua vez de aprovar</div>
+                  <div className="text-[11px] text-zinc-400">
+                    Toca um alerta suave quando um trabalho ficar aguardando sua aprovação e pode repetir no intervalo
+                    escolhido.
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="approval-sound-toggle"
+                  onClick={() => updateApprovalSoundPreference({ enabled: !soundPref.enabled })}
+                  className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                    soundPref.enabled
+                      ? "border-teal-500/35 bg-teal-500/15 text-teal-200"
+                      : "border-white/[0.1] bg-[#1c1e22] text-zinc-400"
+                  }`}
+                >
+                  {soundPref.enabled ? "Ativado" : "Desativado"}
+                </button>
+
+                <select
+                  aria-label="Intervalo de repetição do aviso sonoro"
+                  data-testid="approval-sound-interval"
+                  disabled={!soundPref.enabled}
+                  value={soundPref.repeatMinutes}
+                  onChange={(event) =>
+                    updateApprovalSoundPreference({
+                      repeatMinutes: Number(event.target.value) as ApprovalSoundRepeatMinutes,
+                    })
+                  }
+                  className="rounded-lg border border-white/[0.1] bg-[#18191d] px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-white/25 disabled:opacity-50"
+                >
+                  {APPROVAL_SOUND_INTERVALS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  type="button"
+                  onClick={() => playApprovalChime()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#1c1e22] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-[#25282e]"
+                >
+                  <Volume2 className="h-3.5 w-3.5" />
+                  Testar som
+                </button>
+              </div>
             </div>
           </section>
 

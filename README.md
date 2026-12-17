@@ -4,114 +4,138 @@
 
 # ReactBot
 
-**A project-first coding workspace built from OpenBot.**  
-**Um espaço de programação organizado por projeto, derivado do OpenBot.**
+**A project-first multi-agent coding desktop app built with React 19 on top of OpenBot.**  
+**Um aplicativo desktop de programação organizado por projetos e trabalhos, com interface React 19 sobre o motor do OpenBot.**
 
-[English](#english) · [Português](#português) · [Technical Guide](REACTBOT.md) · [Downloads](#downloads--downloads) · [OpenBot](https://github.com/openbot-hub/openbot)
+[![Download Windows Installer](https://img.shields.io/badge/Download-Windows%20x64%20(.exe)-2563eb?style=for-the-badge&logo=windows)](https://github.com/Benfic4rthur/react-bot/releases/latest/download/ReactBot-Setup-0.91.1-x64.exe)
+[![GitHub Release](https://img.shields.io/github/v/release/Benfic4rthur/react-bot?style=for-the-badge&color=10b981&label=Release)](https://github.com/Benfic4rthur/react-bot/releases/latest)
+[![React 19](https://img.shields.io/badge/UI-React%2019%20%2B%20Tailwind%20v4-38bdf8?style=for-the-badge&logo=react)](https://github.com/Benfic4rthur/react-bot)
+[![License](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-6366f1?style=for-the-badge)](LICENSE)
+
+[Download Windows (.exe)](https://github.com/Benfic4rthur/react-bot/releases/latest) · [English](#english) · [Português](#português) · [Technical Guide](REACTBOT.md) · [Original OpenBot](https://github.com/openbot-hub/openbot)
+
+<br />
 
 <img src="assets/reactbot-mascot-cover.png" alt="ReactBot cover: separate coding workspaces linked by an agent workflow" width="100%" />
 
 </div>
 
+---
+
+## Download (Windows x64) / Baixar Instalador
+
+> **No PowerShell, Bun, Node or terminal commands required for daily use.**  
+> **Não precisa de PowerShell, Bun, Node ou comandos no dia a dia.**
+
+1. Download **`ReactBot-Setup-0.91.1-x64.exe`** from [**GitHub Releases**](https://github.com/Benfic4rthur/react-bot/releases/latest) (or click the blue **Download Windows x64 (.exe)** button above).
+2. Run the installer — it installs ReactBot into `%LOCALAPPDATA%\Programs\ReactBot`, creates **Desktop** and **Start Menu** shortcuts, and keeps a completely separate profile from official OpenBot.
+3. Open **ReactBot** from your Desktop or Taskbar. Closing the window (`X`) minimizes it to the Windows system tray; minimizing (`—`) keeps it in the taskbar; right-click the tray icon → **Sair do ReactBot** to exit completely.
+
+---
+
+## Interface Preview / Visão da Interface
+
+<div align="center">
+
+**Workspace Home — Live 5h & Weekly Quotas, Official Provider Rings, Projects & Jobs**  
+<img src="assets/reactbot-home-preview.png" alt="ReactBot Home workspace with live 5h and Weekly quotas and official provider logos" width="100%" />
+
+<br />
+
+**Settings — Customizable Animated Avatars, Approval Chime & GitHub Integration (Public & Private Repos)**  
+<img src="assets/reactbot-settings-preview.png" alt="ReactBot Settings with animated mascot customization, user avatar, approval chime, and GitHub connection" width="100%" />
+
+</div>
+
+---
+
 ## English
 
-### Coding work, organized around the work
+### Coding work, organized around the project and the job
 
-ReactBot is a personal, noncommercial derivative of [OpenBot](https://github.com/openbot-hub/openbot). It keeps OpenBot's local Electron desktop engine, SQLite WAL persistence, native OS folder picker, and multi-provider agent runtime while replacing the main experience with a **React 19** workspace focused on **Projects** and **Jobs**.
+ReactBot is a personal, noncommercial derivative of [OpenBot](https://github.com/openbot-hub/openbot). It embeds OpenBot's local Electron engine, SQLite WAL persistence, native OS folder picker, GitHub OAuth connector, and multi-provider agent runtime while delivering a **React 19** workspace built around **Projects** and **Jobs**.
 
-The central idea is simple: **one project, many distinct jobs; one place to follow each job**. A task in one folder (such as Glint) stays completely isolated from a task in another folder (such as NatCont). Each new job keeps its own conversation, timeline, changed files, test results, code review, and final approval — even when two jobs target the same folder.
+- **Strict isolation by project and job:** Tasks in one local folder stay completely separated from tasks in another folder. Every new job keeps its own conversation, timeline, changed files, test results, code review, and approval history — even when two jobs target the same folder.
+- **Standalone desktop app:** Does not require OpenBot to be installed or running. All data lives separately in `%APPDATA%\ReactBot\reactbot-jobs.db`.
 
-### Workflow and configurable agent roles
+### 5-stage workflow with configurable agent roles
 
-Every job follows a function-driven 5-stage pipeline:
+Every job pauses before execution until you explicitly confirm the task description, local folder, optional GitHub repository, and assigned agents:
 
-1. **Coordination and planning** — gathers the task and local folder (picked via the OS folder dialog), pauses until you explicitly confirm, investigates the project, and writes a plan.
+1. **Coordination and planning** — aligns task & local folder via the OS dialog, investigates the project, and writes a plan.
 2. **Implementation and tests** — applies the plan and executes tests.
-3. **Review and regression check** — inspects changes and searches for bugs and regressions.
-4. **Review evaluation** — evaluates findings and requests targeted fix rounds from the implementation agent when needed, or submits the result for final approval.
-5. **Final approval** — pauses cleanly until you approve the delivery or request adjustments.
+3. **Review and regression check** — inspects changes and searches for bugs or regressions.
+4. **Review evaluation** — evaluates findings, triggers fix rounds when needed, or submits the result for approval.
+5. **Final approval (+ optional GitHub publish)** — pauses durably until you approve, request adjustments, or approve and let the agent safely publish to your linked GitHub repository.
 
-#### Default agent configuration
+| Stage role | Default agent | Configurable? |
+| --- | --- | --- |
+| Coordination and planning | **GPT (`codex`)** | Yes (globally & per job) |
+| Implementation and tests | **Claude (`claude`)** | Yes (globally & per job) |
+| Review and regression check | **Antigravity (`antigravity`)** | Yes (globally & per job) |
+| Review evaluation | **GPT (`codex`)** | Yes (globally & per job) |
 
-By default, ReactBot assigns:
+### Key features
 
-| Role | Default agent |
-| --- | --- |
-| Coordination and planning | **GPT (`codex`)** |
-| Implementation and tests | **Claude (`claude`)** |
-| Review and regression check | **Antigravity (`antigravity`)** |
-| Review evaluation | **GPT (`codex`)** |
+- **Live dual-window quota monitoring:** Displays both **5h session** and **Weekly (7d)** quotas for GPT/Codex and Claude Code, plus **Antigravity** model group windows, with official provider logos inside concentric quota rings on the left rail.
+- **GitHub OAuth for public & private repositories:** Connect your GitHub account inside **Settings**, authorize public or private repos, link a repository per project or per job, and decide on Final Approval whether to keep changes local or let the agent autonomously pick the safest commit/branch/PR strategy (never destructive `--force` pushes).
+- **Customizable animated avatars & approval sound:** Customize the color, silhouette, and expression of GPT, Claude, Antigravity, and **your own Approval avatar** (mascot drawing, uploaded photo, or initials). Active agents animate while working, and an optional periodic chime notifies you whenever a job is waiting for your approval.
+- **Fast workspace management:** All projects and drafts appear in the left sidebar; right-click any job card or sidebar item to open/configure or delete with smart confirmation guards.
 
-#### How to switch agents per role
-
-- **Global defaults:** Open **Agent configuration & quotas** from the left rail (gauge icon) or the home header (**Configuração dos agentes**) to select any available provider for each of the 4 roles, or click **Restore defaults**. Changing the global default affects only new jobs; existing and completed jobs keep the exact agent configuration saved when they were created.
-- **Per-job override:** When creating a new job, you can inspect and change who coordinates, implements, reviews, and evaluates directly in the pre-start confirmation panel before clicking **Confirm task and folder to start**.
-- **Provider availability guard:** If a selected provider is unavailable (not signed in, disabled, or missing CLI) for the active execution mode, ReactBot highlights the affected role and blocks job startup until you choose an available provider or connect the account.
-- **Provider quotas and authentication:** The left rail displays live circular quota rings for GPT, Claude, and Antigravity. Click any ring to inspect remaining allowance, reset countdowns, and connect or refresh providers.
-- **Persistence and resume:** Every stage, message, decision, changed file, test output, review, and agent assignment is stored in `%APPDATA%\ReactBot\reactbot-jobs.db`. Closing and reopening the app lets you resume interrupted jobs from the exact stage where they stopped using the same saved agent configuration.
-
-### Build, package, and test (Windows)
+### Build from source (Windows)
 
 ```powershell
 # Install dependencies (requires Bun 1.4+ and Node 24+)
 bun install --frozen-lockfile
 
-# Run automated backend + React UI tests (uses temporary sample folders only)
+# Run backend + React UI automated tests (temporary sample folders only)
 bun run react:test
 
 # Run in development mode
 bun run react:dev
 
-# Build and generate the Windows NSIS installer (dist-reactbot/ReactBot-Setup-<version>-x64.exe)
+# Build and package the Windows NSIS installer (dist-reactbot/ReactBot-Setup-<version>-x64.exe)
 bun run react:package:win
 ```
 
-On Windows, you can also use the helper launcher `.\scripts\run-reactbot.ps1 -Action dev|build|start|test|package`.
-
-### Separation from official OpenBot
-
-ReactBot uses its own application ID (`local.arthur.reactbot`), executable (`ReactBot.exe`), Windows install directory (`%LOCALAPPDATA%\Programs\ReactBot`), Desktop and Start Menu shortcuts (`ReactBot`), system tray icon, user data directory (`%APPDATA%\ReactBot`), agent workspace root (`%USERPROFILE%\ReactBot`), protocol scheme (`reactbot://`), and disabled OpenBot auto-updater so it never replaces or shares databases with an official OpenBot installation.
+Helper script on Windows: `.\scripts\run-reactbot.ps1 -Action dev|build|start|test|package`.
 
 ---
 
 ## Português
 
-### Programação organizada pelo trabalho
+### Programação organizada por projeto e por trabalho
 
-O ReactBot é uma derivação pessoal e não comercial do [OpenBot](https://github.com/openbot-hub/openbot). Ele aproveita o motor local Electron/Node/SQLite e as integrações com provedores do OpenBot, oferecendo uma interface em **React 19** organizada por **Projetos** e **Trabalhos**.
+O ReactBot é uma derivação pessoal e não comercial do [OpenBot](https://github.com/openbot-hub/openbot). Ele embute o motor local Electron/Node/SQLite, o seletor nativo de pastas, o conector GitHub OAuth e os provedores de agentes do OpenBot em uma interface **React 19** focada em **Projetos** e **Trabalhos**.
 
-A ideia central é simples: **um projeto pode ter vários trabalhos separados, e cada trabalho tem um lugar próprio para acompanhar tudo**. Uma tarefa em uma pasta (como Glint) nunca se mistura com outra pasta (como NatCont). Cada trabalho mantém conversa, linha do tempo, arquivos alterados, testes, revisão e aprovação final independentes — mesmo quando dois trabalhos usam a mesma pasta.
+- **Isolamento total por projeto e por trabalho:** Tarefas em pastas diferentes nunca se misturam, e cada novo trabalho mantém conversa, linha do tempo, arquivos alterados, testes, revisão e aprovação independentes — mesmo dentro da mesma pasta.
+- **Aplicativo Windows independente:** Não precisa do OpenBot original instalado ou aberto. Possui identidade própria (`local.arthur.reactbot`), pasta de instalação própria (`%LOCALAPPDATA%\Programs\ReactBot`), dados isolados (`%APPDATA%\ReactBot\reactbot-jobs.db`), atalhos e bandeja próprios.
 
-### Fluxo e configuração flexível dos agentes
+### Fluxo em 5 etapas com agentes configuráveis
 
-Cada trabalho segue 5 etapas orientadas pela função, mostrando sempre qual agente foi escolhido para executá-la:
+Todo trabalho fica pausado antes de iniciar até você confirmar a tarefa, a pasta local, o repositório GitHub (opcional) e a equipe de agentes:
 
-1. **Coordenação e planejamento** — pergunta o que precisa ser feito e em qual pasta local trabalhar (via janela do sistema), pausa até sua confirmação explícita, investiga o projeto e elabora o plano.
-2. **Implementação e testes** — executa o plano e roda os testes.
-3. **Revisão e busca de regressões** — analisa alterações e procura regressões.
-4. **Avaliação da revisão** — avalia os achados e solicita rodadas de correção ao agente implementador quando necessário, ou encaminha o resultado para sua aprovação.
-5. **Aprovação final** — pausa de forma durável até você aprovar ou solicitar ajustes.
+1. **Coordenação e planejamento** — alinha tarefa e pasta local pelo seletor do sistema, investiga o projeto e monta o plano.
+2. **Implementação e testes** — aplica o plano e roda os testes.
+3. **Revisão e busca de regressões** — analisa diffs e procura bugs ou regressões.
+4. **Avaliação da revisão** — avalia os achados e solicita rodadas de correção quando necessário, ou libera para sua aprovação.
+5. **Aprovação final (+ envio opcional ao GitHub)** — pausa até você aprovar localmente, pedir ajustes ou aprovar e autorizar o agente a subir para o GitHub com autonomia e segurança.
 
-#### Configuração padrão dos agentes
+| Papel no fluxo | Agente padrão | Configurável? |
+| --- | --- | --- |
+| Coordenação e planejamento | **GPT (`codex`)** | Sim (padrão global e por trabalho) |
+| Implementação e testes | **Claude (`claude`)** | Sim (padrão global e por trabalho) |
+| Revisão e busca de regressões | **Antigravity (`antigravity`)** | Sim (padrão global e por trabalho) |
+| Avaliação da revisão | **GPT (`codex`)** | Sim (padrão global e por trabalho) |
 
-Por padrão, o ReactBot usa:
+### Destaques
 
-| Papel | Agente padrão |
-| --- | --- |
-| Coordenação e planejamento | **GPT (`codex`)** |
-| Implementação e testes | **Claude (`claude`)** |
-| Revisão e busca de regressões | **Antigravity (`antigravity`)** |
-| Avaliação da revisão | **GPT (`codex`)** |
+- **Franquias ao vivo (5h + Semanal):** Mostra simultaneamente as janelas de **5h** e **Semanal (7d)** do GPT/Codex e do Claude Code, além dos grupos de modelos do **Antigravity**, com os **logos oficiais dos provedores** nos anéis duplos do canto inferior esquerdo.
+- **GitHub com repositórios públicos e privados:** Faça login com sua conta do GitHub em **Configurações**, libere seus repositórios públicos ou privados, vincule por projeto ou por trabalho e escolha na aprovação final se quer manter local ou deixar o agente escolher a estratégia mais segura de commit/branch/PR (sem `--force`).
+- **Rostinhos animados, seu avatar e aviso sonoro:** Personalize cor, formato e expressão de cada agente e do **seu avatar na etapa de Aprovação** (desenho, foto própria ou inicial). O agente ativo anima enquanto trabalha e o **aviso sonoro periódico configurável** alerta quando chegar a sua vez de aprovar.
+- **Gestão rápida na barra lateral e menu de botão direito:** Trabalhos e rascunhos aparecem direto na barra lateral, com botão de **Configurações** acessível também dentro de cada trabalho e exclusão via botão direito com confirmação inteligente.
 
-#### Como trocar os agentes de cada etapa
-
-- **Padrão global:** Abra **Configuração dos agentes e franquias** pelo rail lateral esquerdo (ícone de medidor) ou pelo botão **Configuração dos agentes** na tela inicial para escolher, entre os provedores disponíveis, quem coordena, quem implementa, quem revisa e quem avalia a revisão (com opção de restaurar o padrão). Alterar o padrão afeta apenas novos trabalhos; trabalhos antigos preservam a configuração salva neles.
-- **Personalização por trabalho:** Ao criar um trabalho, você visualiza e pode alterar os agentes de cada papel antes de clicar em **Confirmar tarefa e pasta para iniciar**.
-- **Bloqueio por provedor indisponível:** Quando um provedor escolhido não está disponível no modo atual, o ReactBot exibe um aviso indicando o papel afetado e impede o início até você escolher outro agente disponível ou conectar o provedor.
-- **Franquias e autenticação:** O rail lateral esquerdo exibe os anéis circulares de franquia para GPT, Claude e Antigravity. Clique em qualquer anel para ver a cota restante, previsão de renovação e conectar contas.
-- **Persistência e retomada:** Tudo fica gravado em `%APPDATA%\ReactBot\reactbot-jobs.db`. Ao fechar e reabrir o aplicativo, cada trabalho retoma exatamente de onde parou mantendo o histórico e os agentes escolhidos naquele trabalho.
-
-### Compilar, empacotar e testar (Windows)
+### Compilar a partir do código-fonte (Windows)
 
 ```powershell
 # Instalar dependências (requer Bun 1.4+ e Node 24+)
@@ -129,14 +153,7 @@ bun run react:package:win
 
 No Windows, também é possível usar `.\scripts\run-reactbot.ps1 -Action dev|build|start|test|package`.
 
-### Separação em relação ao OpenBot original
-
-O ReactBot possui identidade (`local.arthur.reactbot`), executável (`ReactBot.exe`), pasta de instalação (`%LOCALAPPDATA%\Programs\ReactBot`), atalhos na Área de Trabalho e Menu Iniciar (`ReactBot`), ícone na bandeja do sistema, dados do usuário (`%APPDATA%\ReactBot`), pasta de workspaces (`%USERPROFILE%\ReactBot`), protocolo (`reactbot://`) e auto-updater desativado, garantindo convivência totalmente separada da instalação oficial do OpenBot.
-
-## Downloads / Downloads
-
-- **Windows installer / Instalador para Windows:** Build locally with `bun run react:package:win` (`dist-reactbot/ReactBot-Setup-0.91.1-x64.exe`) or check [Releases](https://github.com/Benfic4rthur/react-bot/releases).
-- **Technical architecture & setup details / Detalhes técnicos:** [REACTBOT.md](REACTBOT.md).
+---
 
 ## Origin and license / Origem e licença
 

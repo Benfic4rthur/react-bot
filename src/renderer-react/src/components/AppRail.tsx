@@ -1,6 +1,6 @@
-import { FolderKanban, Gauge, Plus } from "lucide-react";
+import { FolderKanban, Plus, Settings } from "lucide-react";
 import { type CoreProviderId, type ProviderQuotaSummary, providerStateLabel, quotaToneColor } from "../lib/providers-api";
-import { AgentAvatar, QuotaRing } from "./AgentAvatar";
+import { AgentAvatar, ProviderBrandLogo, QuotaRing } from "./AgentAvatar";
 
 interface AppRailProps {
   activeSection: "workspace" | "providers";
@@ -61,7 +61,7 @@ export function AppRail({
         <button
           type="button"
           onClick={() => onOpenProviders()}
-          title="Provedores e Franquias (GPT, Claude, Antigravity)"
+          title="Configurações (GitHub, GPT, Claude, Antigravity, Avatares e Som)"
           data-testid="rail-providers-button"
           className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${
             activeSection === "providers"
@@ -69,7 +69,7 @@ export function AppRail({
               : "text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-200"
           }`}
         >
-          <Gauge className="h-[18px] w-[18px]" strokeWidth={1.6} />
+          <Settings className="h-[18px] w-[18px]" strokeWidth={1.6} />
         </button>
       </div>
 
@@ -103,7 +103,13 @@ export function AppRail({
                 available={provider.available}
                 size={36}
                 strokeWidth={2.25}
-                center={<AgentAvatar role={provider.id} size={15} />}
+                center={
+                  <ProviderBrandLogo
+                    provider={provider.id}
+                    size={13}
+                    className={provider.available ? "text-zinc-100" : "text-zinc-500"}
+                  />
+                }
               />
             </button>
           );

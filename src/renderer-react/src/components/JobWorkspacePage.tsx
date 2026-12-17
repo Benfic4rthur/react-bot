@@ -19,6 +19,7 @@ import {
   Play,
   Plus,
   RotateCcw,
+  Settings,
   ShieldCheck,
   Terminal,
   Trash2,
@@ -35,6 +36,7 @@ import {
 } from "../lib/stage-meta";
 import { AgentAvatar } from "./AgentAvatar";
 import { AgentRoleConfig, findUnavailableAssignedRoles } from "./AgentRoleConfig";
+import { DeleteJobDialog } from "./DeleteJobDialog";
 import { GitHubMark, GitHubRepoPicker } from "./GitHubRepoPicker";
 import { TimelineItem } from "./TimelineItem";
 
@@ -107,6 +109,7 @@ export function JobWorkspacePage({
   const [draftTaskInput, setDraftTaskInput] = useState(job.draftTask || job.taskDescription);
   const [approvalNote, setApprovalNote] = useState("");
   const [filter, setFilter] = useState<TimelineFilter>("all");
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   useEffect(() => {
     setDraftTaskInput(job.draftTask || job.taskDescription);
@@ -263,7 +266,18 @@ export function JobWorkspacePage({
 
           <button
             type="button"
-            onClick={onDeleteJob}
+            onClick={onOpenProviders}
+            data-testid="job-header-settings-button"
+            title="Configurações (GitHub, GPT, Claude, Antigravity, Avatares e Som)"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#191a1e] px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-[#23262c]"
+          >
+            <Settings className="h-3.5 w-3.5 text-zinc-400" />
+            Configurações
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setConfirmingDelete(true)}
             disabled={busy}
             title="Excluir este trabalho"
             className="inline-flex items-center rounded-lg border border-white/[0.08] bg-[#191a1e] p-2 text-zinc-400 transition hover:border-rose-500/40 hover:text-rose-300"
@@ -315,8 +329,10 @@ export function JobWorkspacePage({
                 <div className="min-w-0">
                   <div className="truncate font-medium">{stage.shortLabel}</div>
                   <div className="truncate text-[10px] opacity-80">
-                    {state === "active" && stage.id !== "user_approval"
-                      ? `${assignedLabel} · trabalhando...`
+                    {state === "active"
+                      ? stage.id === "user_approval"
+                        ? "Sua vez de aprovar"
+                        : `${assignedLabel} · trabalhando...`
                       : assignedLabel}
                   </div>
                 </div>
@@ -798,6 +814,16 @@ export function JobWorkspacePage({
           </section>
         </aside>
       </div>
+
+      <DeleteJobDialog
+        job={confirmingDelete ? job : null}
+        busy={busy}
+        onCancel={() => setConfirmingDelete(false)}
+        onConfirm={() => {
+          setConfirmingDelete(false);
+          onDeleteJob();
+        }}
+      />
     </div>
   );
 }
