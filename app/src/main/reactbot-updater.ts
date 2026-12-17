@@ -1,6 +1,6 @@
-import { spawn } from "node:child_process";
-import { createWriteStream } from "node:fs";
-import { mkdir, rm, stat, writeFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { createWriteStream, writeFileSync } from "node:fs";
+import { mkdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { ReactBotUpdateState } from "@openbot/contracts/ipc-jobs";
@@ -221,19 +221,70 @@ export class ReactBotUpdater {
     return work;
   }
 
+  async #fetchLatestRelease(): Promise<GitHubLatestRelease> {
+    const response = await this.#fetch(`https://api.github.com/repos/${this.#repo}/releases/latest`, {
+      headers: {
+        Accept: "application/vnd.github+json",
+        "User-Agent": `ReactBot/${this.#currentVersion}`,
+      },
+    });
+    if (response.ok) return parseGitHubLatestRelease(await response.json());
+    if (response.status === 403 || response.status === 429) return this.#fetchLatestReleaseFromWebPage();
+    throw new Error(`Falha ao consultar atualizações no GitHub (HTTP ${response.status}).`);
+  }
+
+  async #fetchLatestReleaseFromWebPage(): Promise<GitHubLatestRelease> {
+    const response = await this.#fetch(`https://github.com/${this.#repo}/releases/latest`, {
+      method: "HEAD",
+      redirect: "follow",
+      headers: { "User-Agent": `ReactBot/${this.#currentVersion}` },
+    });
+    const tag = /\/releases\/tag\/([^/?#]+)$/u.exec(response.url)?.[1];
+    if (!response.ok || !tag) {
+      throw new Error(`Falha ao consultar atualizações no GitHub (HTTP ${response.status}).`);
+    }
+    const version = normalizeVersion(decodeURIComponent(tag));
+    const base = `https://github.com/${this.#repo}/releases/download/${tag}`;
+    return {
+      tag_name: tag,
+      name: `ReactBot v${version}`,
+      html_url: `https://github.com/${this.#repo}/releases/tag/${tag}`,
+      assets: [
+        {
+          name: `ReactBot-Update-${version}-x64.zip`,
+          browser_download_url: `${base}/ReactBot-Update-${version}-x64.zip`,
+        },
+        {
+          name: `ReactBot-Setup-${version}-x64.exe`,
+          browser_download_url: `${base}/ReactBot-Setup-${version}-x64.exe`,
+        },
+      ],
+    };
+  }
+
+  installPendingUpdateOnQuit(): void {
+    const ready = this.#downloaded;
+    if (!ready || this.#installInFlight || process.platform !== "win32" || !this.#isPackaged) return;
+    this.#installInFlight = true;
+    try {
+      this.#spawnWindowsUpdaterScript({
+        updateDir: ready.updateDir,
+        downloadedFilePath: ready.filePath,
+        assetKind: ready.assetKind,
+        installDir: dirname(this.#execPath),
+        exePath: this.#execPath,
+        parentPid: process.pid,
+        relaunch: false,
+      });
+    } catch {
+      this.#installInFlight = false;
+    }
+  }
+
   async #runCheck(): Promise<ReactBotUpdateState> {
     this.#setState({ phase: "checking", error: null });
     try {
-      const response = await this.#fetch(`https://api.github.com/repos/${this.#repo}/releases/latest`, {
-        headers: {
-          Accept: "application/vnd.github+json",
-          "User-Agent": `ReactBot/${this.#currentVersion}`,
-        },
-      });
-      if (!response.ok) {
-        throw new Error(`Falha ao consultar atualizações no GitHub (HTTP ${response.status}).`);
-      }
-      const release = parseGitHubLatestRelease(await response.json());
+      const release = await this.#fetchLatestRelease();
       const latestTag = release.tag_name?.trim();
       if (!latestTag) {
         return this.#setState({
@@ -405,13 +456,14 @@ export class ReactBotUpdater {
     this.#installInFlight = true;
     try {
       this.#setState({ phase: "installing", downloadPercent: 100, error: null });
-      await this.#spawnWindowsUpdaterScript({
+      this.#spawnWindowsUpdaterScript({
         updateDir: ready.updateDir,
         downloadedFilePath: ready.filePath,
         assetKind: ready.assetKind,
         installDir: dirname(this.#execPath),
         exePath: this.#execPath,
         parentPid: process.pid,
+        relaunch: true,
       });
 
       setTimeout(() => {
@@ -477,14 +529,15 @@ export class ReactBotUpdater {
     }
   }
 
-  async #spawnWindowsUpdaterScript(input: {
+  #spawnWindowsUpdaterScript(input: {
     updateDir: string;
     downloadedFilePath: string;
     assetKind: "zip" | "installer";
     installDir: string;
     exePath: string;
     parentPid: number;
-  }): Promise<void> {
+    relaunch: boolean;
+  }): void {
     const scriptPath = join(input.updateDir, "apply-update.ps1");
     const esc = (value: string) => value.replace(/'/gu, "''");
     const lines =
@@ -498,7 +551,7 @@ export class ReactBotUpdater {
             `$extractDir = '${esc(join(input.updateDir, "extracted"))}'`,
             `Expand-Archive -Path '${esc(input.downloadedFilePath)}' -DestinationPath $extractDir -Force`,
             `robocopy $extractDir '${esc(input.installDir)}' /E /NFL /NDL /NJH /NJS /NC /NS | Out-Null`,
-            `Start-Process -FilePath '${esc(input.exePath)}'`,
+            ...(input.relaunch ? [`Start-Process -FilePath '${esc(input.exePath)}'`] : []),
             "Start-Sleep -Seconds 2",
             `Remove-Item -Path '${esc(input.updateDir)}' -Recurse -Force -ErrorAction SilentlyContinue`,
           ]
@@ -509,21 +562,35 @@ export class ReactBotUpdater {
             "Get-Process -Name 'ReactBot' -ErrorAction SilentlyContinue | Stop-Process -Force",
             "Start-Sleep -Milliseconds 600",
             `Start-Process -FilePath '${esc(input.downloadedFilePath)}' -ArgumentList '/S' -Wait`,
-            `Start-Process -FilePath '${esc(input.exePath)}'`,
+            ...(input.relaunch ? [`Start-Process -FilePath '${esc(input.exePath)}'`] : []),
             "Start-Sleep -Seconds 2",
             `Remove-Item -Path '${esc(input.updateDir)}' -Recurse -Force -ErrorAction SilentlyContinue`,
           ];
 
-    await writeFile(scriptPath, `${lines.join("\r\n")}\r\n`, "utf8");
-    const child = spawn(
+    const logPath = join(dirname(input.updateDir), "last-update.log");
+    const scriptLines = [
+      `Start-Transcript -Path '${esc(logPath)}' -Force | Out-Null`,
+      ...lines,
+      "Stop-Transcript | Out-Null",
+    ];
+    writeFileSync(scriptPath, `${scriptLines.join("\r\n")}\r\n`, "utf8");
+    const commandLine = `powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${scriptPath}"`;
+    spawnSync(
       "powershell.exe",
-      ["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", scriptPath],
+      [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-WindowStyle",
+        "Hidden",
+        "-Command",
+        `Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${esc(commandLine)}' } | Out-Null`,
+      ],
       {
-        detached: true,
         stdio: "ignore",
+        timeout: 15_000,
         windowsHide: true,
       },
     );
-    child.unref();
   }
 }

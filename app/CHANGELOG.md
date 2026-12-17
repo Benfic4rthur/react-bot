@@ -6,6 +6,22 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.3] - 2026-12-17
+
+### Changed
+
+- ReactBot asks before it downloads an update. "Yes" downloads it with a progress bar at the top
+  right and installs it. "Not now" downloads it silently and shows a blue "Install update" button;
+  the update installs when you close ReactBot.
+- The ReactBot version shows at the top of the job page too.
+
+### Fixed
+
+- The update now installs after ReactBot closes. Before, the update script stopped together with
+  the app, so ReactBot closed and opened again on the old version.
+- When GitHub limits update checks (HTTP 403), ReactBot reads the latest release from the releases
+  page instead of showing an error.
+
 ## [0.91.1] - 2026-12-17
 
 ### Added

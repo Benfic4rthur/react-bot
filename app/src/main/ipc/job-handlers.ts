@@ -13,11 +13,12 @@ import {
   parseSetJobRoleAssignmentsInput,
   parseSetProjectGitHubRepoInput,
 } from "@openbot/contracts/ipc";
+import type { ReactBotUpdateState } from "@openbot/contracts/ipc-jobs";
 import type { BrowserWindow } from "electron";
 import type { JobService } from "../../backend/jobs/job-service";
 import { pickFolder } from "../folder-dialog";
 import type { ReactBotUpdater } from "../reactbot-updater";
-import { type IpcGroupHandlers, handler, payloadHandler } from "./define-ipc-group";
+import { handler, type IpcGroupHandlers, payloadHandler } from "./define-ipc-group";
 
 export interface JobIpcDependencies {
   jobs: JobService;
@@ -66,12 +67,8 @@ export function jobIpcHandlers({ jobs, updater, getMainWindow }: JobIpcDependenc
       setJobRoleAssignments: payloadHandler(parseSetJobRoleAssignmentsInput, (input) =>
         jobs.setJobRoleAssignments(input),
       ),
-      setProjectGitHubRepo: payloadHandler(parseSetProjectGitHubRepoInput, (input) =>
-        jobs.setProjectGitHubRepo(input),
-      ),
-      setJobGitHubRepo: payloadHandler(parseSetJobGitHubRepoInput, (input) =>
-        jobs.setJobGitHubRepo(input),
-      ),
+      setProjectGitHubRepo: payloadHandler(parseSetProjectGitHubRepoInput, (input) => jobs.setProjectGitHubRepo(input)),
+      setJobGitHubRepo: payloadHandler(parseSetJobGitHubRepoInput, (input) => jobs.setJobGitHubRepo(input)),
       getProviderAvailability: handler(() => jobs.getProviderAvailability()),
       deleteJob: payloadHandler(parseJobId, (jobId) => jobs.deleteJob(jobId)),
       getUpdateState: handler(() =>
@@ -122,6 +119,26 @@ export function jobIpcHandlers({ jobs, updater, getMainWindow }: JobIpcDependenc
               error: "Atualizador indisponível.",
             },
       ),
+      downloadUpdateInBackground: handler(async () => {
+        if (!updater) return unavailableUpdateState();
+        void updater.downloadInBackground().catch(() => undefined);
+        return updater.getState();
+      }),
     },
+  };
+}
+
+function unavailableUpdateState(): ReactBotUpdateState {
+  return {
+    phase: "error",
+    currentVersion: "0.0.0",
+    latestVersion: null,
+    releaseTitle: null,
+    releaseNotes: null,
+    releaseUrl: null,
+    downloadPercent: null,
+    assetKind: null,
+    checkedAt: null,
+    error: "Atualizador indisponível.",
   };
 }

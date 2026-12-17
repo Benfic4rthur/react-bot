@@ -4,17 +4,6 @@ import {
   decodeExtensionSignInRequests,
 } from "@openbot/contracts/extension-sign-in";
 import { decodeGoogleAppsUsage } from "@openbot/contracts/google-apps-usage";
-import {
-  decodeJobDetail,
-  decodeJobProjectSummary,
-  decodeJobProviderAvailabilityList,
-  decodeJobPushEvent,
-  decodeJobRoleAssignments,
-  decodeJobSummaryList,
-  decodeJobWorkspaceOverview,
-  decodePickJobFolderResult,
-  decodeReactBotUpdateState,
-} from "./job-decoding";
 import { ATTACHMENT_LIMITS, INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import {
   type AgentIpcRequest,
@@ -407,6 +396,17 @@ import {
   decodeEmailThread,
 } from "./email-decoding";
 import { decodeHostReleaseStatusFromMain } from "./host-release-decoding";
+import {
+  decodeJobDetail,
+  decodeJobProjectSummary,
+  decodeJobProviderAvailabilityList,
+  decodeJobPushEvent,
+  decodeJobRoleAssignments,
+  decodeJobSummaryList,
+  decodeJobWorkspaceOverview,
+  decodePickJobFolderResult,
+  decodeReactBotUpdateState,
+} from "./job-decoding";
 import { decodeMacAutomationResults } from "./mac-automation-decoding";
 import {
   decodeAddOrchestratorReply,
@@ -2064,6 +2064,7 @@ const openbotApi: OpenBotDesktopApi = {
     getUpdateState: decodeReactBotUpdateState,
     checkForUpdates: decodeReactBotUpdateState,
     downloadAndInstallUpdate: decodeReactBotUpdateState,
+    downloadUpdateInBackground: decodeReactBotUpdateState,
     event: decodeJobPushEvent,
     updateEvent: decodeReactBotUpdateState,
   }),

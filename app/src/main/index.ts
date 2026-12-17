@@ -1327,7 +1327,7 @@ function registerIpcHandlers({
         currentVersion: app.getVersion(),
         enabled: isReactBotApp() && app.isPackaged,
         isPackaged: app.isPackaged,
-        autoDownload: true,
+        autoDownload: false,
         execPath: process.execPath,
         requestQuit: () => quitFor("update"),
       });
@@ -1340,6 +1340,7 @@ function registerIpcHandlers({
       app.once("will-quit", () => {
         stopUpdateForwarding();
         reactBotUpdater.dispose();
+        reactBotUpdater.installPendingUpdateOnQuit();
       });
       return jobIpcHandlers({
         jobs,

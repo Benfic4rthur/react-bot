@@ -43,6 +43,7 @@ export interface JobsApi {
   getUpdateState?(): Promise<ReactBotUpdateState>;
   checkForUpdates?(): Promise<ReactBotUpdateState>;
   downloadAndInstallUpdate?(): Promise<ReactBotUpdateState>;
+  downloadUpdateInBackground?(): Promise<ReactBotUpdateState>;
   onEvent(listener: (event: JobPushEvent) => void): () => void;
   onUpdateEvent?(listener: (state: ReactBotUpdateState) => void): () => void;
 }

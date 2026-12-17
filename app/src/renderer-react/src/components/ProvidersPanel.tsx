@@ -905,7 +905,7 @@ export function ProvidersPanel({
                   {updateState?.phase === "ready-to-install"
                     ? `Atualização v${updateState.latestVersion} já baixada em segundo plano e pronta para instalar (preservando o ícone na barra de tarefas).`
                     : updateState?.phase === "available"
-                      ? `Nova versão v${updateState.latestVersion} encontrada no GitHub. O download inicia automaticamente em segundo plano.`
+                      ? `Nova versão v${updateState.latestVersion} encontrada no GitHub. Você escolhe se quer baixar e instalar agora.`
                       : updateState?.phase === "downloading"
                         ? `Baixando atualização v${updateState.latestVersion} em segundo plano${updateState.downloadPercent !== null ? ` (${updateState.downloadPercent}%)` : "..."}`
                         : updateState?.phase === "installing"

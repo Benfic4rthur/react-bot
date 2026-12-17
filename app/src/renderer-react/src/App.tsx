@@ -67,7 +67,6 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [updateState, setUpdateState] = useState<ReactBotUpdateState | null>(null);
   const [updatePromptSnoozed, setUpdatePromptSnoozed] = useState(false);
-  const snoozeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const latestStatusRef = useRef<AgentStatus | null>(null);
   const latestUsageRef = useRef<AccountUsage | null>(null);
@@ -343,19 +342,14 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
     }
   }
 
-  useEffect(() => {
-    return () => {
-      if (snoozeTimerRef.current) clearTimeout(snoozeTimerRef.current);
-    };
-  }, []);
-
-  function snoozeUpdatePrompt() {
+  async function snoozeUpdatePrompt(): Promise<void> {
     setUpdatePromptSnoozed(true);
-    if (snoozeTimerRef.current) clearTimeout(snoozeTimerRef.current);
-    snoozeTimerRef.current = setTimeout(() => {
-      snoozeTimerRef.current = null;
-      setUpdatePromptSnoozed(false);
-    }, 20 * 60_000);
+    if (!api?.downloadUpdateInBackground) return;
+    try {
+      setUpdateState(await api.downloadUpdateInBackground());
+    } catch (error) {
+      setErrorMessage(toErrorMessage(error));
+    }
   }
 
   async function handleCheckForUpdates(): Promise<void> {
@@ -364,10 +358,6 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
       const next = await api.checkForUpdates();
       setUpdateState(next);
       setUpdatePromptSnoozed(false);
-      if (snoozeTimerRef.current) {
-        clearTimeout(snoozeTimerRef.current);
-        snoozeTimerRef.current = null;
-      }
     } catch (error) {
       setErrorMessage(toErrorMessage(error));
     }
@@ -483,10 +473,10 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
                   </button>
                   <button
                     type="button"
-                    onClick={snoozeUpdatePrompt}
+                    onClick={() => void snoozeUpdatePrompt()}
                     className="rounded-lg border border-blue-400/25 px-2.5 py-1.5 text-xs text-blue-200 transition hover:bg-blue-400/10"
                   >
-                    Agora não (20 min)
+                    Agora não
                   </button>
                 </div>
               )}

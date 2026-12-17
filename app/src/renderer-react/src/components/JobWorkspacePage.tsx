@@ -208,7 +208,14 @@ export function JobWorkspacePage({
                 </span>
               )}
             </div>
-            <h1 className="mt-1 truncate text-sm font-semibold text-zinc-100">{job.title}</h1>
+            <div className="mt-1 flex min-w-0 items-center gap-2">
+              <h1 className="truncate text-sm font-semibold text-zinc-100">{job.title}</h1>
+              {updateState?.currentVersion && (
+                <span className="shrink-0 rounded-md border border-white/[0.08] bg-white/[0.04] px-1.5 py-0.5 font-mono text-[11px] font-medium text-zinc-400">
+                  ReactBot v{updateState.currentVersion}
+                </span>
+              )}
+            </div>
             {selectedFolder && (
               <p className="truncate font-mono text-[11px] text-zinc-500" title={selectedFolder}>
                 {selectedFolder}

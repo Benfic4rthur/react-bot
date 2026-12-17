@@ -1,25 +1,3 @@
-import type {
-  ConfirmJobStartInput,
-  CreateJobInput,
-  DecideJobApprovalInput,
-  JobDetail,
-  JobProjectSummary,
-  JobProviderAvailability,
-  JobPushEvent,
-  JobRoleAssignments,
-  JobSummary,
-  JobWorkspaceOverview,
-  ListJobsInput,
-  PickJobFolderInput,
-  PickJobFolderResult,
-  ReactBotUpdateState,
-  SendJobMessageInput,
-  SetJobExecutionModeInput,
-  SetJobFolderInput,
-  SetJobGitHubRepoInput,
-  SetJobRoleAssignmentsInput,
-  SetProjectGitHubRepoInput,
-} from "./ipc-jobs";
 import type { AccountDeletionStatus } from "./account-deletion";
 import type { AgentProviderRef, DownloadableProviderId, ManagedProviderId } from "./agent-providers";
 import type { AppAppearancePreference, SetAppAppearancePreferenceInput } from "./app-appearance";
@@ -519,6 +497,28 @@ import type {
   InstanceTransferSummary,
   InstanceTransferUploadProgress,
 } from "./ipc-instance-transfer";
+import type {
+  ConfirmJobStartInput,
+  CreateJobInput,
+  DecideJobApprovalInput,
+  JobDetail,
+  JobProjectSummary,
+  JobProviderAvailability,
+  JobPushEvent,
+  JobRoleAssignments,
+  JobSummary,
+  JobWorkspaceOverview,
+  ListJobsInput,
+  PickJobFolderInput,
+  PickJobFolderResult,
+  ReactBotUpdateState,
+  SendJobMessageInput,
+  SetJobExecutionModeInput,
+  SetJobFolderInput,
+  SetJobGitHubRepoInput,
+  SetJobRoleAssignmentsInput,
+  SetProjectGitHubRepoInput,
+} from "./ipc-jobs";
 import type { LibraryFolderAction, LibraryFoldersSnapshot } from "./ipc-library-folders";
 import type { LinkAccountStatus } from "./ipc-link-account";
 import type { MachineAlertSettings, MachineMetrics } from "./ipc-machine-resources";
@@ -2536,6 +2536,7 @@ export const IPC_ENDPOINTS = {
     getUpdateState: request<undefined, ReactBotUpdateState>()("jobs:get-update-state"),
     checkForUpdates: request<undefined, ReactBotUpdateState>()("jobs:check-for-updates"),
     downloadAndInstallUpdate: request<undefined, ReactBotUpdateState>()("jobs:download-and-install-update"),
+    downloadUpdateInBackground: request<undefined, ReactBotUpdateState>()("jobs:download-update-in-background"),
     event: event<JobPushEvent>()("jobs:event"),
     updateEvent: event<ReactBotUpdateState>()("jobs:update-event"),
   },
