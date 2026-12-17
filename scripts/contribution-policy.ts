@@ -30,7 +30,7 @@ if (assumedLabel !== undefined && !dryRun) fail("--assume-label works only with 
 const repository =
   process.env.GITHUB_REPOSITORY || gh(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]);
 const [owner, name] = repository.split("/");
-const policyUrl = `https://github.com/${repository}/blob/main/CONTRIBUTING.md#what-you-can-send`;
+const policyUrl = `https://github.com/${repository}/blob/main/.github/CONTRIBUTING.md#what-you-can-send`;
 
 interface Decision {
   readonly kind: "pr" | "issue";

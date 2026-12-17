@@ -71,7 +71,7 @@ connection tickets. Signal sets up WebRTC. A TURN relay can carry the encrypted 
 If WebRTC is slow to connect and both ends support the Team relay, the plugin can use
 an encrypted WebSocket connection through Signal.
 Only **Copy** writes a message to the clipboard. The plugin does not read the clipboard.
-The plugin does not collect analytics. See [Privacy](../../PRIVACY.md#obsidian-plugin) for
+The plugin does not collect analytics. See [Privacy](../../docs/PRIVACY.md#obsidian-plugin) for
 local storage, account records and server data use.
 
 Select **Sign out** before you disable or remove the plugin, or to change the account service.

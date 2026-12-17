@@ -456,7 +456,7 @@ whichever comes first. For a short plan, the minimum wait is ten minutes or half
 left when the person sent the message, whichever is shorter. The host waits for active
 and queued chats with the same agent and for review of later messages. It stops at the deadline.
 An early deadline can use the last alert hour of the previous day. The usual workflow
-notification rules apply. See [Privacy](../../PRIVACY.md#data-stored-on-the-openbot-computer)
+notification rules apply. See [Privacy](../PRIVACY.md#data-stored-on-the-openbot-computer)
 for data sent to providers and retention periods.
 
 ## Routine sessions

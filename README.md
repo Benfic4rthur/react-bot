@@ -12,7 +12,7 @@
 [![React 19](https://img.shields.io/badge/UI-React%2019%20%2B%20Tailwind%20v4-38bdf8?style=for-the-badge&logo=react)](https://github.com/Benfic4rthur/react-bot)
 [![License](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-6366f1?style=for-the-badge)](LICENSE)
 
-[Download Windows (.exe)](https://github.com/Benfic4rthur/react-bot/releases/latest) · [English](#english) · [Português](#português) · [Technical Guide](REACTBOT.md) · [Original OpenBot](https://github.com/openbot-hub/openbot)
+[Download Windows (.exe)](https://github.com/Benfic4rthur/react-bot/releases/latest) · [English](#english) · [Português](#português) · [Technical Guide](docs/REACTBOT.md) · [Original OpenBot](https://github.com/openbot-hub/openbot)
 
 <br />
 

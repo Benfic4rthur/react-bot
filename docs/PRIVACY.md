@@ -263,11 +263,11 @@ account service or analytics by these tools.
 
 ## Incoming MCP connections
 
-The [OpenBot MCP server](docs/openbot-mcp.md) is off by default. The owner or an admin selects the agents,
+The [OpenBot MCP server](openbot-mcp.md) is off by default. The owner or an admin selects the agents,
 actions and resources that each app or peer can use. The agents can be any agents that are not hidden,
 also agents with Full access, Computer Use or added folders. Such an agent can act on this computer
 for the app as it does for you. The listener runs on loopback. If you
-configure [remote access](docs/openbot-mcp-remote.md), the HTTPS proxy can see requests,
+configure [remote access](openbot-mcp-remote.md), the HTTPS proxy can see requests,
 credentials, responses and files. Only use a proxy that you trust. When you accept an invitation,
 the host contacts the address in the link and saves a disabled MCP connection with a bearer token.
 
@@ -1719,7 +1719,7 @@ asks. The provider's CLI on the host receives the login; no token travels to the
 
 ## Obsidian plugin
 
-The [OpenBot plugin](apps/obsidian-plugin/README.md) reads text when you attach the open
+The [OpenBot plugin](../apps/obsidian-plugin/README.md) reads text when you attach the open
 Markdown note or a selection. This includes unsaved changes. It keeps a copy in the panel
 until you remove it, replace it, send the message, change chats, or close the panel. It does
 not index the vault, open linked files, or change notes.
@@ -2678,7 +2678,7 @@ Review folders before deleting them and keep a backup of anything you need.
 ## Questions
 
 Use [GitHub Discussions](https://github.com/openbot-hub/openbot/discussions) for privacy questions.
-Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md), without attaching
+Report vulnerabilities privately as described in [SECURITY.md](../.github/SECURITY.md), without attaching
 credentials, conversations, or unrelated private files.
 
 When you ask OpenBot to generate or revise an agent profile, it sends your setup

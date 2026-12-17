@@ -193,7 +193,7 @@ What happens in the agent chat:
 - Text up to 4096 characters per message (longer answers are split), pictures up to 5 MB, other files
   up to 16 MB. A voice message arrives as an audio file.
 - WhatsApp keeps messages for 30 days. OpenBot answers messages up to one day old.
-- The messages are not end-to-end encrypted. See [PRIVACY.md](../PRIVACY.md#whatsapp-connections).
+- The messages are not end-to-end encrypted. See [PRIVACY.md](PRIVACY.md#whatsapp-connections).
 - WhatsApp limits each key to 12 sends and 15 polls a minute.
 
 ### Link a number as a device
