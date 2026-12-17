@@ -4,6 +4,15 @@ import {
   decodeExtensionSignInRequests,
 } from "@openbot/contracts/extension-sign-in";
 import { decodeGoogleAppsUsage } from "@openbot/contracts/google-apps-usage";
+import {
+  decodeJobDetail,
+  decodeJobProviderAvailabilityList,
+  decodeJobPushEvent,
+  decodeJobRoleAssignments,
+  decodeJobSummaryList,
+  decodeJobWorkspaceOverview,
+  decodePickJobFolderResult,
+} from "./job-decoding";
 import { ATTACHMENT_LIMITS, INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import {
   type AgentIpcRequest,
@@ -2030,6 +2039,25 @@ const openbotApi: OpenBotDesktopApi = {
     selectDisplay: decodeVoid,
     disconnect: decodeVoid,
     event: decodeRemoteDesktopSessions,
+  }),
+  jobs: bridgeGroup(IPC_ENDPOINTS.jobs, {
+    getWorkspace: decodeJobWorkspaceOverview,
+    listJobs: decodeJobSummaryList,
+    getJob: decodeJobDetail,
+    createJob: decodeJobDetail,
+    sendMessage: decodeJobDetail,
+    pickProjectFolder: decodePickJobFolderResult,
+    setJobFolder: decodeJobDetail,
+    confirmJobStart: decodeJobDetail,
+    resumeJob: decodeJobDetail,
+    decideApproval: decodeJobDetail,
+    setExecutionMode: decodeJobDetail,
+    getDefaultRoleAssignments: decodeJobRoleAssignments,
+    setDefaultRoleAssignments: decodeJobRoleAssignments,
+    setJobRoleAssignments: decodeJobDetail,
+    getProviderAvailability: decodeJobProviderAvailabilityList,
+    deleteJob: decodeVoid,
+    event: decodeJobPushEvent,
   }),
 };
 

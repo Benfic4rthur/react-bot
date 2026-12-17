@@ -102,6 +102,13 @@ import { creditsIpcHandlers } from "./ipc/credits-handlers";
 import { crmIpcHandlers } from "./ipc/crm-handlers";
 import { customAgentIpcHandlers } from "./ipc/custom-agent-handlers";
 import { customProviderIpcHandlers } from "./ipc/custom-provider-handlers";
+import {
+  appDisplayName,
+  appProtocolScheme,
+  isReactBotApp,
+  windowsAppUserModelId,
+} from "./reactbot-identity";
+import { jobIpcHandlers } from "./ipc/job-handlers";
 import { registerIpcGroups } from "./ipc/define-ipc-group";
 import { dynamicIslandIpcHandlers } from "./ipc/dynamic-island-handlers";
 import { emailIpcHandlers } from "./ipc/email-handlers";
@@ -346,6 +353,8 @@ if (configureLinuxPasswordStore())
   logger.info(`No Chromium keyring for "${process.env.XDG_CURRENT_DESKTOP ?? ""}"; using gnome-libsecret.`);
 if (commandLineUserDataDirectory) {
   app.setPath("userData", resolve(commandLineUserDataDirectory));
+} else if (app.isPackaged && isReactBotApp()) {
+  app.setPath("userData", join(app.getPath("appData"), "ReactBot"));
 } else if (!app.isPackaged) {
   app.commandLine.appendSwitch("disable-http-cache");
   app.setPath(
@@ -359,13 +368,13 @@ if (commandLineUserDataDirectory) {
     ),
   );
 }
-app.setName("OpenBot");
+app.setName(appDisplayName());
 const systemTimezone =
   serverMode || hostedServer || localServerChild
     ? applyServerTimezone(join(app.getPath("userData"), SERVER_TIMEZONE_PREFERENCE_FILE), process.env)
     : localTimezone;
 app.enableSandbox();
-const WINDOWS_APP_USER_MODEL_ID = app.isPackaged ? "app.openbot.desktop" : "app.openbot.desktop.dev";
+const WINDOWS_APP_USER_MODEL_ID = windowsAppUserModelId(app.isPackaged);
 if (process.platform === "win32") app.setAppUserModelId(WINDOWS_APP_USER_MODEL_ID);
 if (
   app.isPackaged &&
@@ -954,6 +963,7 @@ function registerIpcHandlers({
   resourceMonitor,
   startup,
   workflows,
+  jobs,
   workflowGitHub,
   crm,
   email,
@@ -1316,7 +1326,17 @@ function registerIpcHandlers({
       browserView,
       localSignIn,
     }),
+    ...jobIpcHandlers({
+      jobs,
+      getMainWindow: getDialogParent,
+    }),
   });
+  const stopJobsForwarding = jobs.subscribe((event) => {
+    for (const window of BrowserWindow.getAllWindows()) {
+      sendToRenderer(window, IPC_ENDPOINTS.jobs.event, event);
+    }
+  });
+  app.once("will-quit", stopJobsForwarding);
 }
 
 function requestDesktopNotificationPermission(
@@ -1416,8 +1436,9 @@ async function presentApplication(): Promise<void> {
     }),
   );
   if ((process.platform === "darwin" || process.platform === "win32") && app.isPackaged) {
-    if (!app.setAsDefaultProtocolClient("openbot")) {
-      logger.warn("Unable to register the openbot:// scheme. Invitation links will not open OpenBot.");
+    const scheme = appProtocolScheme();
+    if (!app.setAsDefaultProtocolClient(scheme)) {
+      logger.warn(`Unable to register the ${scheme}:// scheme. Invitation links will not open ${appDisplayName()}.`);
     }
   }
 }
@@ -2084,7 +2105,7 @@ if (!hasSingleInstanceLock) {
       });
       const tray = backgroundTray;
       const syncBackground = () => {
-        tray.sync(appBehavior.keepRunningInBackground);
+        tray.sync(isReactBotApp() || appBehavior.keepRunningInBackground);
         if (!localServerChild) hideMacDockWithoutWindow(appBehavior.hidesDockWithoutWindow);
       };
       syncBackground();
@@ -2161,13 +2182,17 @@ if (!hasSingleInstanceLock) {
           sendToRenderer(window, IPC_ENDPOINTS.app.appInterfaceSizePreference, preference);
         }
       });
-      await runCauseEffect(dynamicIsland.initialize()).catch((error) =>
-        logger.error("Unable to initialize Dynamic Island:", toLogValue(error)),
-      );
-      const reconcileDynamicIsland = () =>
+      if (!isReactBotApp()) {
+        await runCauseEffect(dynamicIsland.initialize()).catch((error) =>
+          logger.error("Unable to initialize Dynamic Island:", toLogValue(error)),
+        );
+      }
+      const reconcileDynamicIsland = () => {
+        if (isReactBotApp()) return;
         void Effect.runPromise(dynamicIsland.reconcileWindow()).catch((error) =>
           logger.error("Unable to reconcile Dynamic Island displays:", toLogValue(error)),
         );
+      };
       reconcileDynamicIsland();
       await windows.loadRenderer(mainWindow);
       performance.mark("openbot:renderer-loaded");
@@ -2179,10 +2204,12 @@ if (!hasSingleInstanceLock) {
       screen.on("display-removed", reconcileDynamicIsland);
       screen.on("display-metrics-changed", reconcileDynamicIsland);
       powerMonitor.on("resume", reconcileDynamicIsland);
-      const reconcileAgentDock = () =>
+      const reconcileAgentDock = () => {
+        if (isReactBotApp()) return;
         void Effect.runPromise(agentDock.reconcileWindow()).catch((error) =>
           logger.error("Unable to place the agent dock:", toLogValue(error)),
         );
+      };
       const interruptSelection = () => built.screenAsk.interrupt();
       screen.on("display-removed", interruptSelection);
       screen.on("display-metrics-changed", interruptSelection);

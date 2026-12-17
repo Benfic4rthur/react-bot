@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { type AppLogoColor, type AppVariant, DEFAULT_APP_LOGO_COLOR } from "@openbot/contracts/ipc";
+import { isReactBotApp } from "./reactbot-identity";
 
 const APP_VARIANTS = ["production", "dev", "preview"] as const satisfies readonly AppVariant[];
 
@@ -19,9 +20,13 @@ export function resolveAppIconPath(options: {
   resourcesPath: string;
   sourceRoot: string;
 }): string {
-  return options.isPackaged
-    ? join(options.resourcesPath, "icons", appIconFileName(options.variant, options.platform))
-    : join(options.sourceRoot, "build", appIconFileName(options.variant, options.platform));
+  if (options.isPackaged) {
+    return join(options.resourcesPath, "icons", appIconFileName(options.variant, options.platform));
+  }
+  if (isReactBotApp()) {
+    return join(options.sourceRoot, "build-reactbot", "icon.png");
+  }
+  return join(options.sourceRoot, "build", appIconFileName(options.variant, options.platform));
 }
 
 export function resolveMenuBarIconPath(options: {

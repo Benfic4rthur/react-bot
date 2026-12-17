@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { createOpenBotLogger, toLogValue } from "@openbot/logging";
 import { Effect, Schema } from "effect";
 import { type BrowserWindow, type NativeImage, shell } from "electron";
+import { isReactBotApp } from "./reactbot-identity";
 import { causeHelpers } from "../backend/effect-boundary";
 
 const logger = createOpenBotLogger("windows-taskbar-icon");
@@ -92,7 +93,8 @@ function isInFolder(path: string | undefined, folder: string): boolean {
 
 function isOpenBotShortcutName(name: string): boolean {
   const lowerName = name.toLowerCase();
-  return lowerName.endsWith(".lnk") && lowerName.includes("openbot");
+  const token = isReactBotApp() ? "reactbot" : "openbot";
+  return lowerName.endsWith(".lnk") && lowerName.includes(token);
 }
 
 function shortcutFolders(options: WindowsTaskbarIconOptions): string[] {

@@ -12,7 +12,10 @@ const rendererPort = readRendererPort(process.env.OPENBOT_DEV_RENDERER_PORT);
 const devWatch = { exclude: ["**/node_modules/**"] };
 
 const benchBuild = process.env.OPENBOT_BENCH_BUILD === "1";
-const perfProbesDefine = { __OPENBOT_PERF_PROBES__: JSON.stringify(benchBuild) };
+const perfProbesDefine = {
+  __OPENBOT_PERF_PROBES__: JSON.stringify(benchBuild),
+  __REACTBOT_APP__: JSON.stringify(false),
+};
 
 const SIGNALS_CHUNK = "signals";
 

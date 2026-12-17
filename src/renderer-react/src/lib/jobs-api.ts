@@ -1,0 +1,50 @@
+import type {
+  ConfirmJobStartInput,
+  CreateJobInput,
+  DecideJobApprovalInput,
+  JobDetail,
+  JobProviderAvailability,
+  JobPushEvent,
+  JobRoleAssignments,
+  JobSummary,
+  JobWorkspaceOverview,
+  ListJobsInput,
+  PickJobFolderInput,
+  PickJobFolderResult,
+  SendJobMessageInput,
+  SetJobExecutionModeInput,
+  SetJobFolderInput,
+  SetJobRoleAssignmentsInput,
+} from "@openbot/contracts/ipc-jobs";
+
+export interface JobsApi {
+  getWorkspace(): Promise<JobWorkspaceOverview>;
+  listJobs(input?: ListJobsInput): Promise<JobSummary[]>;
+  getJob(jobId: string): Promise<JobDetail>;
+  createJob(input?: CreateJobInput): Promise<JobDetail>;
+  sendMessage(input: SendJobMessageInput): Promise<JobDetail>;
+  pickProjectFolder(input: PickJobFolderInput): Promise<PickJobFolderResult>;
+  setJobFolder(input: SetJobFolderInput): Promise<JobDetail>;
+  confirmJobStart(input: ConfirmJobStartInput): Promise<JobDetail>;
+  resumeJob(jobId: string): Promise<JobDetail>;
+  decideApproval(input: DecideJobApprovalInput): Promise<JobDetail>;
+  setExecutionMode(input: SetJobExecutionModeInput): Promise<JobDetail>;
+  getDefaultRoleAssignments(): Promise<JobRoleAssignments>;
+  setDefaultRoleAssignments(assignments: JobRoleAssignments): Promise<JobRoleAssignments>;
+  setJobRoleAssignments(input: SetJobRoleAssignmentsInput): Promise<JobDetail>;
+  getProviderAvailability(): Promise<JobProviderAvailability[]>;
+  deleteJob(jobId: string): Promise<void>;
+  onEvent(listener: (event: JobPushEvent) => void): () => void;
+}
+
+declare global {
+  interface Window {
+    openbot?: {
+      jobs?: JobsApi;
+    };
+  }
+}
+
+export function resolveDesktopJobsApi(): JobsApi | null {
+  return window.openbot?.jobs ?? null;
+}

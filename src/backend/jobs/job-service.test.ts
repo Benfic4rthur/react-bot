@@ -1,0 +1,424 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DEFAULT_JOB_ROLE_ASSIGNMENTS } from "@openbot/contracts/ipc-jobs";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  type JobStageContext,
+  type JobStageExecutor,
+  LocalSandboxStageExecutor,
+} from "./job-executor";
+import { JobService } from "./job-service";
+
+const tempRoots: string[] = [];
+
+function createTempWorkspace(): {
+  root: string;
+  dbPath: string;
+  protectedDir: string;
+  glintFolder: string;
+  natContFolder: string;
+} {
+  const root = mkdtempSync(join(tmpdir(), "reactbot-test-"));
+  tempRoots.push(root);
+  const dbPath = join(root, "data", "reactbot-jobs.db");
+  const protectedDir = join(root, "data");
+  const glintFolder = join(root, "sample-glint");
+  const natContFolder = join(root, "sample-natcont");
+
+  mkdirSync(join(glintFolder, "src"), { recursive: true });
+  writeFileSync(join(glintFolder, "package.json"), JSON.stringify({ name: "sample-glint", scripts: { test: "vitest" } }));
+  writeFileSync(join(glintFolder, "src", "glint-app.ts"), "export const app = 'glint';\n");
+
+  mkdirSync(join(natContFolder, "src"), { recursive: true });
+  writeFileSync(
+    join(natContFolder, "package.json"),
+    JSON.stringify({ name: "sample-natcont", scripts: { test: "vitest" } }),
+  );
+  writeFileSync(join(natContFolder, "src", "natcont-ledger.ts"), "export const app = 'natcont';\n");
+
+  return { root, dbPath, protectedDir, glintFolder, natContFolder };
+}
+
+afterEach(() => {
+  while (tempRoots.length > 0) {
+    const dir = tempRoots.pop();
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe("JobService — isolamento, pausa inicial, retomada, agentes configuráveis e aprovação", () => {
+  it("isola projetos diferentes e mantém histórico independente para trabalhos na mesma pasta", async () => {
+    const env = createTempWorkspace();
+    const service = new JobService({
+      dbPath: env.dbPath,
+      protectedRoots: [env.protectedDir],
+      sandboxExecutor: new LocalSandboxStageExecutor({ stepDelayMs: 5 }),
+    });
+
+    try {
+      const glintJob1 = service.createJob();
+      await service.setJobFolder({ jobId: glintJob1.job.id, folderPath: env.glintFolder });
+      service.sendMessage({ jobId: glintJob1.job.id, text: "Corrigir exportação de relatórios do Glint" });
+      await service.confirmJobStart({ jobId: glintJob1.job.id });
+      await service.waitForIdle(glintJob1.job.id);
+
+      const glintJob2 = service.createJob();
+      await service.setJobFolder({ jobId: glintJob2.job.id, folderPath: env.glintFolder });
+      service.sendMessage({ jobId: glintJob2.job.id, text: "Adicionar filtro de período no painel do Glint" });
+      await service.confirmJobStart({ jobId: glintJob2.job.id });
+      await service.waitForIdle(glintJob2.job.id);
+
+      const natContJob = service.createJob();
+      await service.setJobFolder({ jobId: natContJob.job.id, folderPath: env.natContFolder });
+      service.sendMessage({ jobId: natContJob.job.id, text: "Validar lançamentos fiscais no NatCont" });
+      await service.confirmJobStart({ jobId: natContJob.job.id });
+      await service.waitForIdle(natContJob.job.id);
+
+      const workspace = service.getWorkspace();
+      expect(workspace.projects).toHaveLength(2);
+
+      const glintProject = workspace.projects.find((project) => project.name === "sample-glint");
+      const natContProject = workspace.projects.find((project) => project.name === "sample-natcont");
+      expect(glintProject?.jobCount).toBe(2);
+      expect(natContProject?.jobCount).toBe(1);
+
+      const glintJobs = service.listJobs({ projectId: glintProject?.id });
+      const natContJobs = service.listJobs({ projectId: natContProject?.id });
+      expect(glintJobs.map((item) => item.id).sort()).toEqual([glintJob1.job.id, glintJob2.job.id].sort());
+      expect(natContJobs.map((item) => item.id)).toEqual([natContJob.job.id]);
+
+      const detail1 = service.getJob(glintJob1.job.id);
+      const detail2 = service.getJob(glintJob2.job.id);
+      const detailNat = service.getJob(natContJob.job.id);
+
+      expect(detail1.job.projectId).toBe(detail2.job.projectId);
+      expect(detail1.job.projectId).not.toBe(detailNat.job.projectId);
+      expect(detail1.timeline.every((event) => event.jobId === glintJob1.job.id)).toBe(true);
+      expect(detail2.timeline.every((event) => event.jobId === glintJob2.job.id)).toBe(true);
+      expect(detail1.timeline.some((event) => event.body.includes("filtro de período"))).toBe(false);
+      expect(detail2.timeline.some((event) => event.body.includes("exportação de relatórios"))).toBe(false);
+      expect(detailNat.timeline.some((event) => event.body.includes("Glint"))).toBe(false);
+    } finally {
+      await service.dispose();
+    }
+  });
+
+  it("mantém o fluxo pausado antes do início até receber tarefa, pasta e confirmação explícita", async () => {
+    const env = createTempWorkspace();
+    const service = new JobService({
+      dbPath: env.dbPath,
+      protectedRoots: [env.protectedDir],
+      sandboxExecutor: new LocalSandboxStageExecutor({ stepDelayMs: 5 }),
+    });
+
+    try {
+      const created = service.createJob();
+      expect(created.job.status).toBe("awaiting_intake");
+      expect(created.job.roleAssignments).toEqual(DEFAULT_JOB_ROLE_ASSIGNMENTS);
+      expect(created.stageRuns).toHaveLength(0);
+      expect(created.timeline[0]?.actor).toBe("codex");
+      expect(created.timeline[0]?.body).toContain("pasta local");
+
+      await expect(service.confirmJobStart({ jobId: created.job.id })).rejects.toThrow();
+      expect(service.getJob(created.job.id).stageRuns).toHaveLength(0);
+
+      const afterTask = service.sendMessage({
+        jobId: created.job.id,
+        text: "Refatorar cálculo de saldo mensal",
+      });
+      expect(afterTask.job.status).toBe("awaiting_intake");
+      expect(afterTask.stageRuns).toHaveLength(0);
+
+      await expect(service.confirmJobStart({ jobId: created.job.id })).rejects.toThrow();
+
+      const afterFolder = await service.setJobFolder({
+        jobId: created.job.id,
+        folderPath: env.natContFolder,
+      });
+      expect(afterFolder.job.status).toBe("awaiting_confirmation");
+      expect(afterFolder.stageRuns).toHaveLength(0);
+
+      await service.confirmJobStart({ jobId: created.job.id });
+      await service.waitForIdle(created.job.id);
+
+      const afterConfirm = service.getJob(created.job.id);
+      expect(afterConfirm.job.confirmedAt).not.toBeNull();
+      expect(afterConfirm.job.status).toBe("awaiting_approval");
+      expect(afterConfirm.stageRuns.map((run) => run.stage)).toEqual([
+        "gpt_plan",
+        "claude_implement",
+        "antigravity_review",
+        "gpt_evaluate",
+      ]);
+    } finally {
+      await service.dispose();
+    }
+  });
+
+  it("retoma trabalhos após fechar e reabrir preservando etapa interrompida e agentes personalizados", async () => {
+    const env = createTempWorkspace();
+    let implementStartedResolve!: () => void;
+    const implementStarted = new Promise<void>((resolve) => {
+      implementStartedResolve = resolve;
+    });
+
+    const customRoles = {
+      plan: "claude" as const,
+      implement: "codex" as const,
+      review: "claude" as const,
+      evaluate: "antigravity" as const,
+    };
+
+    const baseExecutor = new LocalSandboxStageExecutor({ stepDelayMs: 5 });
+    const pausingExecutor: JobStageExecutor = {
+      getProviderAvailability: () => baseExecutor.getProviderAvailability(),
+      runGptPlan: (ctx) => baseExecutor.runGptPlan(ctx),
+      runClaudeImplement: (ctx: JobStageContext) =>
+        new Promise((_resolve, reject) => {
+          implementStartedResolve();
+          ctx.signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+        }),
+      runAntigravityReview: (ctx) => baseExecutor.runAntigravityReview(ctx),
+      runGptEvaluate: (ctx) => baseExecutor.runGptEvaluate(ctx),
+    };
+
+    const instance1 = new JobService({
+      dbPath: env.dbPath,
+      protectedRoots: [env.protectedDir],
+      sandboxExecutor: baseExecutor,
+    });
+
+    const preStartJob = instance1.createJob();
+    await instance1.setJobFolder({ jobId: preStartJob.job.id, folderPath: env.glintFolder });
+    instance1.sendMessage({ jobId: preStartJob.job.id, text: "Trabalho pausado antes do início" });
+
+    const awaitingApprovalJob = instance1.createJob();
+    await instance1.setJobFolder({ jobId: awaitingApprovalJob.job.id, folderPath: env.natContFolder });
+    await instance1.confirmJobStart({
+      jobId: awaitingApprovalJob.job.id,
+      taskDescription: "Trabalho pronto aguardando aprovação",
+    });
+    await instance1.waitForIdle(awaitingApprovalJob.job.id);
+    await instance1.dispose();
+
+    const instanceMidRun = new JobService({
+      dbPath: env.dbPath,
+      protectedRoots: [env.protectedDir],
+      sandboxExecutor: pausingExecutor,
+    });
+    const midRunJob = instanceMidRun.createJob({ roleAssignments: customRoles });
+    await instanceMidRun.setJobFolder({ jobId: midRunJob.job.id, folderPath: env.glintFolder });
+    await instanceMidRun.confirmJobStart({
+      jobId: midRunJob.job.id,
+      taskDescription: "Trabalho interrompido durante a implementação",
+    });
+    await implementStarted;
+    await instanceMidRun.dispose();
+
+    const instance2 = new JobService({
+      dbPath: env.dbPath,
+      protectedRoots: [env.protectedDir],
+      sandboxExecutor: new LocalSandboxStageExecutor({ stepDelayMs: 5 }),
+    });
+
+    try {
+      const recovered = instance2.recoverOnBoot();
+      expect(recovered.map((item) => item.id)).toEqual([midRunJob.job.id]);
+
+      expect(instance2.getJob(preStartJob.job.id).job.status).toBe("awaiting_confirmation");
+      expect(instance2.getJob(awaitingApprovalJob.job.id).job.status).toBe("awaiting_approval");
+
+      const pausedDetail = instance2.getJob(midRunJob.job.id);
+      expect(pausedDetail.job.status).toBe("paused_interrupted");
+      expect(pausedDetail.job.interruptedStage).toBe("claude_implement");
+      expect(pausedDetail.job.roleAssignments).toEqual(customRoles);
+      expect(pausedDetail.timeline.some((event) => event.kind === "stage_interrupted")).toBe(true);
+
+      instance2.resumeJob(midRunJob.job.id);
+      await instance2.waitForIdle(midRunJob.job.id);
+
+      const resumedDetail = instance2.getJob(midRunJob.job.id);
+      expect(resumedDetail.job.status).toBe("awaiting_approval");
+      expect(resumedDetail.stageRuns.filter((run) => run.stage === "gpt_plan" && run.status === "completed")).toHaveLength(1);
+      expect(resumedDetail.stageRuns.find((run) => run.stage === "claude_implement" && run.status === "completed")?.actor).toBe("codex");
+      expect(resumedDetail.stageRuns.find((run) => run.stage === "antigravity_review" && run.status === "completed")?.actor).toBe("claude");
+      expect(resumedDetail.stageRuns.find((run) => run.stage === "gpt_evaluate" && run.status === "completed")?.actor).toBe("antigravity");
+      expect(resumedDetail.reviews.at(-1)?.reviewer).toBe("claude");
+      expect(resumedDetail.approvals[0]?.requestedBy).toBe("antigravity");
+    } finally {
+      await instance2.dispose();
+    }
+  });
+
+  it("executa ciclo de correção usando os agentes escolhidos e conclui somente com aprovação final", async () => {
+    const env = createTempWorkspace();
+    const service = new JobService({
+      dbPath: env.dbPath,
+      protectedRoots: [env.protectedDir],
+      sandboxExecutor: new LocalSandboxStageExecutor({
+        stepDelayMs: 5,
+        simulateReviewFindingOnRound: 1,
+      }),
+    });
+
+    try {
+      const customRoles = {
+        plan: "antigravity" as const,
+        implement: "codex" as const,
+        review: "claude" as const,
+        evaluate: "antigravity" as const,
+      };
+      const created = service.createJob();
+      service.setJobRoleAssignments({ jobId: created.job.id, roleAssignments: customRoles });
+      await service.setJobFolder({ jobId: created.job.id, folderPath: env.glintFolder });
+      await service.confirmJobStart({
+        jobId: created.job.id,
+        taskDescription: "Implementar validação de importação com testes",
+      });
+      await service.waitForIdle(created.job.id);
+
+      const awaiting = service.getJob(created.job.id);
+      expect(awaiting.job.status).toBe("awaiting_approval");
+      expect(awaiting.job.revisionRound).toBe(2);
+      expect(awaiting.stageRuns.map((run) => `${run.stage}:${run.actor}:r${run.round}`)).toEqual([
+        "gpt_plan:antigravity:r1",
+        "claude_implement:codex:r1",
+        "antigravity_review:claude:r1",
+        "gpt_evaluate:antigravity:r1",
+        "claude_implement:codex:r2",
+        "antigravity_review:claude:r2",
+        "gpt_evaluate:antigravity:r2",
+      ]);
+      expect(awaiting.reviews.map((review) => `${review.reviewer}:${review.verdict}`)).toEqual([
+        "claude:changes_requested",
+        "claude:approved",
+      ]);
+
+      service.decideApproval({
+        jobId: created.job.id,
+        approved: false,
+        note: "Ajustar mensagem de erro antes de aprovar",
+      });
+      await service.waitForIdle(created.job.id);
+
+      const afterAdjustments = service.getJob(created.job.id);
+      expect(afterAdjustments.job.status).toBe("awaiting_approval");
+      expect(afterAdjustments.job.revisionRound).toBe(3);
+      expect(afterAdjustments.stageRuns.at(-1)?.actor).toBe("antigravity");
+
+      const approved = service.decideApproval({
+        jobId: created.job.id,
+        approved: true,
+        note: "Aprovado por Arthur",
+      });
+      expect(approved.job.status).toBe("approved");
+      expect(approved.job.completedAt).not.toBeNull();
+      expect(approved.approvals.some((entry) => entry.status === "approved" && entry.decisionNote === "Aprovado por Arthur")).toBe(true);
+    } finally {
+      await service.dispose();
+    }
+  });
+
+  it("salva snapshot de agentes por trabalho sem alterar trabalhos antigos quando o padrão global muda", async () => {
+    const env = createTempWorkspace();
+    const service = new JobService({
+      dbPath: env.dbPath,
+      protectedRoots: [env.protectedDir],
+      sandboxExecutor: new LocalSandboxStageExecutor({ stepDelayMs: 5 }),
+    });
+
+    const oldJob = service.createJob();
+    await service.setJobFolder({ jobId: oldJob.job.id, folderPath: env.glintFolder });
+    await service.confirmJobStart({ jobId: oldJob.job.id, taskDescription: "Trabalho com padrão original" });
+    await service.waitForIdle(oldJob.job.id);
+
+    const newDefaults = {
+      plan: "claude" as const,
+      implement: "antigravity" as const,
+      review: "codex" as const,
+      evaluate: "claude" as const,
+    };
+    service.setDefaultRoleAssignments(newDefaults);
+
+    const newJob = service.createJob();
+    expect(newJob.job.roleAssignments).toEqual(newDefaults);
+    expect(service.getJob(oldJob.job.id).job.roleAssignments).toEqual(DEFAULT_JOB_ROLE_ASSIGNMENTS);
+    await service.dispose();
+
+    const reopened = new JobService({
+      dbPath: env.dbPath,
+      protectedRoots: [env.protectedDir],
+      sandboxExecutor: new LocalSandboxStageExecutor({ stepDelayMs: 5 }),
+    });
+    try {
+      expect(reopened.getDefaultRoleAssignments()).toEqual(newDefaults);
+      expect(reopened.getJob(oldJob.job.id).job.roleAssignments).toEqual(DEFAULT_JOB_ROLE_ASSIGNMENTS);
+      expect(reopened.getJob(newJob.job.id).job.roleAssignments).toEqual(newDefaults);
+    } finally {
+      await reopened.dispose();
+    }
+  });
+
+  it("impede o início quando um provedor escolhido está indisponível e libera após troca", async () => {
+    const env = createTempWorkspace();
+    const service = new JobService({
+      dbPath: env.dbPath,
+      protectedRoots: [env.protectedDir],
+      sandboxExecutor: new LocalSandboxStageExecutor({
+        stepDelayMs: 5,
+        unavailableProviders: ["antigravity"],
+      }),
+    });
+
+    try {
+      const created = service.createJob();
+      await service.setJobFolder({ jobId: created.job.id, folderPath: env.glintFolder });
+      service.sendMessage({ jobId: created.job.id, text: "Testar bloqueio de provedor indisponível" });
+
+      await expect(service.confirmJobStart({ jobId: created.job.id })).rejects.toThrow(/indisponível/iu);
+      expect(service.getJob(created.job.id).stageRuns).toHaveLength(0);
+      expect(service.getJob(created.job.id).job.status).toBe("awaiting_confirmation");
+
+      service.setJobRoleAssignments({
+        jobId: created.job.id,
+        roleAssignments: {
+          plan: "codex",
+          implement: "claude",
+          review: "claude",
+          evaluate: "codex",
+        },
+      });
+
+      await service.confirmJobStart({ jobId: created.job.id });
+      await service.waitForIdle(created.job.id);
+
+      const done = service.getJob(created.job.id);
+      expect(done.job.status).toBe("awaiting_approval");
+      expect(done.reviews[0]?.reviewer).toBe("claude");
+    } finally {
+      await service.dispose();
+    }
+  });
+
+  it("recusa pastas protegidas ou inexistentes", async () => {
+    const env = createTempWorkspace();
+    const service = new JobService({
+      dbPath: env.dbPath,
+      protectedRoots: [env.protectedDir],
+      sandboxExecutor: new LocalSandboxStageExecutor({ stepDelayMs: 5 }),
+    });
+
+    try {
+      const created = service.createJob();
+      await expect(
+        service.setJobFolder({ jobId: created.job.id, folderPath: env.protectedDir }),
+      ).rejects.toThrow();
+      await expect(
+        service.setJobFolder({ jobId: created.job.id, folderPath: join(env.root, "nao-existe") }),
+      ).rejects.toThrow();
+    } finally {
+      await service.dispose();
+    }
+  });
+});

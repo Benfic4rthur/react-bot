@@ -1,0 +1,87 @@
+appId: local.arthur.reactbot
+productName: ReactBot
+copyright: Personal ReactBot build based on OpenBot (PolyForm Noncommercial 1.0.0)
+extraMetadata:
+  name: reactbot
+  productName: ReactBot
+  main: ./out-react/main/start.js
+protocols:
+  - name: ReactBot
+    schemes:
+      - reactbot
+asar: true
+artifactName: ReactBot-Setup-${version}-${arch}.${ext}
+publish: null
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  loadBrowserProcessSpecificV8Snapshot: false
+  grantFileProtocolExtraPrivileges: false
+files:
+  - out-react/**/*
+  - package.json
+  - LICENSE
+  - NOTICE
+  - "!out/**/*"
+  - "!node_modules/@anthropic-ai/claude-agent-sdk-darwin-*/**/*"
+  - "!node_modules/@anthropic-ai/claude-agent-sdk-linux-*/**/*"
+  - "!node_modules/@anthropic-ai/claude-agent-sdk-win32-*/**/*"
+  - "!node_modules/effect/src/**/*"
+  - "!node_modules/**/*.map"
+asarUnpack:
+  - out-react/main/agent-database-host.js
+  - out-react/main/voice-transcription-host.js
+  - out-react/main/voice-speech-host.js
+  - out-react/main/process-launcher-host.js
+  - node_modules/effect/**/*
+  - node_modules/@koromix/koffi-*/**/*
+  - node_modules/@lydell/node-pty*/**/*
+extraResources:
+  - from: resources/managed-skills
+    to: managed-skills
+  - from: resources/plugin-catalog
+    to: plugin-catalog
+  - from: resources/agent-import
+    to: agent-import
+  - from: resources/cli
+    to: cli
+  - from: resources/agent-runtime
+    to: agent-runtime
+  - from: build-reactbot/icon.png
+    to: icons/icon-production.png
+  - from: build-reactbot/icon.png
+    to: icons/icon-dev.png
+  - from: build-reactbot/icon.png
+    to: icons/icon-preview.png
+  - from: build/logo-colors
+    to: icons/logo-colors
+  - from: node_modules/electron/dist/LICENSE
+    to: licenses/Electron-LICENSE
+  - from: node_modules/electron/dist/LICENSES.chromium.html
+    to: licenses/LICENSES.chromium.html
+directories:
+  buildResources: build-reactbot
+  output: dist-reactbot
+win:
+  icon: build-reactbot/icon.ico
+  executableName: ReactBot
+  signAndEditExecutable: true
+  target:
+    - target: nsis
+      arch:
+        - x64
+nsis:
+  guid: 7b4e9c12-4d83-4f1a-9a62-8c5e31d7f042
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: ReactBot
+  menuCategory: false
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false

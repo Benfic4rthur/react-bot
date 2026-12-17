@@ -1,0 +1,438 @@
+import type { JobProjectSummary, JobRoleAssignments, JobSummary } from "@openbot/contracts/ipc-jobs";
+import {
+  ArrowRight,
+  Clock,
+  Folder,
+  FolderOpen,
+  Gauge,
+  Plus,
+  RefreshCw,
+  Search,
+  SlidersHorizontal,
+} from "lucide-react";
+import { useState } from "react";
+import {
+  type CoreProviderId,
+  type ProviderQuotaSummary,
+  formatResetCountdown,
+  providerStateLabel,
+} from "../lib/providers-api";
+import {
+  PIPELINE_STAGES,
+  STATUS_META,
+  actorForStage,
+  formatShortTime,
+  providerLabel,
+  stageLabel,
+} from "../lib/stage-meta";
+import { AgentAvatar, QuotaRing } from "./AgentAvatar";
+
+interface WorkspaceHomeProps {
+  projects: JobProjectSummary[];
+  jobs: JobSummary[];
+  providers: ProviderQuotaSummary[];
+  defaultRoleAssignments: JobRoleAssignments;
+  selectedProjectId: string | null;
+  busy: boolean;
+  onSelectProject: (projectId: string | null) => void;
+  onCreateJob: (projectId?: string) => void;
+  onOpenJob: (jobId: string) => void;
+  onOpenProviders: (focus?: CoreProviderId) => void;
+  onRefresh: () => void;
+}
+
+type JobFilterTab = "all" | "active" | "approval";
+
+export function WorkspaceHome({
+  projects,
+  jobs,
+  providers,
+  defaultRoleAssignments,
+  selectedProjectId,
+  busy,
+  onSelectProject,
+  onCreateJob,
+  onOpenJob,
+  onOpenProviders,
+  onRefresh,
+}: WorkspaceHomeProps) {
+  const [searchQuery, setSearchQuery] = useState("");
+  const [filterTab, setFilterTab] = useState<JobFilterTab>("all");
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const selectedProject = selectedProjectId
+    ? projects.find((project) => project.id === selectedProjectId) ?? null
+    : null;
+
+  const filteredProjects = normalizedQuery
+    ? projects.filter(
+        (project) =>
+          project.name.toLowerCase().includes(normalizedQuery) ||
+          project.folderPath.toLowerCase().includes(normalizedQuery),
+      )
+    : projects;
+
+  const visibleJobs = jobs.filter((job) => {
+    if (selectedProjectId && job.projectId !== selectedProjectId) return false;
+    if (filterTab === "active") {
+      if (job.status === "approved" || job.status === "cancelled") return false;
+    }
+    if (filterTab === "approval" && job.status !== "awaiting_approval") return false;
+    if (normalizedQuery) {
+      const hay = `${job.title} ${job.projectName ?? ""} ${job.projectPath ?? ""} ${job.lastEventPreview ?? ""}`.toLowerCase();
+      if (!hay.includes(normalizedQuery)) return false;
+    }
+    return true;
+  });
+
+  return (
+    <div className="grid h-full min-h-0 grid-cols-1 bg-[#111214] lg:grid-cols-[288px_1fr]">
+      <aside className="flex min-h-0 flex-col border-b border-white/[0.07] bg-[#131417] lg:border-r lg:border-b-0">
+        <div className="flex items-center gap-2 px-3.5 pt-3.5 pb-2.5">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder="Pesquisar"
+              className="h-9 w-full rounded-xl border border-white/[0.07] bg-[#1a1b1f] pr-3 pl-8 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-white/20 focus:outline-none"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => onCreateJob(selectedProject?.id)}
+            disabled={busy}
+            title="Novo trabalho"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-[#1a1b1f] text-zinc-200 transition hover:bg-[#24262c] disabled:opacity-50"
+          >
+            <Plus className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1 px-3.5 pb-2.5 text-xs">
+          {(
+            [
+              { id: "all", label: "Todos" },
+              { id: "active", label: "Ativos" },
+              { id: "approval", label: "Aprovação" },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setFilterTab(tab.id)}
+              className={`rounded-lg px-2.5 py-1 font-medium transition ${
+                filterTab === tab.id
+                  ? "bg-white/[0.11] text-zinc-100"
+                  : "text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-200"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex-1 space-y-1 overflow-y-auto px-2.5 pb-4">
+          <button
+            type="button"
+            onClick={() => onSelectProject(null)}
+            data-testid="project-filter-all"
+            className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-medium transition ${
+              selectedProjectId === null
+                ? "bg-white/[0.09] text-white"
+                : "text-zinc-300 hover:bg-white/[0.04]"
+            }`}
+          >
+            <span className="inline-flex items-center gap-2.5">
+              <FolderOpen className="h-4 w-4 text-zinc-400" strokeWidth={1.6} />
+              Todos os projetos
+            </span>
+            <span className="rounded-md bg-white/[0.07] px-1.5 py-0.5 font-mono text-[11px] text-zinc-300">
+              {jobs.length}
+            </span>
+          </button>
+
+          <div className="px-2 pt-3 pb-1 text-[11px] font-medium text-zinc-500">
+            Projetos ({filteredProjects.length})
+          </div>
+
+          {filteredProjects.length === 0 ? (
+            <p className="px-3 py-2 text-xs leading-relaxed text-zinc-500">
+              Seus projetos locais aparecem aqui assim que você inicia o primeiro trabalho.
+            </p>
+          ) : (
+            filteredProjects.map((project) => {
+              const active = selectedProjectId === project.id;
+              return (
+                <div
+                  key={project.id}
+                  data-testid={`project-card-${project.name}`}
+                  className={`group rounded-xl border p-2.5 transition ${
+                    active
+                      ? "border-white/[0.14] bg-[#1e2026]"
+                      : "border-transparent bg-transparent hover:bg-white/[0.04]"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onSelectProject(project.id)}
+                    className="w-full text-left"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex min-w-0 items-center gap-2.5 text-sm font-medium text-zinc-100">
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#23262e] text-xs font-semibold text-blue-300">
+                          {project.name.slice(0, 2).toUpperCase()}
+                        </span>
+                        <span className="truncate">{project.name}</span>
+                      </span>
+                      <span className="rounded-md bg-white/[0.07] px-1.5 py-0.5 font-mono text-[11px] text-zinc-300">
+                        {project.jobCount}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 truncate pl-9 font-mono text-[11px] text-zinc-500" title={project.folderPath}>
+                      {project.folderPath}
+                    </p>
+                  </button>
+
+                  <div className="mt-2 flex items-center justify-between pl-9">
+                    <span className="text-[11px] text-zinc-400">
+                      {project.awaitingApprovalCount > 0
+                        ? `${project.awaitingApprovalCount} para aprovar`
+                        : `${project.activeJobCount} ativo(s)`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onCreateJob(project.id)}
+                      disabled={busy}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-300 opacity-80 hover:text-white hover:opacity-100"
+                    >
+                      <Plus className="h-3 w-3" />
+                      Novo
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </aside>
+
+      <main className="flex min-h-0 flex-col bg-[#111214]">
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.07] px-6 py-3.5">
+          <div className="flex items-center gap-3">
+            <AgentAvatar role="reactbot" size={28} />
+            <div>
+              <h1 className="text-sm font-semibold tracking-tight text-zinc-100">
+                {selectedProject ? `ReactBot · ${selectedProject.name}` : "ReactBot · Projetos e Trabalhos"}
+              </h1>
+              <p className="text-xs text-zinc-400">
+                {selectedProject
+                  ? selectedProject.folderPath
+                  : "Trabalhos isolados por pasta com agentes configuráveis por etapa"}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onOpenProviders()}
+              data-testid="header-providers-button"
+              className="inline-flex items-center gap-2 rounded-lg border border-white/[0.08] bg-[#18191d] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-[#202228]"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5 text-zinc-400" />
+              Configuração dos agentes
+            </button>
+
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={busy}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#18191d] px-3 py-1.5 text-xs font-medium text-zinc-300 transition hover:bg-[#202228] disabled:opacity-50"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Atualizar
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onCreateJob(selectedProject?.id)}
+              disabled={busy}
+              data-testid="new-job-button"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#f3f4f6] px-3.5 py-1.5 text-xs font-semibold text-[#111214] transition hover:bg-white disabled:opacity-50"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Novo trabalho
+            </button>
+          </div>
+        </header>
+
+        <div className="flex-1 overflow-y-auto px-6 py-6">
+          <div className="mx-auto max-w-5xl space-y-6">
+            <section aria-label="Provedores e franquias" className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              {providers.map((provider) => {
+                const resetText = formatResetCountdown(
+                  provider.primary?.resetsAt ?? provider.secondary?.resetsAt ?? null,
+                );
+                return (
+                  <button
+                    key={provider.id}
+                    type="button"
+                    onClick={() => onOpenProviders(provider.id)}
+                    className="flex items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-[#16171b] px-4 py-3.5 text-left transition hover:border-white/[0.15] hover:bg-[#1a1c21]"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <AgentAvatar role={provider.id} size={36} />
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-medium text-zinc-100">{provider.name}</div>
+                        <div className="truncate text-xs text-zinc-400">
+                          {provider.available
+                            ? provider.remainingPercent !== null
+                              ? `${provider.remainingPercent}% livre${resetText ? ` · ${resetText}` : ""}`
+                              : "Conectado · ver franquia"
+                            : providerStateLabel(provider)}
+                        </div>
+                      </div>
+                    </div>
+                    <QuotaRing
+                      percentRemaining={provider.remainingPercent}
+                      color={provider.accentHex}
+                      available={provider.available}
+                      size={36}
+                      strokeWidth={3}
+                      label={provider.remainingPercent !== null ? `${provider.remainingPercent}%` : "—"}
+                    />
+                  </button>
+                );
+              })}
+            </section>
+
+            {visibleJobs.length === 0 ? (
+              <section className="rounded-2xl border border-white/[0.08] bg-[#16171b] p-8">
+                <div className="flex flex-col items-start gap-6 md:flex-row md:items-center md:justify-between">
+                  <div className="flex items-start gap-4">
+                    <AgentAvatar role="reactbot" size={56} className="shadow-lg" />
+                    <div>
+                      <h2 className="text-lg font-medium tracking-tight text-zinc-100">
+                        {selectedProject
+                          ? `Nenhum trabalho em ${selectedProject.name}`
+                          : "Comece um trabalho isolado por projeto"}
+                      </h2>
+                      <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-zinc-400">
+                        O agente de coordenação pergunta o que você precisa fazer e em qual pasta local trabalhar. Você
+                        pode manter o padrão ou escolher outros agentes para cada etapa antes de confirmar o início.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => onCreateJob(selectedProject?.id)}
+                      disabled={busy}
+                      className="inline-flex items-center gap-2 rounded-xl bg-[#f3f4f6] px-4 py-2.5 text-sm font-medium text-[#111214] transition hover:bg-white disabled:opacity-50"
+                    >
+                      <Plus className="h-4 w-4" />
+                      Novo trabalho
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenProviders()}
+                      className="inline-flex items-center gap-2 rounded-xl border border-white/[0.1] bg-[#1e2025] px-4 py-2.5 text-sm font-medium text-zinc-200 transition hover:bg-[#252830]"
+                    >
+                      <Gauge className="h-4 w-4 text-zinc-400" />
+                      Configurar agentes
+                    </button>
+                  </div>
+                </div>
+
+                <div className="mt-7 grid grid-cols-1 gap-2.5 border-t border-white/[0.07] pt-6 sm:grid-cols-5">
+                  {PIPELINE_STAGES.map((stage) => {
+                    const actor = actorForStage(stage.id, defaultRoleAssignments);
+                    return (
+                      <div
+                        key={stage.id}
+                        className="rounded-xl border border-white/[0.06] bg-[#121316] p-3"
+                      >
+                        <div className="flex items-center gap-2">
+                          <AgentAvatar role={actor} size={22} />
+                          <span className="truncate text-xs font-medium text-zinc-200">{stage.shortLabel}</span>
+                        </div>
+                        <p className="mt-1.5 truncate text-[11px] text-zinc-400">{providerLabel(actor)}</p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            ) : (
+              <section className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-medium text-zinc-300">
+                    {selectedProject ? `Trabalhos em ${selectedProject.name}` : "Trabalhos recentes"} ({visibleJobs.length})
+                  </h2>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  {visibleJobs.map((job) => {
+                    const status = STATUS_META[job.status];
+                    const stageActor = actorForStage(job.currentStage, job.roleAssignments);
+
+                    return (
+                      <button
+                        key={job.id}
+                        type="button"
+                        onClick={() => onOpenJob(job.id)}
+                        data-testid={`job-card-${job.id}`}
+                        className="group flex flex-col rounded-2xl border border-white/[0.07] bg-[#16171b] p-4 text-left transition hover:border-white/[0.16] hover:bg-[#1a1c21]"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/[0.05] px-2.5 py-1 text-xs font-medium text-zinc-200">
+                            <Folder className="h-3.5 w-3.5 text-blue-300" />
+                            {job.projectName ?? "Pasta pendente"}
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${status.badgeClass}`}
+                          >
+                            <span className={`h-1.5 w-1.5 rounded-full ${status.dotClass}`} />
+                            {status.label}
+                          </span>
+                        </div>
+
+                        <h3 className="mt-3 line-clamp-2 text-sm font-medium text-zinc-100 group-hover:text-white">
+                          {job.title}
+                        </h3>
+
+                        {job.projectPath && (
+                          <p className="mt-1 truncate font-mono text-[11px] text-zinc-500" title={job.projectPath}>
+                            {job.projectPath}
+                          </p>
+                        )}
+
+                        {job.lastEventPreview && (
+                          <p className="mt-2.5 line-clamp-2 text-xs text-zinc-400">{job.lastEventPreview}</p>
+                        )}
+
+                        <div className="mt-auto flex items-center justify-between gap-3 pt-4 text-xs text-zinc-500">
+                          <span className="inline-flex items-center gap-2">
+                            <AgentAvatar role={stageActor} size={18} />
+                            <Clock className="h-3 w-3" />
+                            {formatShortTime(job.updatedAt)} · {stageLabel(job.currentStage)}
+                          </span>
+                          <span className="inline-flex items-center gap-1 font-medium text-zinc-300 group-hover:text-white">
+                            Abrir
+                            <ArrowRight className="h-3.5 w-3.5" />
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}

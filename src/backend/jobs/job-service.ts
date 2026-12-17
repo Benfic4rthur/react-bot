@@ -1,0 +1,1132 @@
+import { realpath, stat } from "node:fs/promises";
+import { basename, parse, resolve } from "node:path";
+import { folderInside } from "@openbot/contracts/ipc";
+import {
+  type ConfirmJobStartInput,
+  type CreateJobInput,
+  type DecideJobApprovalInput,
+  JOB_WORKFLOW_ROLES,
+  type JobDetail,
+  type JobExecutionMode,
+  type JobProjectSummary,
+  type JobProviderAvailability,
+  type JobPushEvent,
+  type JobRoleAssignments,
+  type JobStageId,
+  type JobSummary,
+  type JobWorkflowRole,
+  type JobWorkspaceOverview,
+  type ListJobsInput,
+  type SendJobMessageInput,
+  type SetJobExecutionModeInput,
+  type SetJobFolderInput,
+  type SetJobRoleAssignmentsInput,
+  normalizeRoleAssignments,
+  jobProviderDisplayName,
+} from "@openbot/contracts/ipc-jobs";
+import { JobDatabase } from "./job-database";
+import {
+  type JobStageContext,
+  type JobStageExecutor,
+  LocalSandboxStageExecutor,
+} from "./job-executor";
+
+export interface JobServiceOptions {
+  dbPath: string;
+  protectedRoots?: readonly string[];
+  defaultExecutionMode?: JobExecutionMode;
+  sandboxExecutor?: JobStageExecutor;
+  liveExecutor?: JobStageExecutor;
+  maxRevisionRounds?: number;
+  now?: () => string;
+}
+
+const DEFAULT_MAX_REVISION_ROUNDS = 3;
+
+export const WORKFLOW_ROLE_LABELS: Record<JobWorkflowRole, string> = {
+  plan: "Coordenação e planejamento",
+  implement: "Implementação e testes",
+  review: "Revisão e busca de regressões",
+  evaluate: "Avaliação da revisão",
+};
+
+export class JobService {
+  readonly db: JobDatabase;
+  readonly #protectedRoots: string[];
+  readonly #defaultExecutionMode: JobExecutionMode;
+  readonly #sandboxExecutor: JobStageExecutor;
+  readonly #liveExecutor: JobStageExecutor | null;
+  readonly #maxRevisionRounds: number;
+  readonly #now: () => string;
+  readonly #listeners = new Set<(event: JobPushEvent) => void>();
+  readonly #activeRuns = new Map<string, { abort: AbortController; promise: Promise<void> }>();
+  #disposed = false;
+
+  constructor(options: JobServiceOptions) {
+    this.db = new JobDatabase(options.dbPath);
+    this.#protectedRoots = (options.protectedRoots ?? []).map((entry) => resolve(entry));
+    this.#defaultExecutionMode = options.defaultExecutionMode ?? "local_sandbox";
+    this.#sandboxExecutor = options.sandboxExecutor ?? new LocalSandboxStageExecutor();
+    this.#liveExecutor = options.liveExecutor ?? null;
+    this.#maxRevisionRounds = options.maxRevisionRounds ?? DEFAULT_MAX_REVISION_ROUNDS;
+    this.#now = options.now ?? (() => new Date().toISOString());
+  }
+
+  subscribe(listener: (event: JobPushEvent) => void): () => void {
+    this.#listeners.add(listener);
+    return () => {
+      this.#listeners.delete(listener);
+    };
+  }
+
+  #emit(event: JobPushEvent): void {
+    for (const listener of this.#listeners) {
+      try {
+        listener(event);
+      } catch {
+      }
+    }
+  }
+
+  #executorFor(mode: JobExecutionMode): JobStageExecutor {
+    if (mode === "openbot_live" && this.#liveExecutor) return this.#liveExecutor;
+    return this.#sandboxExecutor;
+  }
+
+  getProviderAvailability(mode?: JobExecutionMode): JobProviderAvailability[] {
+    if (mode) return this.#executorFor(mode).getProviderAvailability();
+    if (this.#liveExecutor) return this.#liveExecutor.getProviderAvailability();
+    return this.#sandboxExecutor.getProviderAvailability();
+  }
+
+  getDefaultRoleAssignments(): JobRoleAssignments {
+    return this.db.getDefaultRoleAssignments();
+  }
+
+  setDefaultRoleAssignments(assignments: JobRoleAssignments): JobRoleAssignments {
+    const saved = this.db.setDefaultRoleAssignments(assignments, this.#now());
+    this.#emit({ type: "workspace-updated" });
+    return saved;
+  }
+
+  #findUnavailableRoles(
+    roleAssignments: JobRoleAssignments,
+    executionMode: JobExecutionMode,
+  ): Array<{ role: JobWorkflowRole; providerId: JobRoleAssignments[JobWorkflowRole]; label: string; reason: string }> {
+    const availability = this.#executorFor(executionMode).getProviderAvailability();
+    const problems: Array<{
+      role: JobWorkflowRole;
+      providerId: JobRoleAssignments[JobWorkflowRole];
+      label: string;
+      reason: string;
+    }> = [];
+    for (const role of JOB_WORKFLOW_ROLES) {
+      const providerId = roleAssignments[role];
+      const status = availability.find((entry) => entry.providerId === providerId);
+      if (!status || !status.available) {
+        problems.push({
+          role,
+          providerId,
+          label: status?.label ?? jobProviderDisplayName(providerId),
+          reason: status?.reason ?? "Provedor não disponível no ambiente atual.",
+        });
+      }
+    }
+    return problems;
+  }
+
+  recoverOnBoot(): JobSummary[] {
+    const running = this.db.listRunningJobs();
+    const recovered: JobSummary[] = [];
+    const now = this.#now();
+    for (const job of running) {
+      const stageToResume: JobStageId = job.currentStage ?? "gpt_plan";
+      this.db.transaction(() => {
+        this.db.interruptOpenStageRuns(job.id, now);
+        this.db.updateJob(job.id, {
+          status: "paused_interrupted",
+          interruptedStage: stageToResume,
+          updatedAt: now,
+        });
+        this.db.appendTimelineEvent({
+          jobId: job.id,
+          kind: "stage_interrupted",
+          actor: "system",
+          stage: stageToResume,
+          title: `Execução interrompida na etapa ${stageDisplayName(stageToResume)}`,
+          body: "O aplicativo foi fechado enquanto esta etapa estava em andamento. Clique em Retomar trabalho para continuar exatamente deste ponto mantendo os agentes salvos neste trabalho.",
+          metadata: { interruptedStage: stageToResume, roleAssignments: job.roleAssignments },
+          createdAt: now,
+        });
+      });
+      const updated = this.db.getJobSummary(job.id);
+      if (updated) recovered.push(updated);
+    }
+    if (recovered.length > 0) this.#emit({ type: "workspace-updated" });
+    return recovered;
+  }
+
+  getWorkspace(): JobWorkspaceOverview {
+    return {
+      projects: this.db.listProjects(),
+      jobs: this.db.listJobs(),
+      providerStatus: this.getProviderAvailability(),
+      defaultRoleAssignments: this.db.getDefaultRoleAssignments(),
+    };
+  }
+
+  listProjects(): JobProjectSummary[] {
+    return this.db.listProjects();
+  }
+
+  listJobs(input?: ListJobsInput): JobSummary[] {
+    return this.db.listJobs(input?.projectId);
+  }
+
+  getJob(jobId: string): JobDetail {
+    const job = this.db.getJobSummary(jobId);
+    if (!job) throw new Error(`Trabalho não encontrado: ${jobId}`);
+    const project = job.projectId ? this.db.getProjectById(job.projectId) : null;
+    return {
+      job,
+      project,
+      stageRuns: this.db.listStageRuns(jobId),
+      timeline: this.db.listTimelineEvents(jobId),
+      changedFiles: this.db.listChangedFiles(jobId),
+      testResults: this.db.listTestResults(jobId),
+      reviews: this.db.listReviewReports(jobId),
+      approvals: this.db.listApprovals(jobId),
+      providerStatus: this.getProviderAvailability(job.executionMode),
+      defaultRoleAssignments: this.db.getDefaultRoleAssignments(),
+    };
+  }
+
+  createJob(input?: CreateJobInput): JobDetail {
+    const now = this.#now();
+    const project = input?.projectId ? this.db.getProjectById(input.projectId) : null;
+    if (input?.projectId && !project) {
+      throw new Error(`Projeto não encontrado: ${input.projectId}`);
+    }
+    const mode = input?.executionMode ?? this.#defaultExecutionMode;
+    const defaults = this.db.getDefaultRoleAssignments();
+    const roleAssignments = normalizeRoleAssignments(input?.roleAssignments, defaults);
+    const coordinatorId = roleAssignments.plan;
+    const coordinatorLabel = jobProviderDisplayName(coordinatorId);
+
+    const job = this.db.transaction(() => {
+      const created = this.db.createJob({
+        projectId: project?.id ?? null,
+        draftFolderPath: project?.folderPath ?? null,
+        title: project ? `Novo trabalho em ${project.name}` : "Novo trabalho",
+        executionMode: mode,
+        roleAssignments,
+        maxRevisionRounds: this.#maxRevisionRounds,
+        now,
+      });
+
+      const promptBody = project
+        ? `Olá! Sou ${coordinatorLabel}, atuando na coordenação deste trabalho para a pasta "${project.folderPath}".\n\nO que você precisa fazer nesta tarefa? Você também pode trocar a pasta local e ajustar os agentes de cada etapa antes de confirmar. O fluxo só começa depois que você responder e confirmar.`
+        : `Olá! Sou ${coordinatorLabel}, atuando na coordenação deste trabalho. Antes de começarmos, me diga:\n1. O que você precisa fazer neste trabalho?\n2. Em qual pasta local devo trabalhar? (Use o botão de escolher pasta do sistema.)\n\nVocê também pode ajustar quais agentes assumem cada papel antes de confirmar. O fluxo só será iniciado depois da sua confirmação.`;
+
+      this.db.appendTimelineEvent({
+        jobId: created.id,
+        kind: "agent_message",
+        actor: coordinatorId,
+        stage: "intake",
+        title: `${coordinatorLabel} iniciou o alinhamento`,
+        body: promptBody,
+        metadata: {
+          intakePrompt: true,
+          preselectedFolder: project?.folderPath ?? null,
+          providerId: coordinatorId,
+          providerLabel: coordinatorLabel,
+          roleAssignments,
+        },
+        createdAt: now,
+      });
+      return created;
+    });
+
+    this.#emit({ type: "workspace-updated", jobId: job.id });
+    return this.getJob(job.id);
+  }
+
+  async validateProjectFolder(folderPath: string): Promise<string> {
+    const trimmed = folderPath.trim();
+    if (!trimmed) throw new Error("Informe uma pasta local válida.");
+    const info = await stat(trimmed).catch(() => null);
+    if (!info?.isDirectory()) {
+      throw new Error(`A pasta local não existe ou não é um diretório: ${trimmed}`);
+    }
+    const canonical = await realpath(trimmed).catch(() => resolve(trimmed));
+    if (parse(canonical).root === canonical) {
+      throw new Error("Não é permitido selecionar a raiz do disco como pasta do projeto.");
+    }
+    for (const root of this.#protectedRoots) {
+      const canonicalRoot = await realpath(root).catch(() => root);
+      if (folderInside(canonicalRoot, canonical) || folderInside(canonical, canonicalRoot)) {
+        throw new Error("A pasta selecionada pertence aos dados internos do aplicativo e não pode ser usada.");
+      }
+    }
+    return canonical;
+  }
+
+  setJobRoleAssignments(input: SetJobRoleAssignmentsInput): JobDetail {
+    const job = this.#requireJob(input.jobId);
+    if (job.status !== "awaiting_intake" && job.status !== "awaiting_confirmation") {
+      throw new Error("A escolha dos agentes só pode ser alterada antes da confirmação de início do trabalho.");
+    }
+    const normalized = normalizeRoleAssignments(input.roleAssignments, job.roleAssignments);
+    const now = this.#now();
+
+    this.db.transaction(() => {
+      this.db.updateJob(job.id, {
+        roleAssignments: normalized,
+        updatedAt: now,
+      });
+      this.db.appendTimelineEvent({
+        jobId: job.id,
+        kind: "decision",
+        actor: "user",
+        stage: "intake",
+        title: "Configuração dos agentes atualizada para este trabalho",
+        body: formatRoleAssignmentsSummary(normalized),
+        metadata: { roleAssignments: normalized },
+        createdAt: now,
+      });
+    });
+
+    this.#emit({ type: "job-updated", jobId: job.id });
+    return this.getJob(job.id);
+  }
+
+  async setJobFolder(input: SetJobFolderInput): Promise<JobDetail> {
+    const job = this.#requireJob(input.jobId);
+    if (job.status !== "awaiting_intake" && job.status !== "awaiting_confirmation") {
+      throw new Error("A pasta local só pode ser alterada antes da confirmação de início do trabalho.");
+    }
+    const canonical = await this.validateProjectFolder(input.folderPath);
+    const now = this.#now();
+    const coordinatorId = job.roleAssignments.plan;
+    const coordinatorLabel = jobProviderDisplayName(coordinatorId);
+
+    this.db.transaction(() => {
+      const project = this.db.upsertProjectByFolder(canonical, now);
+      const hasTask = job.draftTask.trim().length > 0;
+      const nextStatus = hasTask ? "awaiting_confirmation" : "awaiting_intake";
+      const nextTitle = hasTask ? deriveJobTitle(job.draftTask) : `Novo trabalho em ${project.name}`;
+
+      this.db.updateJob(job.id, {
+        projectId: project.id,
+        draftFolderPath: project.folderPath,
+        title: nextTitle,
+        status: nextStatus,
+        updatedAt: now,
+      });
+
+      this.db.appendTimelineEvent({
+        jobId: job.id,
+        kind: "decision",
+        actor: "user",
+        stage: "intake",
+        title: `Pasta selecionada: ${project.name}`,
+        body: `Pasta local definida para este trabalho: ${project.folderPath}`,
+        metadata: { projectId: project.id, folderPath: project.folderPath },
+        createdAt: now,
+      });
+
+      this.db.appendTimelineEvent({
+        jobId: job.id,
+        kind: "agent_message",
+        actor: coordinatorId,
+        stage: "intake",
+        title: hasTask
+          ? `${coordinatorLabel} pronto para confirmação de início`
+          : `${coordinatorLabel} aguardando descrição da tarefa`,
+        body: hasTask
+          ? `Pasta "${project.name}" (${project.folderPath}) vinculada com sucesso.\n\nResumo para confirmar:\n- Tarefa: ${job.draftTask}\n- Pasta: ${project.folderPath}\n- Agentes: ${formatRoleAssignmentsSummary(job.roleAssignments)}\n\nConfirme a tarefa, a pasta e os agentes para iniciar o fluxo.`
+          : `Pasta "${project.name}" (${project.folderPath}) selecionada.\n\nAgora me diga o que você precisa fazer nesta pasta. O fluxo continuará pausado até você confirmar.`,
+        metadata: {
+          readyToConfirm: hasTask,
+          folderPath: project.folderPath,
+          providerId: coordinatorId,
+          providerLabel: coordinatorLabel,
+        },
+        createdAt: now,
+      });
+    });
+
+    this.#emit({ type: "workspace-updated", jobId: job.id });
+    return this.getJob(job.id);
+  }
+
+  sendMessage(input: SendJobMessageInput): JobDetail {
+    const job = this.#requireJob(input.jobId);
+    const text = input.text.trim();
+    if (!text) throw new Error("Escreva uma mensagem antes de enviar.");
+    const now = this.#now();
+    const coordinatorId = job.roleAssignments.plan;
+    const coordinatorLabel = jobProviderDisplayName(coordinatorId);
+
+    this.db.transaction(() => {
+      this.db.appendTimelineEvent({
+        jobId: job.id,
+        kind: "user_message",
+        actor: "user",
+        stage: job.currentStage ?? "intake",
+        title: "Sua mensagem",
+        body: text,
+        createdAt: now,
+      });
+
+      if (job.status === "awaiting_intake" || job.status === "awaiting_confirmation") {
+        const combinedTask = job.draftTask.trim().length > 0 ? `${job.draftTask.trim()}\n${text}` : text;
+        const hasFolder = Boolean(job.draftFolderPath);
+        const nextStatus = hasFolder ? "awaiting_confirmation" : "awaiting_intake";
+        this.db.updateJob(job.id, {
+          draftTask: combinedTask,
+          title: deriveJobTitle(combinedTask),
+          status: nextStatus,
+          updatedAt: now,
+        });
+
+        this.db.appendTimelineEvent({
+          jobId: job.id,
+          kind: "agent_message",
+          actor: coordinatorId,
+          stage: "intake",
+          title: hasFolder
+            ? `${coordinatorLabel} aguardando sua confirmação para iniciar`
+            : `${coordinatorLabel} aguardando escolha da pasta local`,
+          body: hasFolder
+            ? `Entendi a tarefa.\n\nRevise antes de iniciar:\n- Tarefa: ${combinedTask}\n- Pasta local: ${job.draftFolderPath}\n- Agentes: ${formatRoleAssignmentsSummary(job.roleAssignments)}\n\nNada será executado ainda. Clique em "Confirmar tarefa e pasta para iniciar" quando estiver tudo certo.`
+            : `Entendi a tarefa: "${combinedTask}".\n\nAgora escolha a pasta local pelo seletor do sistema. O fluxo só começará depois que você selecionar a pasta e confirmar o início.`,
+          metadata: {
+            readyToConfirm: hasFolder,
+            draftTask: combinedTask,
+            draftFolderPath: job.draftFolderPath,
+            providerId: coordinatorId,
+            providerLabel: coordinatorLabel,
+          },
+          createdAt: now,
+        });
+      } else {
+        this.db.appendTimelineEvent({
+          jobId: job.id,
+          kind: "agent_message",
+          actor: coordinatorId,
+          stage: job.currentStage ?? "user_approval",
+          title: `${coordinatorLabel} registrou sua observação`,
+          body: `Observação registrada no histórico deste trabalho (${job.projectName ?? "sem projeto"}). Ela será considerada na próxima etapa ou ciclo de ajuste.`,
+          metadata: { providerId: coordinatorId, providerLabel: coordinatorLabel },
+          createdAt: now,
+        });
+      }
+    });
+
+    this.#emit({ type: "job-updated", jobId: job.id });
+    return this.getJob(job.id);
+  }
+
+  setExecutionMode(input: SetJobExecutionModeInput): JobDetail {
+    const job = this.#requireJob(input.jobId);
+    if (job.status === "running") {
+      throw new Error("Não é possível trocar o modo de execução enquanto uma etapa está em andamento.");
+    }
+    const now = this.#now();
+    this.db.transaction(() => {
+      this.db.updateJob(job.id, {
+        executionMode: input.executionMode,
+        updatedAt: now,
+      });
+      this.db.appendTimelineEvent({
+        jobId: job.id,
+        kind: "system_notice",
+        actor: "system",
+        stage: job.currentStage ?? "intake",
+        title: "Modo de execução atualizado",
+        body:
+          input.executionMode === "openbot_live"
+            ? "Modo alterado para Agentes OpenBot Reais."
+            : "Modo alterado para Sandbox Local (seguro para validação em pastas de exemplo).",
+        metadata: { executionMode: input.executionMode },
+        createdAt: now,
+      });
+    });
+    this.#emit({ type: "job-updated", jobId: job.id });
+    return this.getJob(job.id);
+  }
+
+  async confirmJobStart(input: ConfirmJobStartInput): Promise<JobDetail> {
+    const job = this.#requireJob(input.jobId);
+    if (job.status !== "awaiting_intake" && job.status !== "awaiting_confirmation") {
+      throw new Error("Este trabalho já foi confirmado ou não está aguardando confirmação inicial.");
+    }
+
+    const finalTask = (input.taskDescription ?? job.draftTask).trim();
+    if (!finalTask) {
+      throw new Error("Descreva o que precisa ser feito antes de confirmar e iniciar o trabalho.");
+    }
+    const candidateFolder = (input.folderPath ?? job.draftFolderPath ?? "").trim();
+    if (!candidateFolder) {
+      throw new Error("Escolha uma pasta local antes de confirmar e iniciar o trabalho.");
+    }
+    const canonicalFolder = await this.validateProjectFolder(candidateFolder);
+    const executionMode = input.executionMode ?? job.executionMode;
+    const roleAssignments = normalizeRoleAssignments(input.roleAssignments ?? job.roleAssignments, job.roleAssignments);
+
+    const unavailable = this.#findUnavailableRoles(roleAssignments, executionMode);
+    if (unavailable.length > 0) {
+      const details = unavailable
+        .map((item) => `${WORKFLOW_ROLE_LABELS[item.role]}: ${item.label} (${item.reason})`)
+        .join("; ");
+      throw new Error(
+        `Não é possível iniciar porque há provedor(es) indisponível(is): ${details}. Escolha outro agente disponível ou conecte o provedor antes de iniciar.`,
+      );
+    }
+
+    const now = this.#now();
+    this.db.transaction(() => {
+      const project = this.db.upsertProjectByFolder(canonicalFolder, now);
+      this.db.updateJob(job.id, {
+        projectId: project.id,
+        title: deriveJobTitle(finalTask),
+        taskDescription: finalTask,
+        draftTask: finalTask,
+        draftFolderPath: project.folderPath,
+        status: "running",
+        currentStage: "gpt_plan",
+        interruptedStage: null,
+        executionMode,
+        roleAssignments,
+        confirmedAt: now,
+        updatedAt: now,
+      });
+
+      this.db.appendTimelineEvent({
+        jobId: job.id,
+        kind: "decision",
+        actor: "user",
+        stage: "intake",
+        title: "Tarefa, pasta e agentes confirmados para início",
+        body: `Confirmado iniciar o trabalho no projeto "${project.name}" (${project.folderPath}).\nTarefa: ${finalTask}\nAgentes: ${formatRoleAssignmentsSummary(roleAssignments)}`,
+        metadata: { projectId: project.id, folderPath: project.folderPath, executionMode, roleAssignments },
+        createdAt: now,
+      });
+    });
+
+    this.#emit({ type: "workspace-updated", jobId: job.id });
+    this.#launchPipeline(job.id, "gpt_plan");
+    return this.getJob(job.id);
+  }
+
+  resumeJob(jobId: string): JobDetail {
+    const job = this.#requireJob(jobId);
+    if (job.status !== "paused_interrupted" && job.status !== "failed") {
+      throw new Error(`O trabalho não está pausado ou falho para retomada (estado atual: ${job.status}).`);
+    }
+    if (!job.projectPath || !job.confirmedAt) {
+      throw new Error("O trabalho ainda não teve tarefa e pasta confirmadas.");
+    }
+    const resumeStage: JobStageId = job.interruptedStage ?? job.currentStage ?? "gpt_plan";
+    if (resumeStage === "user_approval") {
+      const now = this.#now();
+      this.db.updateJob(job.id, {
+        status: "awaiting_approval",
+        currentStage: "user_approval",
+        interruptedStage: null,
+        updatedAt: now,
+      });
+      this.#emit({ type: "job-updated", jobId: job.id });
+      return this.getJob(job.id);
+    }
+
+    const unavailable = this.#findUnavailableRoles(job.roleAssignments, job.executionMode);
+    if (unavailable.length > 0) {
+      const details = unavailable
+        .map((item) => `${WORKFLOW_ROLE_LABELS[item.role]}: ${item.label} (${item.reason})`)
+        .join("; ");
+      throw new Error(`Não é possível retomar porque há provedor(es) indisponível(is): ${details}.`);
+    }
+
+    const now = this.#now();
+    this.db.transaction(() => {
+      this.db.updateJob(job.id, {
+        status: "running",
+        currentStage: resumeStage,
+        interruptedStage: null,
+        updatedAt: now,
+      });
+      this.db.appendTimelineEvent({
+        jobId: job.id,
+        kind: "decision",
+        actor: "user",
+        stage: resumeStage,
+        title: `Trabalho retomado em ${stageDisplayName(resumeStage)}`,
+        body: `Retomando a execução a partir da etapa ${stageDisplayName(resumeStage)} com a configuração salva neste trabalho (${formatRoleAssignmentsSummary(job.roleAssignments)}).`,
+        metadata: { resumeStage, roleAssignments: job.roleAssignments },
+        createdAt: now,
+      });
+    });
+
+    this.#emit({ type: "workspace-updated", jobId: job.id });
+    this.#launchPipeline(job.id, resumeStage);
+    return this.getJob(job.id);
+  }
+
+  decideApproval(input: DecideJobApprovalInput): JobDetail {
+    const job = this.#requireJob(input.jobId);
+    if (job.status !== "awaiting_approval") {
+      throw new Error("Este trabalho não está aguardando sua aprovação final.");
+    }
+    const pending = this.db.getPendingApproval(job.id);
+    if (!pending) {
+      throw new Error("Nenhum pedido de aprovação pendente foi encontrado para este trabalho.");
+    }
+    const now = this.#now();
+    const note = input.note?.trim() || null;
+
+    if (input.approved) {
+      this.db.transaction(() => {
+        this.db.resolveApproval(pending.id, "approved", note, now);
+        this.db.updateJob(job.id, {
+          status: "approved",
+          currentStage: "user_approval",
+          interruptedStage: null,
+          completedAt: now,
+          updatedAt: now,
+        });
+        this.db.appendTimelineEvent({
+          jobId: job.id,
+          kind: "approval_response",
+          actor: "user",
+          stage: "user_approval",
+          title: "Resultado final aprovado por você",
+          body: note ? `Aprovado com observação: ${note}` : "Entrega final aprovada e concluída.",
+          metadata: { approvalId: pending.id, approved: true, note },
+          createdAt: now,
+        });
+      });
+      this.#emit({ type: "workspace-updated", jobId: job.id });
+      return this.getJob(job.id);
+    }
+
+    const nextRound = job.revisionRound + 1;
+    const adjustmentNote = note ?? "Ajustes solicitados pelo usuário na etapa de aprovação final.";
+    const evaluatorId = job.roleAssignments.evaluate;
+    const evaluatorLabel = jobProviderDisplayName(evaluatorId);
+    const implementerLabel = jobProviderDisplayName(job.roleAssignments.implement);
+    const reviewerLabel = jobProviderDisplayName(job.roleAssignments.review);
+
+    this.db.transaction(() => {
+      this.db.resolveApproval(pending.id, "changes_requested", adjustmentNote, now);
+      this.db.updateJob(job.id, {
+        status: "running",
+        currentStage: "claude_implement",
+        interruptedStage: null,
+        revisionRound: nextRound,
+        updatedAt: now,
+      });
+      this.db.appendTimelineEvent({
+        jobId: job.id,
+        kind: "approval_response",
+        actor: "user",
+        stage: "user_approval",
+        title: "Ajustes solicitados na aprovação final",
+        body: adjustmentNote,
+        metadata: { approvalId: pending.id, approved: false, nextRound },
+        createdAt: now,
+      });
+      this.db.appendTimelineEvent({
+        jobId: job.id,
+        kind: "decision",
+        actor: evaluatorId,
+        stage: "gpt_evaluate",
+        title: `${evaluatorLabel} iniciou rodada ${nextRound} de ajustes`,
+        body: `Encaminhando seu feedback para ${implementerLabel} (Implementação e testes), seguido de nova revisão com ${reviewerLabel}.`,
+        metadata: {
+          nextRound,
+          feedback: adjustmentNote,
+          providerId: evaluatorId,
+          providerLabel: evaluatorLabel,
+        },
+        createdAt: now,
+      });
+    });
+
+    this.#emit({ type: "workspace-updated", jobId: job.id });
+    this.#launchPipeline(job.id, "claude_implement", [adjustmentNote]);
+    return this.getJob(job.id);
+  }
+
+  deleteJob(jobId: string): void {
+    const active = this.#activeRuns.get(jobId);
+    if (active) {
+      active.abort.abort();
+      this.#activeRuns.delete(jobId);
+    }
+    this.db.deleteJob(jobId);
+    this.#emit({ type: "workspace-updated", jobId });
+  }
+
+  async waitForIdle(jobId?: string): Promise<void> {
+    if (jobId) {
+      const entry = this.#activeRuns.get(jobId);
+      if (entry) await entry.promise.catch(() => {});
+      return;
+    }
+    const promises = [...this.#activeRuns.values()].map((entry) => entry.promise.catch(() => {}));
+    await Promise.all(promises);
+  }
+
+  async dispose(): Promise<void> {
+    if (this.#disposed) return;
+    this.#disposed = true;
+    for (const entry of this.#activeRuns.values()) {
+      entry.abort.abort();
+    }
+    await this.waitForIdle();
+    this.db.close();
+  }
+
+  #requireJob(jobId: string): JobSummary {
+    const job = this.db.getJobSummary(jobId);
+    if (!job) throw new Error(`Trabalho não encontrado: ${jobId}`);
+    return job;
+  }
+
+  #launchPipeline(jobId: string, startStage: JobStageId, initialCorrections: string[] = []): void {
+    const existing = this.#activeRuns.get(jobId);
+    if (existing) existing.abort.abort();
+
+    const abort = new AbortController();
+    const promise = this.#runPipeline(jobId, startStage, initialCorrections, abort.signal).finally(() => {
+      const current = this.#activeRuns.get(jobId);
+      if (current?.abort === abort) this.#activeRuns.delete(jobId);
+    });
+    this.#activeRuns.set(jobId, { abort, promise });
+  }
+
+  async #runPipeline(
+    jobId: string,
+    startStage: JobStageId,
+    initialCorrections: string[],
+    signal: AbortSignal,
+  ): Promise<void> {
+    let stage: JobStageId = startStage;
+    const correctionNotes = [...initialCorrections];
+
+    try {
+      while (!signal.aborted && !this.#disposed) {
+        const job = this.db.getJobSummary(jobId);
+        if (!job?.projectPath || !job.projectName) return;
+        const executor = this.#executorFor(job.executionMode);
+        const stageRuns = this.db.listStageRuns(jobId);
+        const latestPlanRun = [...stageRuns]
+          .reverse()
+          .find((run) => run.stage === "gpt_plan" && run.status === "completed");
+        const changedFiles = this.db.listChangedFiles(jobId);
+        const testResults = this.db.listTestResults(jobId);
+        const reviews = this.db.listReviewReports(jobId);
+
+        const makeContext = (stageRole: JobWorkflowRole): JobStageContext => {
+          const providerId = job.roleAssignments[stageRole];
+          return {
+            job,
+            projectName: job.projectName as string,
+            projectPath: job.projectPath as string,
+            round: job.revisionRound,
+            stageRole,
+            providerId,
+            providerLabel: jobProviderDisplayName(providerId),
+            roleAssignments: job.roleAssignments,
+            planSummary: latestPlanRun?.outputSummary ?? job.taskDescription,
+            correctionNotes,
+            changedFiles,
+            testResults,
+            latestReview: reviews.at(-1) ?? null,
+            sessionMap: this.db.getSessionMap(jobId),
+            saveSessionMap: (next) => this.db.setSessionMap(jobId, next, this.#now()),
+            recordAction: (actor, title, body, metadata) => {
+              if (signal.aborted || this.#disposed) return;
+              this.db.appendTimelineEvent({
+                jobId,
+                kind: "agent_action",
+                actor,
+                stage,
+                title,
+                body,
+                metadata,
+                createdAt: this.#now(),
+              });
+              this.#emit({ type: "job-updated", jobId });
+            },
+            signal,
+          };
+        };
+
+        if (stage === "gpt_plan") {
+          const ctx = makeContext("plan");
+          const startedAt = this.#now();
+          const run = this.db.startStageRun({
+            jobId,
+            stage: "gpt_plan",
+            actor: ctx.providerId,
+            round: job.revisionRound,
+            inputSummary: job.taskDescription,
+            startedAt,
+          });
+          this.db.updateJob(jobId, { currentStage: "gpt_plan", status: "running", updatedAt: startedAt });
+          this.db.appendTimelineEvent({
+            jobId,
+            kind: "stage_started",
+            actor: ctx.providerId,
+            stage: "gpt_plan",
+            title: `Etapa 1 · Coordenação e planejamento (${ctx.providerLabel})`,
+            body: `${ctx.providerLabel} investigando o projeto ${job.projectName} (${job.projectPath}) para montar o plano de execução.`,
+            metadata: { stageRunId: run.id, round: job.revisionRound, providerId: ctx.providerId, providerLabel: ctx.providerLabel },
+            createdAt: startedAt,
+          });
+          this.#emit({ type: "job-updated", jobId });
+
+          const result = await executor.runGptPlan(ctx);
+          if (signal.aborted || this.#disposed) return;
+
+          const doneAt = this.#now();
+          this.db.transaction(() => {
+            this.db.finishStageRun(run.id, "completed", result.planMarkdown, doneAt);
+            this.db.appendTimelineEvent({
+              jobId,
+              kind: "stage_completed",
+              actor: ctx.providerId,
+              stage: "gpt_plan",
+              title: `Plano concluído por ${ctx.providerLabel}`,
+              body: result.planMarkdown,
+              metadata: {
+                stageRunId: run.id,
+                providerId: ctx.providerId,
+                providerLabel: ctx.providerLabel,
+                inspectedFiles: result.inspectedFiles,
+                targetFiles: result.targetFiles,
+              },
+              createdAt: doneAt,
+            });
+          });
+          this.#emit({ type: "job-updated", jobId });
+          stage = "claude_implement";
+          continue;
+        }
+
+        if (stage === "claude_implement") {
+          const ctx = makeContext("implement");
+          const startedAt = this.#now();
+          const run = this.db.startStageRun({
+            jobId,
+            stage: "claude_implement",
+            actor: ctx.providerId,
+            round: job.revisionRound,
+            inputSummary: correctionNotes.at(-1) ?? ctx.planSummary,
+            startedAt,
+          });
+          this.db.updateJob(jobId, { currentStage: "claude_implement", status: "running", updatedAt: startedAt });
+          this.db.appendTimelineEvent({
+            jobId,
+            kind: "stage_started",
+            actor: ctx.providerId,
+            stage: "claude_implement",
+            title: `Etapa 2 · Implementação e testes (${ctx.providerLabel} · rodada ${job.revisionRound})`,
+            body:
+              correctionNotes.length > 0
+                ? `${ctx.providerLabel} aplicando correções e reexecutando testes em ${job.projectName}.`
+                : `${ctx.providerLabel} executando o plano e rodando testes em ${job.projectName}.`,
+            metadata: { stageRunId: run.id, round: job.revisionRound, providerId: ctx.providerId, providerLabel: ctx.providerLabel },
+            createdAt: startedAt,
+          });
+          this.#emit({ type: "job-updated", jobId });
+
+          const result = await executor.runClaudeImplement(ctx);
+          if (signal.aborted || this.#disposed) return;
+
+          const doneAt = this.#now();
+          this.db.transaction(() => {
+            const savedFiles = this.db.addChangedFiles(jobId, run.id, result.changedFiles, doneAt);
+            const savedTest = this.db.addTestResult({
+              jobId,
+              stageRunId: run.id,
+              ...result.testResult,
+              createdAt: doneAt,
+            });
+            this.db.finishStageRun(run.id, "completed", result.summary, doneAt);
+
+            this.db.appendTimelineEvent({
+              jobId,
+              kind: "files_changed",
+              actor: ctx.providerId,
+              stage: "claude_implement",
+              title: `${ctx.providerLabel} registrou ${savedFiles.length} arquivo(s) alterado(s)`,
+              body: savedFiles.map((file) => `${file.changeType.toUpperCase()}: ${file.filePath} — ${file.summary}`).join("\n"),
+              metadata: { stageRunId: run.id, round: job.revisionRound, files: savedFiles, providerId: ctx.providerId, providerLabel: ctx.providerLabel },
+              createdAt: doneAt,
+            });
+
+            this.db.appendTimelineEvent({
+              jobId,
+              kind: "test_result",
+              actor: ctx.providerId,
+              stage: "claude_implement",
+              title: `Testes (${savedTest.status === "passed" ? "aprovados" : savedTest.status}): ${savedTest.command}`,
+              body: savedTest.output,
+              metadata: { stageRunId: run.id, round: job.revisionRound, testResult: savedTest, providerId: ctx.providerId, providerLabel: ctx.providerLabel },
+              createdAt: doneAt,
+            });
+
+            this.db.appendTimelineEvent({
+              jobId,
+              kind: "stage_completed",
+              actor: ctx.providerId,
+              stage: "claude_implement",
+              title: `Implementação concluída por ${ctx.providerLabel} (rodada ${job.revisionRound})`,
+              body: result.summary,
+              metadata: { stageRunId: run.id, round: job.revisionRound, providerId: ctx.providerId, providerLabel: ctx.providerLabel },
+              createdAt: doneAt,
+            });
+          });
+          this.#emit({ type: "job-updated", jobId });
+          stage = "antigravity_review";
+          continue;
+        }
+
+        if (stage === "antigravity_review") {
+          const ctx = makeContext("review");
+          const startedAt = this.#now();
+          const run = this.db.startStageRun({
+            jobId,
+            stage: "antigravity_review",
+            actor: ctx.providerId,
+            round: job.revisionRound,
+            inputSummary: `Revisão de ${changedFiles.length} arquivo(s) alterado(s)`,
+            startedAt,
+          });
+          this.db.updateJob(jobId, { currentStage: "antigravity_review", status: "running", updatedAt: startedAt });
+          this.db.appendTimelineEvent({
+            jobId,
+            kind: "stage_started",
+            actor: ctx.providerId,
+            stage: "antigravity_review",
+            title: `Etapa 3 · Revisão e busca de regressões (${ctx.providerLabel} · rodada ${job.revisionRound})`,
+            body: `${ctx.providerLabel} inspecionando alterações e riscos de regressão na pasta ${job.projectPath}.`,
+            metadata: { stageRunId: run.id, round: job.revisionRound, providerId: ctx.providerId, providerLabel: ctx.providerLabel },
+            createdAt: startedAt,
+          });
+          this.#emit({ type: "job-updated", jobId });
+
+          const result = await executor.runAntigravityReview(ctx);
+          if (signal.aborted || this.#disposed) return;
+
+          const doneAt = this.#now();
+          this.db.transaction(() => {
+            const savedReview = this.db.addReviewReport({
+              jobId,
+              stageRunId: run.id,
+              reviewer: ctx.providerId,
+              round: job.revisionRound,
+              verdict: result.verdict,
+              summary: result.summary,
+              findings: result.findings,
+              regressionsChecked: result.regressionsChecked,
+              createdAt: doneAt,
+            });
+            this.db.finishStageRun(run.id, "completed", result.summary, doneAt);
+
+            this.db.appendTimelineEvent({
+              jobId,
+              kind: "review_report",
+              actor: ctx.providerId,
+              stage: "antigravity_review",
+              title:
+                savedReview.verdict === "approved"
+                  ? `Revisão de ${ctx.providerLabel} aprovada (rodada ${job.revisionRound})`
+                  : `${ctx.providerLabel} encontrou ${savedReview.findings.length} ponto(s) na rodada ${job.revisionRound}`,
+              body: savedReview.summary,
+              metadata: { stageRunId: run.id, round: job.revisionRound, review: savedReview, providerId: ctx.providerId, providerLabel: ctx.providerLabel },
+              createdAt: doneAt,
+            });
+          });
+          this.#emit({ type: "job-updated", jobId });
+          stage = "gpt_evaluate";
+          continue;
+        }
+
+        if (stage === "gpt_evaluate") {
+          const ctx = makeContext("evaluate");
+          const reviewerLabel = jobProviderDisplayName(job.roleAssignments.review);
+          const implementerLabel = jobProviderDisplayName(job.roleAssignments.implement);
+          const startedAt = this.#now();
+          const run = this.db.startStageRun({
+            jobId,
+            stage: "gpt_evaluate",
+            actor: ctx.providerId,
+            round: job.revisionRound,
+            inputSummary: ctx.latestReview?.summary ?? "Avaliar resultado da revisão",
+            startedAt,
+          });
+          this.db.updateJob(jobId, { currentStage: "gpt_evaluate", status: "running", updatedAt: startedAt });
+          this.db.appendTimelineEvent({
+            jobId,
+            kind: "stage_started",
+            actor: ctx.providerId,
+            stage: "gpt_evaluate",
+            title: `Etapa 4 · Avaliação da revisão (${ctx.providerLabel} · rodada ${job.revisionRound})`,
+            body: `${ctx.providerLabel} analisando os achados de ${reviewerLabel} e decidindo se são necessárias correções antes da aprovação.`,
+            metadata: { stageRunId: run.id, round: job.revisionRound, providerId: ctx.providerId, providerLabel: ctx.providerLabel },
+            createdAt: startedAt,
+          });
+          this.#emit({ type: "job-updated", jobId });
+
+          const result = await executor.runGptEvaluate(ctx);
+          if (signal.aborted || this.#disposed) return;
+
+          const doneAt = this.#now();
+          if (result.decision === "request_corrections" && job.revisionRound < job.maxRevisionRounds) {
+            const nextRound = job.revisionRound + 1;
+            const fixNote = result.correctionPrompt ?? result.summary;
+            correctionNotes.push(fixNote);
+            this.db.transaction(() => {
+              this.db.finishStageRun(run.id, "completed", result.summary, doneAt);
+              this.db.updateJob(jobId, {
+                revisionRound: nextRound,
+                currentStage: "claude_implement",
+                updatedAt: doneAt,
+              });
+              this.db.appendTimelineEvent({
+                jobId,
+                kind: "decision",
+                actor: ctx.providerId,
+                stage: "gpt_evaluate",
+                title: `${ctx.providerLabel} solicitou correções para ${implementerLabel} (rodada ${nextRound})`,
+                body: fixNote,
+                metadata: {
+                  stageRunId: run.id,
+                  nextRound,
+                  decision: "request_corrections",
+                  providerId: ctx.providerId,
+                  providerLabel: ctx.providerLabel,
+                },
+                createdAt: doneAt,
+              });
+            });
+            this.#emit({ type: "job-updated", jobId });
+            stage = "claude_implement";
+            continue;
+          }
+
+          this.db.transaction(() => {
+            this.db.finishStageRun(run.id, "completed", result.summary, doneAt);
+            const approval = this.db.createApproval({
+              jobId,
+              title: result.approvalTitle || `Aprovar entrega: ${job.title}`,
+              summary: result.approvalSummary || result.summary,
+              requestedBy: ctx.providerId,
+              createdAt: doneAt,
+            });
+            this.db.updateJob(jobId, {
+              status: "awaiting_approval",
+              currentStage: "user_approval",
+              interruptedStage: null,
+              updatedAt: doneAt,
+            });
+            this.db.appendTimelineEvent({
+              jobId,
+              kind: "decision",
+              actor: ctx.providerId,
+              stage: "gpt_evaluate",
+              title: `${ctx.providerLabel} aprovou a revisão e encaminhou para sua decisão final`,
+              body: result.summary,
+              metadata: {
+                stageRunId: run.id,
+                decision: "ready_for_approval",
+                providerId: ctx.providerId,
+                providerLabel: ctx.providerLabel,
+              },
+              createdAt: doneAt,
+            });
+            this.db.appendTimelineEvent({
+              jobId,
+              kind: "approval_request",
+              actor: ctx.providerId,
+              stage: "user_approval",
+              title: approval.title,
+              body: approval.summary,
+              metadata: {
+                approvalId: approval.id,
+                status: approval.status,
+                providerId: ctx.providerId,
+                providerLabel: ctx.providerLabel,
+              },
+              createdAt: doneAt,
+            });
+          });
+          this.#emit({ type: "workspace-updated", jobId });
+          return;
+        }
+
+        return;
+      }
+    } catch (error) {
+      if (signal.aborted || this.#disposed) return;
+      const message = error instanceof Error ? error.message : String(error);
+      const now = this.#now();
+      this.db.transaction(() => {
+        this.db.interruptOpenStageRuns(jobId, now);
+        this.db.updateJob(jobId, {
+          status: "failed",
+          interruptedStage: stage,
+          updatedAt: now,
+        });
+        this.db.appendTimelineEvent({
+          jobId,
+          kind: "system_notice",
+          actor: "system",
+          stage,
+          title: `Falha na etapa ${stageDisplayName(stage)}`,
+          body: `${message}\n\nVocê pode corrigir o ambiente/provedor ou alternar o modo de execução e retomar o trabalho a partir desta etapa.`,
+          metadata: { error: message, failedStage: stage },
+          createdAt: now,
+        });
+      });
+      this.#emit({ type: "workspace-updated", jobId });
+    }
+  }
+}
+
+export function stageDisplayName(stage: JobStageId): string {
+  switch (stage) {
+    case "gpt_plan":
+      return "Coordenação e planejamento";
+    case "claude_implement":
+      return "Implementação e testes";
+    case "antigravity_review":
+      return "Revisão e busca de regressões";
+    case "gpt_evaluate":
+      return "Avaliação da revisão";
+    case "user_approval":
+      return "Aprovação final";
+  }
+}
+
+export function formatRoleAssignmentsSummary(assignments: JobRoleAssignments): string {
+  return `Coordenação=${jobProviderDisplayName(assignments.plan)} · Implementação=${jobProviderDisplayName(assignments.implement)} · Revisão=${jobProviderDisplayName(assignments.review)} · Avaliação=${jobProviderDisplayName(assignments.evaluate)}`;
+}
+
+function deriveJobTitle(task: string): string {
+  const first = task
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .find((line) => line.length > 0);
+  if (!first) return "Novo trabalho";
+  return first.length > 72 ? `${first.slice(0, 69).trimEnd()}...` : first;
+}
+
+export function projectNameFromPath(folderPath: string): string {
+  return basename(folderPath) || folderPath;
+}

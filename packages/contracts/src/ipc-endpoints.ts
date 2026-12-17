@@ -1,3 +1,21 @@
+import type {
+  ConfirmJobStartInput,
+  CreateJobInput,
+  DecideJobApprovalInput,
+  JobDetail,
+  JobProviderAvailability,
+  JobPushEvent,
+  JobRoleAssignments,
+  JobSummary,
+  JobWorkspaceOverview,
+  ListJobsInput,
+  PickJobFolderInput,
+  PickJobFolderResult,
+  SendJobMessageInput,
+  SetJobExecutionModeInput,
+  SetJobFolderInput,
+  SetJobRoleAssignmentsInput,
+} from "./ipc-jobs";
 import type { AccountDeletionStatus } from "./account-deletion";
 import type { AgentProviderRef, DownloadableProviderId, ManagedProviderId } from "./agent-providers";
 import type { AppAppearancePreference, SetAppAppearancePreferenceInput } from "./app-appearance";
@@ -2491,6 +2509,26 @@ export const IPC_ENDPOINTS = {
     disconnect: request<string, void>()("remote-desktop:disconnect"),
     event: event<RemoteDesktopSession[]>()("remote-desktop:event"),
   },
+
+  jobs: {
+    getWorkspace: request<undefined, JobWorkspaceOverview>()("jobs:get-workspace"),
+    listJobs: request<ListJobsInput | undefined, JobSummary[]>()("jobs:list-jobs"),
+    getJob: request<string, JobDetail>()("jobs:get-job"),
+    createJob: request<CreateJobInput | undefined, JobDetail>()("jobs:create-job"),
+    sendMessage: request<SendJobMessageInput, JobDetail>()("jobs:send-message"),
+    pickProjectFolder: request<PickJobFolderInput, PickJobFolderResult>()("jobs:pick-project-folder"),
+    setJobFolder: request<SetJobFolderInput, JobDetail>()("jobs:set-job-folder"),
+    confirmJobStart: request<ConfirmJobStartInput, JobDetail>()("jobs:confirm-job-start"),
+    resumeJob: request<string, JobDetail>()("jobs:resume-job"),
+    decideApproval: request<DecideJobApprovalInput, JobDetail>()("jobs:decide-approval"),
+    setExecutionMode: request<SetJobExecutionModeInput, JobDetail>()("jobs:set-execution-mode"),
+    getDefaultRoleAssignments: request<undefined, JobRoleAssignments>()("jobs:get-default-role-assignments"),
+    setDefaultRoleAssignments: request<JobRoleAssignments, JobRoleAssignments>()("jobs:set-default-role-assignments"),
+    setJobRoleAssignments: request<SetJobRoleAssignmentsInput, JobDetail>()("jobs:set-job-role-assignments"),
+    getProviderAvailability: request<undefined, JobProviderAvailability[]>()("jobs:get-provider-availability"),
+    deleteJob: request<string, void>()("jobs:delete-job"),
+    event: event<JobPushEvent>()("jobs:event"),
+  },
 } as const;
 
 export type IpcEndpoints = typeof IPC_ENDPOINTS;
@@ -2567,6 +2605,7 @@ export const IPC_GROUP_PATHS = {
   host: "host",
   events: "events",
   remoteDesktop: "remoteDesktop",
+  jobs: "jobs",
 } as const satisfies { readonly [Group in keyof IpcEndpoints]: string | null };
 
 export type IpcGroupName = keyof IpcEndpoints;

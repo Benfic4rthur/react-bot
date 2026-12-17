@@ -3,7 +3,9 @@ node_modules/
 out/
 out-*/
 dist/
+dist-reactbot/
 apps/*/dist/
+dist-reactbot/
 apps/*/.wrangler/
 apps/*/worker-configuration.d.ts
 coverage/
@@ -59,3 +61,4 @@ keys
 /TASKS.md
 
 .openbot/
+.tools/

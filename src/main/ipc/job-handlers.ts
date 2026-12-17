@@ -1,0 +1,69 @@
+import {
+  parseConfirmJobStartInput,
+  parseCreateJobInput,
+  parseDecideJobApprovalInput,
+  parseJobId,
+  parseJobRoleAssignments,
+  parseListJobsInput,
+  parsePickJobFolderInput,
+  parseSendJobMessageInput,
+  parseSetJobExecutionModeInput,
+  parseSetJobFolderInput,
+  parseSetJobRoleAssignmentsInput,
+} from "@openbot/contracts/ipc";
+import type { BrowserWindow } from "electron";
+import type { JobService } from "../../backend/jobs/job-service";
+import { pickFolder } from "../folder-dialog";
+import { type IpcGroupHandlers, handler, payloadHandler } from "./define-ipc-group";
+
+export interface JobIpcDependencies {
+  jobs: JobService;
+  getMainWindow: () => BrowserWindow | null;
+}
+
+export function jobIpcHandlers({ jobs, getMainWindow }: JobIpcDependencies): Pick<IpcGroupHandlers, "jobs"> {
+  return {
+    jobs: {
+      getWorkspace: handler(() => jobs.getWorkspace()),
+      listJobs: payloadHandler(parseListJobsInput, (input) => jobs.listJobs(input)),
+      getJob: payloadHandler(parseJobId, (jobId) => jobs.getJob(jobId)),
+      createJob: payloadHandler(parseCreateJobInput, (input) => jobs.createJob(input)),
+      sendMessage: payloadHandler(parseSendJobMessageInput, (input) => jobs.sendMessage(input)),
+      pickProjectFolder: payloadHandler(parsePickJobFolderInput, async ({ jobId }) => {
+        const current = jobs.getJob(jobId);
+        const picked = await pickFolder(getMainWindow(), {
+          title: "Escolher pasta local do projeto",
+          properties: ["openDirectory", "createDirectory"],
+          ...(current.job.draftFolderPath ? { defaultPath: current.job.draftFolderPath } : {}),
+        });
+        if (!picked) {
+          return {
+            outcome: "cancelled" as const,
+            folderPath: null,
+            detail: jobs.getJob(jobId),
+          };
+        }
+        const detail = await jobs.setJobFolder({ jobId, folderPath: picked });
+        return {
+          outcome: "selected" as const,
+          folderPath: detail.job.draftFolderPath,
+          detail,
+        };
+      }),
+      setJobFolder: payloadHandler(parseSetJobFolderInput, (input) => jobs.setJobFolder(input)),
+      confirmJobStart: payloadHandler(parseConfirmJobStartInput, (input) => jobs.confirmJobStart(input)),
+      resumeJob: payloadHandler(parseJobId, (jobId) => jobs.resumeJob(jobId)),
+      decideApproval: payloadHandler(parseDecideJobApprovalInput, (input) => jobs.decideApproval(input)),
+      setExecutionMode: payloadHandler(parseSetJobExecutionModeInput, (input) => jobs.setExecutionMode(input)),
+      getDefaultRoleAssignments: handler(() => jobs.getDefaultRoleAssignments()),
+      setDefaultRoleAssignments: payloadHandler(parseJobRoleAssignments, (assignments) =>
+        jobs.setDefaultRoleAssignments(assignments),
+      ),
+      setJobRoleAssignments: payloadHandler(parseSetJobRoleAssignmentsInput, (input) =>
+        jobs.setJobRoleAssignments(input),
+      ),
+      getProviderAvailability: handler(() => jobs.getProviderAvailability()),
+      deleteJob: payloadHandler(parseJobId, (jobId) => jobs.deleteJob(jobId)),
+    },
+  };
+}

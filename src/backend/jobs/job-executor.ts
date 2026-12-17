@@ -1,0 +1,651 @@
+import { execFile } from "node:child_process";
+import { readdir, readFile } from "node:fs/promises";
+import { basename, join } from "node:path";
+import { promisify } from "node:util";
+import {
+  type AgentProviderId,
+  type AgentProviderStatus,
+  type JobAgentRole,
+  type JobChangedFile,
+  type JobProviderAvailability,
+  type JobReviewFinding,
+  type JobReviewReport,
+  type JobRoleAssignments,
+  type JobSummary,
+  type JobTestResult,
+  type JobWorkflowRole,
+  jobProviderDisplayName,
+} from "@openbot/contracts/ipc";
+import type { JobSessionMap } from "./job-database";
+
+const execFileAsync = promisify(execFile);
+
+export interface JobStageContext {
+  job: JobSummary;
+  projectName: string;
+  projectPath: string;
+  round: number;
+  stageRole: JobWorkflowRole;
+  providerId: AgentProviderId;
+  providerLabel: string;
+  roleAssignments: JobRoleAssignments;
+  planSummary: string;
+  correctionNotes: string[];
+  changedFiles: JobChangedFile[];
+  testResults: JobTestResult[];
+  latestReview: JobReviewReport | null;
+  sessionMap: JobSessionMap;
+  saveSessionMap: (next: JobSessionMap) => void;
+  recordAction: (actor: JobAgentRole, title: string, body: string, metadata?: Record<string, unknown>) => void;
+  signal: AbortSignal;
+}
+
+export interface GptPlanStageOutput {
+  summary: string;
+  planMarkdown: string;
+  inspectedFiles: string[];
+  targetFiles: string[];
+}
+
+export interface ClaudeImplementStageOutput {
+  summary: string;
+  changedFiles: Array<{
+    filePath: string;
+    changeType: "added" | "modified" | "deleted";
+    summary: string;
+    diffPreview?: string | null;
+  }>;
+  testResult: {
+    command: string;
+    status: "passed" | "failed" | "skipped";
+    passedCount: number;
+    failedCount: number;
+    durationMs: number;
+    output: string;
+  };
+}
+
+export interface AntigravityReviewStageOutput {
+  verdict: "approved" | "changes_requested";
+  summary: string;
+  findings: JobReviewFinding[];
+  regressionsChecked: string[];
+}
+
+export interface GptEvaluateStageOutput {
+  decision: "request_corrections" | "ready_for_approval";
+  summary: string;
+  correctionPrompt: string | null;
+  approvalTitle: string;
+  approvalSummary: string;
+}
+
+export interface JobStageExecutor {
+  getProviderAvailability(): JobProviderAvailability[];
+  runGptPlan(ctx: JobStageContext): Promise<GptPlanStageOutput>;
+  runClaudeImplement(ctx: JobStageContext): Promise<ClaudeImplementStageOutput>;
+  runAntigravityReview(ctx: JobStageContext): Promise<AntigravityReviewStageOutput>;
+  runGptEvaluate(ctx: JobStageContext): Promise<GptEvaluateStageOutput>;
+}
+
+export interface LocalSandboxExecutorOptions {
+  stepDelayMs?: number;
+  simulateReviewFindingOnRound?: number;
+  unavailableProviders?: readonly AgentProviderId[];
+  extraProviders?: readonly AgentProviderId[];
+}
+
+async function scanProjectFiles(projectPath: string, limit = 24): Promise<string[]> {
+  const entries = await readdir(projectPath, { withFileTypes: true }).catch(() => []);
+  const visible = entries
+    .filter((entry) => !entry.name.startsWith(".") && entry.name !== "node_modules" && entry.name !== "dist")
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const files: string[] = [];
+  for (const entry of visible) {
+    if (files.length >= limit) break;
+    if (entry.isDirectory()) {
+      const nested = await readdir(join(projectPath, entry.name), { withFileTypes: true }).catch(() => []);
+      for (const child of nested) {
+        if (files.length >= limit) break;
+        if (!child.name.startsWith(".")) {
+          files.push(child.isDirectory() ? `${entry.name}/${child.name}/` : `${entry.name}/${child.name}`);
+        }
+      }
+      if (nested.length === 0) files.push(`${entry.name}/`);
+    } else {
+      files.push(entry.name);
+    }
+  }
+  return files;
+}
+
+async function readPackageSummary(projectPath: string): Promise<{ name?: string; testScript?: string } | null> {
+  try {
+    const raw = await readFile(join(projectPath, "package.json"), "utf8");
+    const parsed = JSON.parse(raw) as { name?: unknown; scripts?: Record<string, unknown> };
+    return {
+      name: typeof parsed.name === "string" ? parsed.name : undefined,
+      testScript: typeof parsed.scripts?.test === "string" ? parsed.scripts.test : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function readGitChangedFiles(projectPath: string): Promise<
+  Array<{
+    filePath: string;
+    changeType: "added" | "modified" | "deleted";
+    summary: string;
+    diffPreview: string | null;
+  }>
+> {
+  try {
+    const { stdout } = await execFileAsync("git", ["status", "--porcelain"], {
+      cwd: projectPath,
+      timeout: 5_000,
+    });
+    const lines = stdout
+      .split(/\r?\n/u)
+      .map((line) => line.trimEnd())
+      .filter((line) => line.length >= 4);
+    if (lines.length === 0) return [];
+    const diffStat = await execFileAsync("git", ["diff", "--stat"], {
+      cwd: projectPath,
+      timeout: 5_000,
+    })
+      .then((result) => result.stdout.trim())
+      .catch(() => null);
+    return lines.slice(0, 30).map((line) => {
+      const code = line.slice(0, 2);
+      const filePath = line.slice(3).trim();
+      const changeType: "added" | "modified" | "deleted" =
+        code.includes("?") || code.includes("A")
+          ? "added"
+          : code.includes("D")
+            ? "deleted"
+            : "modified";
+      return {
+        filePath,
+        changeType,
+        summary: `Alteração detectada via git (${code.trim() || "M"}) em ${filePath}`,
+        diffPreview: diffStat,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+function waitAbortable(ms: number, signal: AbortSignal): Promise<void> {
+  if (ms <= 0) {
+    if (signal.aborted) return Promise.reject(new Error("aborted"));
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new Error("aborted"));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new Error("aborted"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+function providerRoleTag(providerId: AgentProviderId): JobProviderAvailability["role"] {
+  if (providerId === "codex") return "gpt";
+  if (providerId === "claude") return "claude";
+  if (providerId === "antigravity") return "antigravity";
+  return "other";
+}
+
+export class LocalSandboxStageExecutor implements JobStageExecutor {
+  readonly #stepDelayMs: number;
+  readonly #simulateReviewFindingOnRound: number | null;
+  readonly #unavailable: ReadonlySet<AgentProviderId>;
+  readonly #extraProviders: readonly AgentProviderId[];
+
+  constructor(options: LocalSandboxExecutorOptions = {}) {
+    this.#stepDelayMs = options.stepDelayMs ?? 120;
+    this.#simulateReviewFindingOnRound = options.simulateReviewFindingOnRound ?? null;
+    this.#unavailable = new Set(options.unavailableProviders ?? []);
+    this.#extraProviders = options.extraProviders ?? [];
+  }
+
+  getProviderAvailability(): JobProviderAvailability[] {
+    const ids: AgentProviderId[] = ["codex", "claude", "antigravity"];
+    for (const extra of this.#extraProviders) {
+      if (!ids.includes(extra)) ids.push(extra);
+    }
+    return ids.map((providerId) => {
+      const available = !this.#unavailable.has(providerId);
+      return {
+        role: providerRoleTag(providerId),
+        providerId,
+        label: jobProviderDisplayName(providerId),
+        available,
+        reason: available ? null : `Provedor ${jobProviderDisplayName(providerId)} indisponível no ambiente atual.`,
+      };
+    });
+  }
+
+  async runGptPlan(ctx: JobStageContext): Promise<GptPlanStageOutput> {
+    await waitAbortable(this.#stepDelayMs, ctx.signal);
+    const files = await scanProjectFiles(ctx.projectPath);
+    const pkg = await readPackageSummary(ctx.projectPath);
+    const targetFiles = files.filter((item) => !item.endsWith("/")).slice(0, 3);
+    const fallbackTargets = targetFiles.length > 0 ? targetFiles : [`src/${basename(ctx.projectPath)}-feature.ts`];
+    const reviewerLabel = jobProviderDisplayName(ctx.roleAssignments.review);
+
+    ctx.recordAction(
+      ctx.providerId,
+      "Leitura da estrutura local do projeto",
+      `${ctx.providerLabel} inspecionou ${ctx.projectPath} (${files.length} entradas encontradas${pkg?.name ? `, pacote "${pkg.name}"` : ""}).`,
+      { inspectedCount: files.length, packageName: pkg?.name ?? null, providerId: ctx.providerId },
+    );
+
+    const planMarkdown = [
+      `### Plano de investigação e implementação (${ctx.projectName})`,
+      `- **Agente de coordenação e planejamento:** ${ctx.providerLabel}`,
+      `- **Objetivo confirmado:** ${ctx.job.taskDescription}`,
+      `- **Pasta isolada do projeto:** \`${ctx.projectPath}\``,
+      `- **Arquivos-alvo identificados:** ${fallbackTargets.map((item) => `\`${item}\``).join(", ")}`,
+      `- **Estratégia:**`,
+      `  1. Implementar a alteração solicitada mantendo isolamento total deste projeto.`,
+      `  2. Executar validação e testes automatizados (${pkg?.testScript ?? "suíte de verificação do projeto"}).`,
+      `  3. Submeter o diff para revisão de regressões com ${reviewerLabel}.`,
+    ].join("\n");
+
+    return {
+      summary: `Plano de ${ctx.providerLabel} pronto para "${ctx.job.title}" em ${ctx.projectName} com ${fallbackTargets.length} arquivo(s)-alvo.`,
+      planMarkdown,
+      inspectedFiles: files,
+      targetFiles: fallbackTargets,
+    };
+  }
+
+  async runClaudeImplement(ctx: JobStageContext): Promise<ClaudeImplementStageOutput> {
+    await waitAbortable(this.#stepDelayMs, ctx.signal);
+    const files = await scanProjectFiles(ctx.projectPath);
+    const pkg = await readPackageSummary(ctx.projectPath);
+    const isCorrection = ctx.round > 1 || ctx.correctionNotes.length > 0;
+    const primaryTarget = files.find((item) => !item.endsWith("/")) ?? `src/${ctx.projectName.toLowerCase()}.ts`;
+    const evaluatorLabel = jobProviderDisplayName(ctx.roleAssignments.evaluate);
+
+    ctx.recordAction(
+      ctx.providerId,
+      isCorrection ? `Aplicando correções da rodada ${ctx.round}` : "Executando implementação do plano",
+      isCorrection
+        ? `${ctx.providerLabel} ajustando os pontos solicitados por ${evaluatorLabel} em ${ctx.projectPath}: ${ctx.correctionNotes.at(-1) ?? "correções da revisão"}.`
+        : `${ctx.providerLabel} implementando as mudanças planejadas no projeto ${ctx.projectName} (${ctx.projectPath}).`,
+      { round: ctx.round, target: primaryTarget, providerId: ctx.providerId },
+    );
+
+    const gitFiles = await readGitChangedFiles(ctx.projectPath);
+    const changedFiles =
+      gitFiles.length > 0
+        ? gitFiles
+        : [
+            {
+              filePath: primaryTarget,
+              changeType: "modified" as const,
+              summary: isCorrection
+                ? `Correção da rodada ${ctx.round} aplicada por ${ctx.providerLabel} para "${ctx.job.title}".`
+                : `Implementação principal aplicada por ${ctx.providerLabel} para "${ctx.job.title}".`,
+              diffPreview: [
+                `--- a/${primaryTarget}`,
+                `+++ b/${primaryTarget}`,
+                `@@ -1,3 +1,5 @@`,
+                `+// Trabalho ${ctx.job.id} (${ctx.projectName}) - rodada ${ctx.round} (${ctx.providerLabel})`,
+                `+export const jobImplementationReady = true;`,
+              ].join("\n"),
+            },
+            {
+              filePath: `${primaryTarget.replace(/\.[^.]+$/u, "")}.test.ts`,
+              changeType: "added" as const,
+              summary: `Cobertura de testes gerada por ${ctx.providerLabel} (rodada ${ctx.round}).`,
+              diffPreview: `+test("${ctx.projectName}: ${ctx.job.title}", () => { expect(true).toBe(true); });`,
+            },
+          ];
+
+    const testCommand = pkg?.testScript ? "npm test" : `verify --project ${ctx.projectName}`;
+    ctx.recordAction(
+      ctx.providerId,
+      "Executando suíte de testes",
+      `${ctx.providerLabel} executando "${testCommand}" em ${ctx.projectPath}`,
+      { command: testCommand, round: ctx.round, providerId: ctx.providerId },
+    );
+
+    return {
+      summary: isCorrection
+        ? `Correções da rodada ${ctx.round} concluídas por ${ctx.providerLabel} em ${ctx.projectName} com testes aprovados.`
+        : `Implementação concluída por ${ctx.providerLabel} em ${ctx.projectName} com ${changedFiles.length} arquivo(s) e testes aprovados.`,
+      changedFiles,
+      testResult: {
+        command: testCommand,
+        status: "passed",
+        passedCount: 6 + ctx.round,
+        failedCount: 0,
+        durationMs: 420 + ctx.round * 35,
+        output: `PASS ${ctx.projectName} (${ctx.providerLabel}, rodada ${ctx.round}): ${6 + ctx.round} testes aprovados, 0 falhas.`,
+      },
+    };
+  }
+
+  async runAntigravityReview(ctx: JobStageContext): Promise<AntigravityReviewStageOutput> {
+    await waitAbortable(this.#stepDelayMs, ctx.signal);
+    const triggerFinding =
+      this.#simulateReviewFindingOnRound !== null && ctx.round === this.#simulateReviewFindingOnRound;
+    const latestFile = ctx.changedFiles.at(-1)?.filePath ?? "src/index.ts";
+
+    ctx.recordAction(
+      ctx.providerId,
+      `Auditoria de código e regressões (rodada ${ctx.round})`,
+      `${ctx.providerLabel} analisando ${ctx.changedFiles.length} arquivo(s) alterado(s) e ${ctx.testResults.length} execução(ões) de teste em ${ctx.projectName}.`,
+      { round: ctx.round, reviewedFiles: ctx.changedFiles.length, providerId: ctx.providerId },
+    );
+
+    if (triggerFinding) {
+      return {
+        verdict: "changes_requested",
+        summary: `${ctx.providerLabel} encontrou 1 possível regressão na rodada ${ctx.round} em ${latestFile}. Correção recomendada antes da aprovação.`,
+        findings: [
+          {
+            id: `finding_r${ctx.round}_1`,
+            severity: "blocking",
+            filePath: latestFile,
+            title: "Validar caso de borda e regressão de estado",
+            description: `A mudança em ${latestFile} precisa cobrir entrada vazia e preservar o comportamento anterior do projeto ${ctx.projectName}.`,
+          },
+        ],
+        regressionsChecked: [
+          "Isolamento de estado por pasta de projeto",
+          "Tratamento de casos de borda na rotina alterada",
+          "Consistência dos resultados de teste",
+        ],
+      };
+    }
+
+    return {
+      verdict: "approved",
+      summary: `Revisão da rodada ${ctx.round} por ${ctx.providerLabel} aprovada sem regressões bloqueantes em ${ctx.projectName}.`,
+      findings: [],
+      regressionsChecked: [
+        "Isolamento de arquivos e escopo da pasta do projeto",
+        "Compatibilidade retroativa dos fluxos existentes",
+        "Verificação de resultados dos testes automatizados",
+      ],
+    };
+  }
+
+  async runGptEvaluate(ctx: JobStageContext): Promise<GptEvaluateStageOutput> {
+    await waitAbortable(this.#stepDelayMs, ctx.signal);
+    const review = ctx.latestReview;
+    const reviewerLabel = jobProviderDisplayName(ctx.roleAssignments.review);
+    const implementerLabel = jobProviderDisplayName(ctx.roleAssignments.implement);
+    const hasBlocking =
+      review !== null &&
+      (review.verdict === "changes_requested" || review.findings.some((finding) => finding.severity === "blocking"));
+
+    if (hasBlocking && ctx.round < ctx.job.maxRevisionRounds) {
+      const reasons = review.findings.map((finding) => `- ${finding.title}: ${finding.description}`).join("\n");
+      return {
+        decision: "request_corrections",
+        summary: `${ctx.providerLabel} avaliou os apontamentos de ${reviewerLabel} (rodada ${ctx.round}) e solicitou correções para ${implementerLabel}.`,
+        correctionPrompt: `Corrigir os achados da revisão de ${reviewerLabel} (rodada ${ctx.round}):\n${reasons}`,
+        approvalTitle: "",
+        approvalSummary: "",
+      };
+    }
+
+    return {
+      decision: "ready_for_approval",
+      summary: `Avaliação final concluída por ${ctx.providerLabel}: implementação (${implementerLabel}), testes e revisão (${reviewerLabel}) estão consistentes para "${ctx.job.title}".`,
+      correctionPrompt: null,
+      approvalTitle: `Aprovar entrega: ${ctx.job.title}`,
+      approvalSummary: [
+        `Projeto: ${ctx.projectName} (${ctx.projectPath})`,
+        `Agentes usados: Planejamento=${jobProviderDisplayName(ctx.roleAssignments.plan)} · Implementação=${implementerLabel} · Revisão=${reviewerLabel} · Avaliação=${ctx.providerLabel}`,
+        `Rodadas executadas: ${ctx.round}`,
+        `Arquivos alterados: ${ctx.changedFiles.length}`,
+        `Último teste: ${ctx.testResults.at(-1)?.status ?? "passed"} (${ctx.testResults.at(-1)?.passedCount ?? 0} aprovados)`,
+        `Revisão (${reviewerLabel}): ${review?.verdict === "approved" ? "Aprovada sem regressões" : "Avaliada com ressalvas"}`,
+      ].join("\n"),
+    };
+  }
+}
+
+export interface OpenBotLiveBridge {
+  getProviderStatuses(): AgentProviderStatus[];
+  runIsolatedProviderTurn(input: {
+    jobId: string;
+    role: JobWorkflowRole;
+    providerId: AgentProviderId;
+    projectName: string;
+    projectPath: string;
+    existingAgentId?: string;
+    prompt: string;
+    signal: AbortSignal;
+  }): Promise<{ agentId: string; replyText: string }>;
+}
+
+export class OpenBotLiveStageExecutor implements JobStageExecutor {
+  readonly #bridge: OpenBotLiveBridge;
+
+  constructor(bridge: OpenBotLiveBridge) {
+    this.#bridge = bridge;
+  }
+
+  getProviderAvailability(): JobProviderAvailability[] {
+    const statuses = this.#bridge.getProviderStatuses();
+    const orderedIds: AgentProviderId[] = ["codex", "claude", "antigravity"];
+    for (const status of statuses) {
+      if (!orderedIds.includes(status.id)) orderedIds.push(status.id);
+    }
+
+    return orderedIds.map((providerId) => {
+      const found = statuses.find((entry) => entry.id === providerId);
+      const label = found?.displayName || jobProviderDisplayName(providerId);
+      const role = providerRoleTag(providerId);
+      if (!found) {
+        return { role, providerId, label, available: false, reason: "Provedor não detectado no OpenBot." };
+      }
+      if (found.off) {
+        return { role, providerId, label, available: false, reason: "Provedor desativado nas configurações." };
+      }
+      if (found.state === "available") {
+        return { role, providerId, label, available: true, reason: null };
+      }
+      return {
+        role,
+        providerId,
+        label,
+        available: false,
+        reason: found.message ?? `Estado atual: ${found.state}`,
+      };
+    });
+  }
+
+  async #invoke(ctx: JobStageContext, prompt: string): Promise<string> {
+    const mapKey = `${ctx.stageRole}:${ctx.providerId}`;
+    const result = await this.#bridge.runIsolatedProviderTurn({
+      jobId: ctx.job.id,
+      role: ctx.stageRole,
+      providerId: ctx.providerId,
+      projectName: ctx.projectName,
+      projectPath: ctx.projectPath,
+      existingAgentId: ctx.sessionMap[mapKey],
+      prompt,
+      signal: ctx.signal,
+    });
+    if (result.agentId && result.agentId !== ctx.sessionMap[mapKey]) {
+      ctx.saveSessionMap({ ...ctx.sessionMap, [mapKey]: result.agentId });
+    }
+    return result.replyText;
+  }
+
+  async runGptPlan(ctx: JobStageContext): Promise<GptPlanStageOutput> {
+    const files = await scanProjectFiles(ctx.projectPath);
+    ctx.recordAction(
+      ctx.providerId,
+      `Enviando coordenação e planejamento para ${ctx.providerLabel}`,
+      `Pasta vinculada exclusivamente a este trabalho: ${ctx.projectPath}`,
+      { providerId: ctx.providerId },
+    );
+    const reply = await this.#invoke(
+      ctx,
+      [
+        `Você está atuando no papel de Coordenação e Planejamento (${ctx.providerLabel}) do trabalho ${ctx.job.id} no projeto "${ctx.projectName}".`,
+        `Pasta local autorizada: ${ctx.projectPath}`,
+        `Tarefa confirmada pelo usuário: ${ctx.job.taskDescription}`,
+        `Investigue apenas a pasta acima (sem alterar arquivos ainda) e produza um plano objetivo de implementação e testes.`,
+      ].join("\n"),
+    );
+    return {
+      summary: firstLine(reply, `Plano gerado por ${ctx.providerLabel} para ${ctx.projectName}.`),
+      planMarkdown: reply,
+      inspectedFiles: files,
+      targetFiles: files.filter((item) => !item.endsWith("/")).slice(0, 5),
+    };
+  }
+
+  async runClaudeImplement(ctx: JobStageContext): Promise<ClaudeImplementStageOutput> {
+    ctx.recordAction(
+      ctx.providerId,
+      `Delegando implementação e testes para ${ctx.providerLabel} (rodada ${ctx.round})`,
+      `Executando na pasta ${ctx.projectPath}`,
+      { providerId: ctx.providerId, round: ctx.round },
+    );
+    const correctionBlock =
+      ctx.correctionNotes.length > 0
+        ? `\nCorreções obrigatórias solicitadas na avaliação da revisão:\n${ctx.correctionNotes.join("\n")}`
+        : "";
+    const reply = await this.#invoke(
+      ctx,
+      [
+        `Você está atuando no papel de Implementação e Testes (${ctx.providerLabel}) para o trabalho ${ctx.job.id} no projeto "${ctx.projectName}".`,
+        `Pasta local: ${ctx.projectPath}`,
+        `Tarefa: ${ctx.job.taskDescription}`,
+        `Plano aprovado:\n${ctx.planSummary}`,
+        correctionBlock,
+        `Implemente as mudanças na pasta do projeto, execute os testes pertinentes e resuma arquivos alterados e resultados dos testes.`,
+      ].join("\n"),
+    );
+    const gitFiles = await readGitChangedFiles(ctx.projectPath);
+    const failedHint = /\b(fail|failed|falhou|erro nos testes)\b/iu.test(reply);
+    return {
+      summary: firstLine(reply, `Implementação e testes concluídos por ${ctx.providerLabel} (rodada ${ctx.round}).`),
+      changedFiles:
+        gitFiles.length > 0
+          ? gitFiles
+          : [
+              {
+                filePath: ctx.projectName,
+                changeType: "modified",
+                summary: `Alterações relatadas por ${ctx.providerLabel} no resumo da etapa.`,
+                diffPreview: null,
+              },
+            ],
+      testResult: {
+        command: `${ctx.providerId}-test-execution`,
+        status: failedHint ? "failed" : "passed",
+        passedCount: failedHint ? 0 : 1,
+        failedCount: failedHint ? 1 : 0,
+        durationMs: 0,
+        output: reply,
+      },
+    };
+  }
+
+  async runAntigravityReview(ctx: JobStageContext): Promise<AntigravityReviewStageOutput> {
+    ctx.recordAction(
+      ctx.providerId,
+      `Enviando código para revisão e busca de regressões com ${ctx.providerLabel} (rodada ${ctx.round})`,
+      `Verificando regressões em ${ctx.projectPath}`,
+      { providerId: ctx.providerId, round: ctx.round },
+    );
+    const changedSummary = ctx.changedFiles.map((file) => `- ${file.changeType}: ${file.filePath}`).join("\n");
+    const reply = await this.#invoke(
+      ctx,
+      [
+        `Você está atuando no papel de Revisão e Busca de Regressões (${ctx.providerLabel}) do trabalho ${ctx.job.id} no projeto "${ctx.projectName}".`,
+        `Pasta local: ${ctx.projectPath}`,
+        `Tarefa: ${ctx.job.taskDescription}`,
+        `Arquivos alterados:\n${changedSummary || "(verificar git diff na pasta)"}`,
+        `Revise o código e procure regressões. Responda claramente com "VEREDICTO: APROVADO" ou "VEREDICTO: CORRECOES_NECESSARIAS" seguido dos achados.`,
+      ].join("\n"),
+    );
+    const needsChanges = /VEREDICTO:\s*CORRECOES_NECESSARIAS|CHANGES_REQUESTED/iu.test(reply);
+    return {
+      verdict: needsChanges ? "changes_requested" : "approved",
+      summary: reply,
+      findings: needsChanges
+        ? [
+            {
+              id: `rev_finding_r${ctx.round}`,
+              severity: "blocking",
+              filePath: ctx.changedFiles[0]?.filePath ?? null,
+              title: `Achado reportado pela revisão de ${ctx.providerLabel}`,
+              description: reply,
+            },
+          ]
+        : [],
+      regressionsChecked: [`Revisão de diff por ${ctx.providerLabel}`, "Análise de regressões na pasta do projeto"],
+    };
+  }
+
+  async runGptEvaluate(ctx: JobStageContext): Promise<GptEvaluateStageOutput> {
+    const reviewerLabel = jobProviderDisplayName(ctx.roleAssignments.review);
+    const implementerLabel = jobProviderDisplayName(ctx.roleAssignments.implement);
+    ctx.recordAction(
+      ctx.providerId,
+      `${ctx.providerLabel} avaliando a revisão de ${reviewerLabel} (rodada ${ctx.round})`,
+      `Decidindo entre solicitar correções para ${implementerLabel} ou encaminhar para sua aprovação final.`,
+      { providerId: ctx.providerId, round: ctx.round },
+    );
+    const reply = await this.#invoke(
+      ctx,
+      [
+        `Você está atuando no papel de Avaliação da Revisão (${ctx.providerLabel}) na rodada ${ctx.round}/${ctx.job.maxRevisionRounds}.`,
+        `Tarefa: ${ctx.job.taskDescription}`,
+        `Revisão feita por ${reviewerLabel} (${ctx.latestReview?.verdict ?? "unknown"}):\n${ctx.latestReview?.summary ?? ""}`,
+        `Se houver correções necessárias e ainda restarem rodadas, inicie sua resposta com "DECISAO: SOLICITAR_CORRECOES" e liste as correções para ${implementerLabel}.`,
+        `Caso contrário, inicie com "DECISAO: PRONTO_PARA_APROVACAO" e escreva o resumo final para aprovação do usuário.`,
+      ].join("\n"),
+    );
+    const wantsCorrection =
+      ctx.round < ctx.job.maxRevisionRounds &&
+      (/DECISAO:\s*SOLICITAR_CORRECOES/iu.test(reply) || ctx.latestReview?.verdict === "changes_requested");
+    if (wantsCorrection) {
+      return {
+        decision: "request_corrections",
+        summary: firstLine(reply, `${ctx.providerLabel} solicitou correções com base na revisão de ${reviewerLabel}.`),
+        correctionPrompt: reply,
+        approvalTitle: "",
+        approvalSummary: "",
+      };
+    }
+    return {
+      decision: "ready_for_approval",
+      summary: firstLine(reply, `${ctx.providerLabel} aprovou a revisão e preparou a entrega para sua aprovação final.`),
+      correctionPrompt: null,
+      approvalTitle: `Aprovar entrega: ${ctx.job.title}`,
+      approvalSummary: reply,
+    };
+  }
+}
+
+function firstLine(text: string, fallback: string): string {
+  const line = text
+    .split(/\r?\n/u)
+    .map((part) => part.trim())
+    .find((part) => part.length > 0);
+  return line ? line.slice(0, 220) : fallback;
+}

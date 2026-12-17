@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import { readdir, readFile, rm } from "node:fs/promises";
 import { homedir, hostname, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import type { Readable } from "node:stream";
 import { avatarHeadColor } from "@openbot/brand/bloub-avatar";
@@ -183,6 +183,10 @@ import {
 import { type AgentDefaultsSettingsService, createAgentDefaultsSettings } from "./agent-defaults-settings";
 import { agentDisplayEnvironment, hasSeparateAgentDisplay } from "./agent-display";
 import { AgentDockFailed, AgentDockWindowController, toAgentDockFailed } from "./agent-dock-window";
+import { OpenBotLiveStageExecutor } from "../backend/jobs/job-executor";
+import { JobService } from "../backend/jobs/job-service";
+import { createOpenBotLiveBridge } from "./jobs-openbot-bridge";
+import { homeWorkspaceFolderName, isReactBotApp } from "./reactbot-identity";
 import { type AgentFolders, createAgentFolders } from "./agent-folders";
 import { type AgentHostSettingsService, createAgentHostSettings } from "./agent-host-settings";
 import { compactScreenshot, fitImageForAgent } from "./agent-image-fit";
@@ -787,6 +791,7 @@ const TEARDOWN_ORDER = {
   teamWebRtcBridge: 100,
   routineFlows: 103,
   workflows: 103.5,
+  jobs: 103.6,
   crm: 103.75,
   email: 103.8,
   dashboardRefresh: 103.9,
@@ -852,6 +857,7 @@ export interface ApplicationServiceContext {
 export interface ApplicationServices {
   service: AgentService;
   workflows: WorkflowsHandle;
+  jobs: JobService;
   workflowFiles: WorkflowFileExporter;
   workflowGitHub: WorkflowGitHubDirectory;
   crm: CrmHandle;
@@ -1676,7 +1682,9 @@ export async function createApplicationServices({
         : checkDatabaseIntegrityOffMainThread(databasePath, usesDatabaseHostCheck),
     ),
     () => agentDefaults.get(),
-    defaultServerDeleted ? join(workspaceData, "workspace") : localServerChild?.agentRoot,
+    defaultServerDeleted
+      ? join(workspaceData, "workspace")
+      : (localServerChild?.agentRoot ?? (isReactBotApp() ? join(homedir(), "ReactBot") : undefined)),
     () => hostAgentLimitPreference.agentLimit(),
   );
   const hostAgentLimit = hostAgentLimitSetting(hostAgentLimitPreference, () => store.agentCount());
@@ -3190,6 +3198,7 @@ export async function createApplicationServices({
     actions: () => ({
       agents: service,
       workflows: workflowRuntime,
+    jobs,
       workflowStore,
       library: libraryFoldersService,
       dashboard: dashboardService,
@@ -3891,6 +3900,14 @@ export async function createApplicationServices({
   const agentAdminSettings = createAgentAdminSettings({ agents: service, approvalAutomation });
   const agentDefaultsSettings = createAgentDefaultsSettings({ agents: service, agentDefaults, busyMessageMode });
   const agentFolders = createAgentFolders({ service, userDataPath: app.getPath("userData") });
+  const jobs = new JobService({
+    dbPath: join(app.getPath("userData"), "reactbot-jobs.db"),
+    protectedRoots: [app.getPath("userData"), dirname(service.sharedRoot)],
+    defaultExecutionMode: "local_sandbox",
+    liveExecutor: new OpenBotLiveStageExecutor(createOpenBotLiveBridge(service, agentFolders)),
+  });
+  jobs.recoverOnBoot();
+  teardown.push(TEARDOWN_ORDER.jobs, "the project job orchestrator", () => jobs.dispose());
   const channelFolders = createChannelFolders({
     service,
     userDataPath: app.getPath("userData"),
@@ -5233,7 +5250,7 @@ export async function createApplicationServices({
           },
           registryPath: join(app.getPath("userData"), LOCAL_SERVERS_FILE),
           userDataRoot: join(app.getPath("userData"), "local-servers"),
-          agentRoot: join(homedir(), "OpenBot", "Servers"),
+          agentRoot: join(homedir(), homeWorkspaceFolderName(), "Servers"),
           runtimeRoot: providerRuntimesRoot,
           cipher: safeStorageCipher("error.app.macSecureStorageUnavailable"),
           remoteServers,
@@ -5510,6 +5527,7 @@ export async function createApplicationServices({
       (process.env.OPENBOT_HOSTED_SERVER === "1" || (serverModeEnvironment !== null && installationMode === "self")) &&
       existsSync(HOSTED_UPDATE_TRIGGER));
   const updatesEnabled =
+    !isReactBotApp() &&
     !localServerChild &&
     app.isPackaged &&
     !isNixStoreInstall() &&
@@ -5835,6 +5853,7 @@ export async function createApplicationServices({
     service,
     pluginCatalog,
     workflows: workflowRuntime,
+    jobs,
     workflowFiles,
     workflowGitHub,
     crm,

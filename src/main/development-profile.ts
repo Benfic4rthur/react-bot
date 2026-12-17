@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
+import { appDisplayName } from "./reactbot-identity";
 
 export type DevelopmentProfile = "app" | "test-client";
 
@@ -55,7 +56,8 @@ function hslToHex(hue: number, saturation: number, lightness: number): string {
 }
 
 export function developmentUserDataName(profile: DevelopmentProfile, instanceId: string | null = null): string {
-  const base = profile === "test-client" ? "OpenBot Dev Test Client" : "OpenBot Dev";
+  const brand = appDisplayName();
+  const base = profile === "test-client" ? `${brand} Dev Test Client` : `${brand} Dev`;
   return instanceId ? `${base} ${instanceId}` : base;
 }
 

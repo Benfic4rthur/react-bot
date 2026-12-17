@@ -74,6 +74,7 @@
     "./speech-text": "./src/speech-text.ts",
     "./agent-memory-context": "./src/agent-memory-context.ts",
     "./ipc": "./src/ipc.ts",
+    "./ipc-jobs": "./src/ipc-jobs.ts",
     "./mcp-connect-flows": "./src/mcp-connect-flows.ts",
     "./plugin-catalog": "./src/plugin-catalog.ts",
     "./ipc-events": "./src/ipc-events.ts",

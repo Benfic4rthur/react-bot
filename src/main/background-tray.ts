@@ -1,5 +1,6 @@
 import type { AppTranslate } from "@openbot/i18n";
 import { Menu, type MenuItemConstructorOptions, type NativeImage, nativeImage, Tray } from "electron";
+import { appDisplayName, isReactBotApp } from "./reactbot-identity";
 import { type ComputerUseTraySession, computerUseTrayItems, computerUseTrayLabels } from "./computer-use-tray-menu";
 
 export interface BackgroundTray {
@@ -80,8 +81,13 @@ export function createBackgroundTray(options: {
 
   function relabel(): void {
     if (!tray) return;
+    const reactBot = isReactBotApp();
     const controlled = remoteControl.length > 0;
-    tray.setToolTip(options.translate(controlled ? "remoteDesktop.host.trayTooltip" : "menu.trayTooltip"));
+    tray.setToolTip(
+      reactBot
+        ? appDisplayName()
+        : options.translate(controlled ? "remoteDesktop.host.trayTooltip" : "menu.trayTooltip"),
+    );
     const remoteItems: MenuItemConstructorOptions[] = controlled
       ? [
           ...remoteControl.map(
@@ -101,6 +107,12 @@ export function createBackgroundTray(options: {
     ];
     if (menuBar) {
       items.push(...macMenuItems(menuBar, translate, askScreen, quit));
+    } else if (reactBot) {
+      items.push(
+        { label: "Abrir ReactBot", click: open },
+        { type: "separator" },
+        { label: "Sair do ReactBot", click: quit },
+      );
     } else {
       items.push({ label: translate("menu.trayOpen"), click: open });
       if (askScreen) items.push({ label: translate("agent.screenAsk.title"), click: askScreen });
