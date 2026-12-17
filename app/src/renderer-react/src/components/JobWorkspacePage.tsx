@@ -4,6 +4,7 @@ import type {
   JobRoleAssignments,
   JobStageId,
   JobTimelineEventKind,
+  ReactBotUpdateState,
 } from "@openbot/contracts/ipc-jobs";
 import {
   AlertTriangle,
@@ -27,18 +28,13 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { GitHubConnectorRepository, GitHubConnectorStatus } from "../lib/github-api";
-import {
-  PIPELINE_STAGES,
-  STATUS_META,
-  actorForStage,
-  providerLabel,
-  stageLabel,
-} from "../lib/stage-meta";
+import { actorForStage, PIPELINE_STAGES, providerLabel, STATUS_META, stageLabel } from "../lib/stage-meta";
 import { AgentAvatar } from "./AgentAvatar";
 import { AgentRoleConfig, findUnavailableAssignedRoles } from "./AgentRoleConfig";
 import { DeleteJobDialog } from "./DeleteJobDialog";
 import { GitHubMark, GitHubRepoPicker } from "./GitHubRepoPicker";
 import { TimelineItem } from "./TimelineItem";
+import { UpdateHeaderControl } from "./UpdateHeaderControl";
 
 type TimelineFilter = "all" | "conversation" | "actions" | "files" | "tests" | "review" | "approvals";
 
@@ -47,6 +43,7 @@ interface JobWorkspacePageProps {
   githubStatus: GitHubConnectorStatus;
   githubRepositories: GitHubConnectorRepository[];
   githubBusy: boolean;
+  updateState?: ReactBotUpdateState | null;
   busy: boolean;
   onBack: () => void;
   onPickFolder: () => void;
@@ -72,6 +69,7 @@ interface JobWorkspacePageProps {
   }) => void;
   onChangeMode: (mode: JobExecutionMode) => void;
   onOpenProviders: () => void;
+  onInstallUpdate?: () => void;
   onDeleteJob: () => void;
 }
 
@@ -90,6 +88,7 @@ export function JobWorkspacePage({
   githubStatus,
   githubRepositories,
   githubBusy,
+  updateState = null,
   busy,
   onBack,
   onPickFolder,
@@ -102,6 +101,7 @@ export function JobWorkspacePage({
   onDecideApproval,
   onChangeMode,
   onOpenProviders,
+  onInstallUpdate,
   onDeleteJob,
 }: JobWorkspacePageProps) {
   const { job, stageRuns, timeline, changedFiles, testResults, reviews, approvals, providerStatus } = detail;
@@ -224,6 +224,8 @@ export function JobWorkspacePage({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {onInstallUpdate && <UpdateHeaderControl updateState={updateState} onInstallUpdate={onInstallUpdate} />}
+
           <div className="flex items-center rounded-lg border border-white/[0.08] bg-[#191a1e] p-0.5 text-xs">
             <button
               type="button"
@@ -314,7 +316,7 @@ export function JobWorkspacePage({
                   </span>
                 ) : (
                   <AgentAvatar
-                    role={actor}
+                    agent={actor}
                     size={26}
                     mood={
                       state === "active"
@@ -356,7 +358,7 @@ export function JobWorkspacePage({
                   className="rounded-2xl border border-white/[0.1] bg-[#17181c] p-5"
                 >
                   <div className="flex items-center gap-3">
-                    <AgentAvatar role={job.roleAssignments.plan} size={32} />
+                    <AgentAvatar agent={job.roleAssignments.plan} size={32} />
                     <div>
                       <h2 className="text-sm font-medium text-zinc-100">
                         Confirme tarefa, pasta e agentes antes de iniciar
@@ -384,9 +386,7 @@ export function JobWorkspacePage({
                     </div>
 
                     <div>
-                      <span className="block text-xs font-medium text-zinc-300">
-                        2. Pasta local do projeto
-                      </span>
+                      <span className="block text-xs font-medium text-zinc-300">2. Pasta local do projeto</span>
                       <div className="mt-1.5 flex flex-wrap items-center gap-2">
                         <button
                           type="button"
@@ -837,10 +837,7 @@ function matchesFilter(kind: JobTimelineEventKind, filter: TimelineFilter): bool
   if (filter === "conversation") return kind === "user_message" || kind === "agent_message" || kind === "decision";
   if (filter === "actions") {
     return (
-      kind === "agent_action" ||
-      kind === "stage_started" ||
-      kind === "stage_completed" ||
-      kind === "stage_interrupted"
+      kind === "agent_action" || kind === "stage_started" || kind === "stage_completed" || kind === "stage_interrupted"
     );
   }
   if (filter === "files") return kind === "files_changed";

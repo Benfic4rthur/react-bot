@@ -45,7 +45,7 @@ export function GitHubRepoPicker({
   }, [open]);
 
   const matchedRepo = useMemo(
-    () => (value ? repositories.find((repo) => repo.fullName.toLowerCase() === value.toLowerCase()) ?? null : null),
+    () => (value ? (repositories.find((repo) => repo.fullName.toLowerCase() === value.toLowerCase()) ?? null) : null),
     [value, repositories],
   );
   const effectivePrivate = matchedRepo ? matchedRepo.private : valuePrivate;
@@ -160,7 +160,9 @@ export function GitHubRepoPicker({
                     setOpen(false);
                   }}
                   className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition ${
-                    value === null ? "bg-white/[0.08] text-zinc-100" : "text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-200"
+                    value === null
+                      ? "bg-white/[0.08] text-zinc-100"
+                      : "text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-200"
                   }`}
                 >
                   <span className="inline-flex items-center gap-1.5">
@@ -191,9 +193,7 @@ export function GitHubRepoPicker({
                           setOpen(false);
                         }}
                         className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition ${
-                          selected
-                            ? "bg-white/[0.1] text-white"
-                            : "text-zinc-200 hover:bg-white/[0.05]"
+                          selected ? "bg-white/[0.1] text-white" : "text-zinc-200 hover:bg-white/[0.05]"
                         }`}
                       >
                         <span className="min-w-0 truncate font-mono text-[11px]">{repo.fullName}</span>

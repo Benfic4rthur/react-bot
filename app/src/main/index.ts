@@ -102,14 +102,6 @@ import { creditsIpcHandlers } from "./ipc/credits-handlers";
 import { crmIpcHandlers } from "./ipc/crm-handlers";
 import { customAgentIpcHandlers } from "./ipc/custom-agent-handlers";
 import { customProviderIpcHandlers } from "./ipc/custom-provider-handlers";
-import {
-  appDisplayName,
-  appProtocolScheme,
-  isReactBotApp,
-  windowsAppUserModelId,
-} from "./reactbot-identity";
-import { ReactBotUpdater } from "./reactbot-updater";
-import { jobIpcHandlers } from "./ipc/job-handlers";
 import { registerIpcGroups } from "./ipc/define-ipc-group";
 import { dynamicIslandIpcHandlers } from "./ipc/dynamic-island-handlers";
 import { emailIpcHandlers } from "./ipc/email-handlers";
@@ -120,6 +112,7 @@ import { hostAdminIpcHandlers } from "./ipc/host-admin-handlers";
 import { hostedServerIpcHandlers } from "./ipc/hosted-server-handlers";
 import { hostedSiteIpcHandlers } from "./ipc/hosted-site-handlers";
 import { instanceTransferIpcHandlers } from "./ipc/instance-transfer-handlers";
+import { jobIpcHandlers } from "./ipc/job-handlers";
 import { licenseIpcHandlers } from "./ipc/license-handlers";
 import { linkAccountIpcHandlers } from "./ipc/link-account-handlers";
 import { localServerIpcHandlers } from "./ipc/local-server-handlers";
@@ -187,6 +180,8 @@ import { recoverFromBlockedWindow, recoverFromNewerDatabase } from "./newer-data
 import { removeOrcaPaneEnvironment } from "./orca-pane-environment";
 import { forwardOwnerTransferReloads } from "./owner-transfer-reloads";
 import { flushMainLog, startMainLog } from "./provider-log";
+import { appDisplayName, appProtocolScheme, isReactBotApp, windowsAppUserModelId } from "./reactbot-identity";
+import { ReactBotUpdater } from "./reactbot-updater";
 import { notifyRemoteControlStarted } from "./remote-control-question";
 import { watchRemoteHostDirectory } from "./remote-server-host-directory";
 import { predatesRemoteChatContent } from "./remote-server-summaries";
@@ -1332,6 +1327,7 @@ function registerIpcHandlers({
         currentVersion: app.getVersion(),
         enabled: isReactBotApp() && app.isPackaged,
         isPackaged: app.isPackaged,
+        autoDownload: true,
         execPath: process.execPath,
         requestQuit: () => quitFor("update"),
       });

@@ -1,5 +1,5 @@
 import { type AgentProviderId, isAgentProvider } from "./agent-providers";
-import { isDynamicRecord, isString } from "./runtime-values";
+import { type DynamicRecord, isDynamicRecord, isString } from "./runtime-values";
 
 export const JOB_STAGE_ORDER = [
   "gpt_plan",
@@ -222,7 +222,7 @@ export interface JobTimelineEvent {
   stage: JobStageId | "intake" | null;
   title: string;
   body: string;
-  metadata: Record<string, unknown>;
+  metadata: DynamicRecord;
   createdAt: string;
 }
 
@@ -331,6 +331,7 @@ export type ReactBotUpdatePhase =
   | "up-to-date"
   | "available"
   | "downloading"
+  | "ready-to-install"
   | "installing"
   | "error";
 
@@ -352,7 +353,7 @@ export interface JobPushEvent {
   jobId?: string;
 }
 
-function requireRecord(value: unknown, label: string): Record<string, unknown> {
+function requireRecord(value: unknown, label: string): DynamicRecord {
   if (!isDynamicRecord(value)) throw new Error(`Expected ${label} object.`);
   return value;
 }

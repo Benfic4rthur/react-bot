@@ -1,4 +1,4 @@
-import type { DownloadableProviderId } from "@openbot/contracts/ipc";
+import { type DownloadableProviderId, isDownloadableProvider } from "@openbot/contracts/ipc";
 import type { JobProviderAvailability, JobRoleAssignments, ReactBotUpdateState } from "@openbot/contracts/ipc-jobs";
 import {
   ArrowLeft,
@@ -24,7 +24,6 @@ import {
 import { useRef, useState } from "react";
 import {
   APPROVAL_SOUND_INTERVALS,
-  type ApprovalSoundRepeatMinutes,
   MASCOT_COLORS,
   MASCOT_EXPRESSIONS,
   MASCOT_SHAPES,
@@ -141,9 +140,7 @@ export function ProvidersPanel({
     <div className="flex h-full flex-col bg-[#111214]" data-testid="providers-panel">
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.07] px-7 py-5">
         <div>
-          <h1 className="text-lg font-medium tracking-tight text-zinc-100">
-            Configuração dos agentes e franquias
-          </h1>
+          <h1 className="text-lg font-medium tracking-tight text-zinc-100">Configuração dos agentes e franquias</h1>
           <p className="mt-1 text-sm text-zinc-400">
             Defina o agente padrão de cada etapa do fluxo e acompanhe a franquia restante e autenticação dos provedores.
           </p>
@@ -192,7 +189,8 @@ export function ProvidersPanel({
             <div>
               <h2 className="text-sm font-medium text-zinc-200">Provedores e franquias no OpenBot</h2>
               <p className="text-xs text-zinc-400">
-                Conecte sua conta ou baixe o CLI para usar cada provedor no modo OpenBot real e monitorar a cota restante.
+                Conecte sua conta ou baixe o CLI para usar cada provedor no modo OpenBot real e monitorar a cota
+                restante.
               </p>
             </div>
 
@@ -212,7 +210,7 @@ export function ProvidersPanel({
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-3">
-                        <AgentAvatar role={provider.id} size={40} />
+                        <AgentAvatar agent={provider.id} size={40} />
                         <div className="min-w-0">
                           <h3 className="text-sm font-semibold text-zinc-100">{provider.name}</h3>
                           <p className="text-xs text-zinc-400">{provider.roleLabel}</p>
@@ -307,17 +305,21 @@ export function ProvidersPanel({
                     </div>
 
                     <div className="mt-4 flex flex-wrap items-center gap-2">
-                      {provider.state === "not-installed" && provider.downloadable && (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => onDownload(provider.id as DownloadableProviderId)}
-                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#f3f4f6] px-3 py-2 text-xs font-medium text-[#111214] transition hover:bg-white disabled:opacity-50"
-                        >
-                          <Download className="h-3.5 w-3.5" />
-                          Baixar CLI
-                        </button>
-                      )}
+                      {provider.state === "not-installed" &&
+                        provider.downloadable &&
+                        isDownloadableProvider(provider.id) && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => {
+                              if (isDownloadableProvider(provider.id)) onDownload(provider.id);
+                            }}
+                            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#f3f4f6] px-3 py-2 text-xs font-medium text-[#111214] transition hover:bg-white disabled:opacity-50"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            Baixar CLI
+                          </button>
+                        )}
 
                       {!provider.available && provider.state !== "not-installed" && (
                         <button
@@ -375,8 +377,8 @@ export function ProvidersPanel({
                 <div>
                   <h2 className="text-sm font-medium text-zinc-100">Personalizar rostinhos e cores dos agentes</h2>
                   <p className="text-xs text-zinc-400">
-                    Escolha formato, cor e expressão de cada agente para identificar rápido quem está trabalhando em cada
-                    etapa.
+                    Escolha formato, cor e expressão de cada agente para identificar rápido quem está trabalhando em
+                    cada etapa.
                   </p>
                 </div>
               </div>
@@ -408,18 +410,14 @@ export function ProvidersPanel({
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2.5">
                         <AgentAvatar
-                          role={provider.id}
+                          agent={provider.id}
                           size={40}
                           mood={isPreviewWorking ? "working" : isPreviewAwake ? "idle" : "sleeping"}
                         />
                         <div>
                           <div className="text-xs font-semibold text-zinc-100">{provider.name}</div>
                           <div className="text-[11px] text-zinc-400">
-                            {isPreviewWorking
-                              ? "Trabalhando agora..."
-                              : isPreviewAwake
-                                ? "Acordado"
-                                : "Dormindo (Zzz)"}
+                            {isPreviewWorking ? "Trabalhando agora..." : isPreviewAwake ? "Acordado" : "Dormindo (Zzz)"}
                           </div>
                         </div>
                       </div>
@@ -518,11 +516,7 @@ export function ProvidersPanel({
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5">
-                    <AgentAvatar
-                      role="user"
-                      size={38}
-                      mood={previewState?.target === "user" ? "waiting" : "idle"}
-                    />
+                    <AgentAvatar agent="user" size={38} mood={previewState?.target === "user" ? "waiting" : "idle"} />
                     <div>
                       <div className="text-xs font-semibold text-zinc-100">Você · Aprovação</div>
                       <div className="text-[11px] text-zinc-400">
@@ -533,9 +527,7 @@ export function ProvidersPanel({
                   <button
                     type="button"
                     onClick={() =>
-                      setPreviewState(
-                        previewState?.target === "user" ? null : { target: "user", mood: "waiting" },
-                      )
+                      setPreviewState(previewState?.target === "user" ? null : { target: "user", mood: "waiting" })
                     }
                     className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
                       previewState?.target === "user"
@@ -704,7 +696,9 @@ export function ProvidersPanel({
                   value={soundPref.repeatMinutes}
                   onChange={(event) =>
                     updateApprovalSoundPreference({
-                      repeatMinutes: Number(event.target.value) as ApprovalSoundRepeatMinutes,
+                      repeatMinutes:
+                        APPROVAL_SOUND_INTERVALS.find((option) => option.value === Number(event.target.value))?.value ??
+                        soundPref.repeatMinutes,
                     })
                   }
                   className="rounded-lg border border-white/[0.1] bg-[#18191d] px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-white/25 disabled:opacity-50"
@@ -850,7 +844,7 @@ export function ProvidersPanel({
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => copyUserCode(githubStatus.userCode as string)}
+                    onClick={() => copyUserCode(githubStatus.userCode ?? "")}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#1a1b1f] px-3 py-1.5 text-xs font-medium text-zinc-100 transition hover:bg-[#23252a]"
                   >
                     {copiedCode ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
@@ -908,7 +902,9 @@ export function ProvidersPanel({
                   </div>
                 ) : (
                   <p className="mt-2 text-xs text-zinc-500">
-                    Nenhum repositório liberado ainda. Clique em <strong className="text-zinc-300">Liberar repositórios</strong> para escolher quais repositórios públicos ou privados o ReactBot pode acessar.
+                    Nenhum repositório liberado ainda. Clique em{" "}
+                    <strong className="text-zinc-300">Liberar repositórios</strong> para escolher quais repositórios
+                    públicos ou privados o ReactBot pode acessar.
                   </p>
                 )}
               </div>
@@ -930,34 +926,39 @@ export function ProvidersPanel({
                   )}
                 </div>
                 <p className="mt-1 text-xs leading-relaxed text-zinc-400">
-                  {updateState?.phase === "available"
-                    ? `Nova versão v${updateState.latestVersion} disponível no GitHub. Clique para baixar e atualizar preservando seu ícone na barra de tarefas.`
-                    : updateState?.phase === "downloading"
-                      ? `Baixando atualização v${updateState.latestVersion}${updateState.downloadPercent !== null ? ` (${updateState.downloadPercent}%)` : "..."}`
-                      : updateState?.phase === "installing"
-                        ? `Aplicando atualização v${updateState.latestVersion} e reiniciando...`
-                        : updateState?.phase === "up-to-date"
-                          ? `Você já está na versão mais recente (v${updateState.latestVersion ?? updateState.currentVersion}).`
-                          : updateState?.phase === "checking"
-                            ? "Consultando lançamentos no GitHub..."
-                            : updateState?.phase === "error"
-                              ? (updateState.error ?? "Não foi possível verificar atualizações.")
-                              : "O ReactBot verifica automaticamente novas versões no GitHub e avisa você antes de baixar e instalar."}
+                  {updateState?.phase === "ready-to-install"
+                    ? `Atualização v${updateState.latestVersion} já baixada em segundo plano e pronta para instalar (preservando o ícone na barra de tarefas).`
+                    : updateState?.phase === "available"
+                      ? `Nova versão v${updateState.latestVersion} encontrada no GitHub. O download inicia automaticamente em segundo plano.`
+                      : updateState?.phase === "downloading"
+                        ? `Baixando atualização v${updateState.latestVersion} em segundo plano${updateState.downloadPercent !== null ? ` (${updateState.downloadPercent}%)` : "..."}`
+                        : updateState?.phase === "installing"
+                          ? `Aplicando atualização v${updateState.latestVersion} e reiniciando...`
+                          : updateState?.phase === "up-to-date"
+                            ? `Você já está na versão mais recente (v${updateState.latestVersion ?? updateState.currentVersion}).`
+                            : updateState?.phase === "checking"
+                              ? "Consultando lançamentos no GitHub..."
+                              : updateState?.phase === "error"
+                                ? (updateState.error ?? "Não foi possível verificar atualizações.")
+                                : "O ReactBot verifica automaticamente novas versões no GitHub, baixa em segundo plano e avisa quando estiver pronto para instalar."}
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                {updateState?.phase === "available" && onInstallUpdate && (
-                  <button
-                    type="button"
-                    data-testid="settings-install-update-button"
-                    onClick={onInstallUpdate}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#f3f4f6] px-3.5 py-2 text-xs font-semibold text-[#111214] transition hover:bg-white"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    Baixar e instalar v{updateState.latestVersion}
-                  </button>
-                )}
+                {(updateState?.phase === "available" || updateState?.phase === "ready-to-install") &&
+                  onInstallUpdate && (
+                    <button
+                      type="button"
+                      data-testid="settings-install-update-button"
+                      onClick={onInstallUpdate}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#f3f4f6] px-3.5 py-2 text-xs font-semibold text-[#111214] transition hover:bg-white"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      {updateState.phase === "ready-to-install"
+                        ? `Instalar atualização v${updateState.latestVersion}`
+                        : `Baixar e instalar v${updateState.latestVersion}`}
+                    </button>
+                  )}
                 {onCheckForUpdates && (
                   <button
                     type="button"
@@ -970,9 +971,7 @@ export function ProvidersPanel({
                     onClick={onCheckForUpdates}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#1c1e22] px-3 py-2 text-xs font-medium text-zinc-200 transition hover:bg-[#25282e] disabled:opacity-50"
                   >
-                    <RefreshCw
-                      className={`h-3.5 w-3.5 ${updateState?.phase === "checking" ? "animate-spin" : ""}`}
-                    />
+                    <RefreshCw className={`h-3.5 w-3.5 ${updateState?.phase === "checking" ? "animate-spin" : ""}`} />
                     Verificar atualizações
                   </button>
                 )}

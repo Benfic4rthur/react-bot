@@ -4,16 +4,16 @@ import type { ReactNode } from "react";
 import reactbotMascotUrl from "../assets/reactbot-icon.png";
 import {
   type AgentAppearance,
+  coreProviderForRole,
   type MascotExpression,
   type MascotMood,
   type MascotShape,
-  coreProviderForRole,
   useAgentAppearances,
   useUserAvatar,
 } from "../lib/agent-appearance";
 
 interface AgentAvatarProps {
-  role: JobAgentRole | "reactbot";
+  agent: JobAgentRole | "reactbot";
   size?: number;
   mood?: MascotMood;
   appearanceOverride?: AgentAppearance;
@@ -21,7 +21,7 @@ interface AgentAvatarProps {
 }
 
 export function AgentAvatar({
-  role,
+  agent: role,
   size = 28,
   mood = "idle",
   appearanceOverride,
@@ -43,16 +43,14 @@ export function AgentAvatar({
   }
 
   const coreId = coreProviderForRole(role);
-  if (coreId || appearanceOverride) {
-    const profile = appearanceOverride ?? appearances[coreId!];
+  const profile = appearanceOverride ?? (coreId ? appearances[coreId] : undefined);
+  if (profile) {
     const isWorking = mood === "working";
     const isSleeping = mood === "sleeping";
     const isIdle = mood === "idle" || mood === "waiting";
     return (
       <span
-        data-testid={
-          isWorking ? `avatar-working-${role}` : isSleeping ? `avatar-sleeping-${role}` : undefined
-        }
+        data-testid={isWorking ? `avatar-working-${role}` : isSleeping ? `avatar-sleeping-${role}` : undefined}
         data-mood={mood}
         style={{ width: size, height: size }}
         className={`relative inline-flex shrink-0 items-center justify-center overflow-visible ${className}`}
@@ -72,9 +70,7 @@ export function AgentAvatar({
           viewBox="0 0 36 36"
           fill="none"
           aria-hidden="true"
-          className={`relative shrink-0 ${
-            isWorking ? "rb-avatar-working" : isSleeping ? "rb-avatar-sleeping" : ""
-          }`}
+          className={`relative shrink-0 ${isWorking ? "rb-avatar-working" : isSleeping ? "rb-avatar-sleeping" : ""}`}
         >
           <MascotBody shape={profile.shape} color={profile.color} />
           <g className={isWorking ? "rb-avatar-eyes-working" : isIdle ? "rb-avatar-eyes-idle" : ""}>
@@ -319,12 +315,7 @@ export function ProviderBrandLogo({
       className={`shrink-0 ${className}`}
     >
       {shape.paths.map((path) => (
-        <path
-          key={path.d}
-          d={path.d}
-          opacity={path.opacity}
-          fillRule={path.evenOdd ? "evenodd" : undefined}
-        />
+        <path key={path.d} d={path.d} opacity={path.opacity} fillRule={path.evenOdd ? "evenodd" : undefined} />
       ))}
     </svg>
   );
@@ -369,7 +360,7 @@ export function QuotaRing({
 
   return (
     <div className="relative inline-flex items-center justify-center" style={{ width: size, height: size }}>
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90">
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90" aria-hidden="true">
         <circle
           cx={size / 2}
           cy={size / 2}

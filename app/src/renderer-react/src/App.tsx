@@ -27,12 +27,12 @@ import {
 } from "./lib/github-api";
 import { type JobsApi, resolveDesktopJobsApi } from "./lib/jobs-api";
 import {
+  buildProviderQuotaSummaries,
   CORE_PROVIDERS,
   type CoreProviderId,
+  mergeAccountUsage,
   type ProviderQuotaSummary,
   type ProvidersBridgeApi,
-  buildProviderQuotaSummaries,
-  mergeAccountUsage,
   resolveDesktopProvidersApi,
 } from "./lib/providers-api";
 
@@ -42,20 +42,10 @@ export interface AppProps {
   githubApi?: GitHubBridgeApi;
 }
 
-export function App({
-  api: injectedApi,
-  providersApi: injectedProvidersApi,
-  githubApi: injectedGitHubApi,
-}: AppProps) {
+export function App({ api: injectedApi, providersApi: injectedProvidersApi, githubApi: injectedGitHubApi }: AppProps) {
   const api = injectedApi !== undefined ? injectedApi : resolveDesktopJobsApi();
-  const providersApi = useMemo(
-    () => injectedProvidersApi ?? resolveDesktopProvidersApi(),
-    [injectedProvidersApi],
-  );
-  const githubApi = useMemo(
-    () => injectedGitHubApi ?? resolveDesktopGitHubApi(),
-    [injectedGitHubApi],
-  );
+  const providersApi = useMemo(() => injectedProvidersApi ?? resolveDesktopProvidersApi(), [injectedProvidersApi]);
+  const githubApi = useMemo(() => injectedGitHubApi ?? resolveDesktopGitHubApi(), [injectedGitHubApi]);
 
   const [workspace, setWorkspace] = useState<JobWorkspaceOverview>({
     projects: [],
@@ -76,7 +66,8 @@ export function App({
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [updateState, setUpdateState] = useState<ReactBotUpdateState | null>(null);
-  const [updateDismissedVersion, setUpdateDismissedVersion] = useState<string | null>(null);
+  const [updatePromptSnoozed, setUpdatePromptSnoozed] = useState(false);
+  const snoozeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const latestStatusRef = useRef<AgentStatus | null>(null);
   const latestUsageRef = useRef<AccountUsage | null>(null);
@@ -159,8 +150,7 @@ export function App({
       } else {
         setGitHubRepositories([]);
       }
-    } catch {
-    }
+    } catch {}
   }, [githubApi]);
 
   const loadJob = useCallback(
@@ -230,9 +220,7 @@ export function App({
   }, [api, activeJobId, loadWorkspace, loadJob]);
 
   useEffect(() => {
-    const awaitingIds = workspace.jobs
-      .filter((job) => job.status === "awaiting_approval")
-      .map((job) => job.id);
+    const awaitingIds = workspace.jobs.filter((job) => job.status === "awaiting_approval").map((job) => job.id);
     const prev = seenAwaitingApprovalRef.current;
     const newlyAwaiting = awaitingIds.some((id) => !prev.has(id));
     seenAwaitingApprovalRef.current = new Set(awaitingIds);
@@ -355,12 +343,31 @@ export function App({
     }
   }
 
+  useEffect(() => {
+    return () => {
+      if (snoozeTimerRef.current) clearTimeout(snoozeTimerRef.current);
+    };
+  }, []);
+
+  function snoozeUpdatePrompt() {
+    setUpdatePromptSnoozed(true);
+    if (snoozeTimerRef.current) clearTimeout(snoozeTimerRef.current);
+    snoozeTimerRef.current = setTimeout(() => {
+      snoozeTimerRef.current = null;
+      setUpdatePromptSnoozed(false);
+    }, 20 * 60_000);
+  }
+
   async function handleCheckForUpdates(): Promise<void> {
     if (!api?.checkForUpdates) return;
     try {
       const next = await api.checkForUpdates();
       setUpdateState(next);
-      setUpdateDismissedVersion(null);
+      setUpdatePromptSnoozed(false);
+      if (snoozeTimerRef.current) {
+        clearTimeout(snoozeTimerRef.current);
+        snoozeTimerRef.current = null;
+      }
     } catch (error) {
       setErrorMessage(toErrorMessage(error));
     }
@@ -427,45 +434,44 @@ export function App({
       <div className="flex min-w-0 flex-1 flex-col">
         {updateState &&
           (updateState.phase === "available" ||
-            updateState.phase === "downloading" ||
+            updateState.phase === "ready-to-install" ||
             updateState.phase === "installing") &&
-          updateDismissedVersion !== updateState.latestVersion && (
+          (!updatePromptSnoozed || updateState.phase === "installing") && (
             <div
               data-testid="update-available-banner"
               className="flex flex-wrap items-center justify-between gap-3 border-b border-blue-500/30 bg-blue-950/55 px-5 py-2.5 text-xs text-blue-100"
             >
               <div className="flex min-w-0 items-center gap-2.5">
-                {updateState.phase === "downloading" || updateState.phase === "installing" ? (
+                {updateState.phase === "installing" ? (
                   <RefreshCw className="h-4 w-4 shrink-0 animate-spin text-blue-300" />
                 ) : (
                   <Download className="h-4 w-4 shrink-0 text-blue-300" />
                 )}
                 <div className="min-w-0">
+                  {updateState.phase === "ready-to-install" && (
+                    <span>
+                      Atualização <strong className="font-semibold text-white">v{updateState.latestVersion}</strong>{" "}
+                      baixada e pronta (você está na v{updateState.currentVersion}). Deseja instalar agora?
+                    </span>
+                  )}
                   {updateState.phase === "available" && (
                     <span>
                       Nova versão do ReactBot disponível:{" "}
-                      <strong className="font-semibold text-white">v{updateState.latestVersion}</strong> (você está na
-                      v{updateState.currentVersion}). Deseja baixar e instalar agora?
-                    </span>
-                  )}
-                  {updateState.phase === "downloading" && (
-                    <span>
-                      Baixando atualização{" "}
-                      <strong className="font-semibold text-white">v{updateState.latestVersion}</strong>
-                      {updateState.downloadPercent !== null ? ` · ${updateState.downloadPercent}%` : "..."}
+                      <strong className="font-semibold text-white">v{updateState.latestVersion}</strong> (você está na v
+                      {updateState.currentVersion}). Deseja atualizar agora?
                     </span>
                   )}
                   {updateState.phase === "installing" && (
                     <span>
                       Aplicando atualização{" "}
-                      <strong className="font-semibold text-white">v{updateState.latestVersion}</strong> e reiniciando
-                      o ReactBot...
+                      <strong className="font-semibold text-white">v{updateState.latestVersion}</strong> e reiniciando o
+                      ReactBot...
                     </span>
                   )}
                 </div>
               </div>
 
-              {updateState.phase === "available" && (
+              {(updateState.phase === "available" || updateState.phase === "ready-to-install") && (
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -474,24 +480,16 @@ export function App({
                     className="inline-flex items-center gap-1.5 rounded-lg bg-[#f3f4f6] px-3 py-1.5 text-xs font-semibold text-[#111214] transition hover:bg-white"
                   >
                     <Download className="h-3.5 w-3.5" />
-                    Baixar e instalar
+                    {updateState.phase === "ready-to-install" ? "Instalar agora" : "Baixar e instalar"}
                   </button>
                   <button
                     type="button"
-                    onClick={() => setUpdateDismissedVersion(updateState.latestVersion)}
+                    data-testid="snooze-update-button"
+                    onClick={snoozeUpdatePrompt}
                     className="rounded-lg border border-blue-400/25 px-2.5 py-1.5 text-xs text-blue-200 transition hover:bg-blue-400/10"
                   >
-                    Depois
+                    Agora não (20 min)
                   </button>
-                </div>
-              )}
-
-              {updateState.phase === "downloading" && updateState.downloadPercent !== null && (
-                <div className="h-1.5 w-36 overflow-hidden rounded-full bg-white/15">
-                  <div
-                    className="h-full rounded-full bg-blue-400 transition-all"
-                    style={{ width: `${updateState.downloadPercent}%` }}
-                  />
                 </div>
               )}
             </div>
@@ -528,18 +526,12 @@ export function App({
               updateState={updateState}
               onCheckForUpdates={() => void handleCheckForUpdates()}
               onInstallUpdate={() => void handleDownloadAndInstallUpdate()}
-              onRefresh={() =>
-                void runProviderAction("refresh", () => providersApi.refreshProviders())
-              }
-              onConnect={(provider) =>
-                void runProviderAction(provider, () => providersApi.connectProvider(provider))
-              }
+              onRefresh={() => void runProviderAction("refresh", () => providersApi.refreshProviders())}
+              onConnect={(provider) => void runProviderAction(provider, () => providersApi.connectProvider(provider))}
               onToggleOn={(provider, on) =>
                 void runProviderAction(provider, () => providersApi.setProviderOn(provider, on))
               }
-              onSignOut={(provider) =>
-                void runProviderAction(provider, () => providersApi.signOutProvider(provider))
-              }
+              onSignOut={(provider) => void runProviderAction(provider, () => providersApi.signOutProvider(provider))}
               onDownload={(provider: DownloadableProviderId) =>
                 void runProviderAction(provider === "codex" ? "codex" : "claude", () =>
                   providersApi.downloadRuntime(provider),
@@ -561,6 +553,7 @@ export function App({
               githubStatus={githubStatus}
               githubRepositories={githubRepositories}
               githubBusy={githubBusy}
+              updateState={updateState}
               busy={busy}
               onBack={() => {
                 setActiveJobId(null);
@@ -586,9 +579,7 @@ export function App({
                 )
               }
               onChangeRoles={(roleAssignments) => {
-                setActiveJob((prev) =>
-                  prev ? { ...prev, job: { ...prev.job, roleAssignments } } : prev,
-                );
+                setActiveJob((prev) => (prev ? { ...prev, job: { ...prev.job, roleAssignments } } : prev));
                 void runAction(
                   () => api.setJobRoleAssignments({ jobId: activeJob.job.id, roleAssignments }),
                   (detail) => {
@@ -678,6 +669,7 @@ export function App({
                 void loadProviders();
                 void loadGitHub();
               }}
+              onInstallUpdate={() => void handleDownloadAndInstallUpdate()}
               onDeleteJob={() =>
                 void runAction(
                   () => api.deleteJob(activeJob.job.id),
@@ -698,6 +690,7 @@ export function App({
               githubStatus={githubStatus}
               githubRepositories={githubRepositories}
               githubBusy={githubBusy}
+              updateState={updateState}
               selectedProjectId={selectedProjectId}
               busy={busy}
               onSelectProject={setSelectedProjectId}
@@ -722,6 +715,7 @@ export function App({
                 void loadWorkspace();
                 void loadGitHub();
               }}
+              onInstallUpdate={() => void handleDownloadAndInstallUpdate()}
               onSetProjectGitHubRepo={(projectId, repoFullName, repoPrivate) =>
                 void runAction(
                   () => api.setProjectGitHubRepo({ projectId, repoFullName, repoPrivate }),

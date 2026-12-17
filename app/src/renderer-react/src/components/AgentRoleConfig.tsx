@@ -6,7 +6,7 @@ import {
   type JobWorkflowRole,
 } from "@openbot/contracts/ipc-jobs";
 import { AlertTriangle, RotateCcw } from "lucide-react";
-import { ROLE_META, providerLabel } from "../lib/stage-meta";
+import { providerLabel, ROLE_META } from "../lib/stage-meta";
 import { AgentAvatar } from "./AgentAvatar";
 
 interface AgentRoleConfigProps {
@@ -75,19 +75,14 @@ export function AgentRoleConfig({
             <div
               key={item.role}
               className={`rounded-xl border p-3 transition ${
-                unavailable
-                  ? "border-rose-500/40 bg-rose-950/20"
-                  : "border-white/[0.07] bg-[#121316]"
+                unavailable ? "border-rose-500/40 bg-rose-950/20" : "border-white/[0.07] bg-[#121316]"
               }`}
             >
               <div className="flex items-center justify-between gap-2">
-                <label
-                  htmlFor={`${testIdPrefix}-${item.role}`}
-                  className="text-xs font-medium text-zinc-200"
-                >
+                <label htmlFor={`${testIdPrefix}-${item.role}`} className="text-xs font-medium text-zinc-200">
                   {item.title}
                 </label>
-                <AgentAvatar role={selectedId} size={20} />
+                <AgentAvatar agent={selectedId} size={20} />
               </div>
 
               {!compact && <p className="mt-0.5 text-[11px] text-zinc-500">{item.description}</p>}

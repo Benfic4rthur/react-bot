@@ -80,9 +80,7 @@ export function DeleteJobDialog({ job, busy = false, onCancel, onConfirm }: Dele
             data-testid="confirm-delete-job-button"
             onClick={() => onConfirm(job.id)}
             className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition disabled:opacity-50 ${
-              isImportant
-                ? "bg-rose-500 text-white hover:bg-rose-400"
-                : "bg-rose-500/90 text-white hover:bg-rose-500"
+              isImportant ? "bg-rose-500 text-white hover:bg-rose-400" : "bg-rose-500/90 text-white hover:bg-rose-500"
             }`}
           >
             <Trash2 className="h-3.5 w-3.5" />

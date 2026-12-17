@@ -387,7 +387,9 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
         expect(screen.getByTestId("pick-folder-button")).toBeEnabled();
       });
 
-      fireEvent.change(screen.getByTestId("intake-task-input"), { target: { value: "Subir entrega pro repo privado" } });
+      fireEvent.change(screen.getByTestId("intake-task-input"), {
+        target: { value: "Subir entrega pro repo privado" },
+      });
       fireEvent.click(screen.getByTestId("pick-folder-button"));
       await waitFor(() => {
         expect(screen.getByTestId("selected-folder-path").textContent).toContain("sample-github");
@@ -482,11 +484,12 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
 
       const banner = await screen.findByTestId("update-available-banner");
       expect(banner).toHaveTextContent("v0.91.2");
+      expect(screen.getByTestId("app-version-badge")).toHaveTextContent("(v0.91.1)");
 
       fireEvent.click(screen.getByTestId("install-update-now-button"));
       await waitFor(() => {
         expect(installTriggered).toBe(true);
-        expect(screen.getByTestId("update-available-banner")).toHaveTextContent("45%");
+        expect(screen.getByTestId("header-update-downloading")).toHaveTextContent("45%");
       });
     } finally {
       await service.dispose();

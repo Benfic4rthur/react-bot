@@ -1,4 +1,9 @@
-import type { JobProjectSummary, JobRoleAssignments, JobSummary } from "@openbot/contracts/ipc-jobs";
+import type {
+  JobProjectSummary,
+  JobRoleAssignments,
+  JobSummary,
+  ReactBotUpdateState,
+} from "@openbot/contracts/ipc-jobs";
 import {
   ArrowRight,
   Clock,
@@ -22,16 +27,17 @@ import {
   quotaToneColor,
 } from "../lib/providers-api";
 import {
-  PIPELINE_STAGES,
-  STATUS_META,
   actorForStage,
   formatShortTime,
+  PIPELINE_STAGES,
   providerLabel,
+  STATUS_META,
   stageLabel,
 } from "../lib/stage-meta";
 import { AgentAvatar, QuotaRing } from "./AgentAvatar";
 import { DeleteJobDialog } from "./DeleteJobDialog";
 import { GitHubMark, GitHubRepoPicker } from "./GitHubRepoPicker";
+import { UpdateHeaderControl } from "./UpdateHeaderControl";
 
 interface WorkspaceHomeProps {
   projects: JobProjectSummary[];
@@ -41,6 +47,7 @@ interface WorkspaceHomeProps {
   githubStatus: GitHubConnectorStatus;
   githubRepositories: GitHubConnectorRepository[];
   githubBusy: boolean;
+  updateState?: ReactBotUpdateState | null;
   selectedProjectId: string | null;
   busy: boolean;
   onSelectProject: (projectId: string | null) => void;
@@ -48,6 +55,7 @@ interface WorkspaceHomeProps {
   onOpenJob: (jobId: string) => void;
   onDeleteJob: (jobId: string) => void;
   onOpenProviders: (focus?: CoreProviderId) => void;
+  onInstallUpdate?: () => void;
   onSetProjectGitHubRepo: (projectId: string, repoFullName: string | null, repoPrivate: boolean | null) => void;
   onRefreshGitHubRepos: () => void;
   onRefresh: () => void;
@@ -63,6 +71,7 @@ export function WorkspaceHome({
   githubStatus,
   githubRepositories,
   githubBusy,
+  updateState = null,
   selectedProjectId,
   busy,
   onSelectProject,
@@ -70,6 +79,7 @@ export function WorkspaceHome({
   onOpenJob,
   onDeleteJob,
   onOpenProviders,
+  onInstallUpdate,
   onSetProjectGitHubRepo,
   onRefreshGitHubRepos,
   onRefresh,
@@ -103,7 +113,7 @@ export function WorkspaceHome({
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const selectedProject = selectedProjectId
-    ? projects.find((project) => project.id === selectedProjectId) ?? null
+    ? (projects.find((project) => project.id === selectedProjectId) ?? null)
     : null;
 
   const filteredProjects = normalizedQuery
@@ -121,7 +131,8 @@ export function WorkspaceHome({
     }
     if (filterTab === "approval" && job.status !== "awaiting_approval") return false;
     if (normalizedQuery) {
-      const hay = `${job.title} ${job.projectName ?? ""} ${job.projectPath ?? ""} ${job.lastEventPreview ?? ""}`.toLowerCase();
+      const hay =
+        `${job.title} ${job.projectName ?? ""} ${job.projectPath ?? ""} ${job.lastEventPreview ?? ""}`.toLowerCase();
       if (!hay.includes(normalizedQuery)) return false;
     }
     return true;
@@ -191,9 +202,7 @@ export function WorkspaceHome({
             onClick={() => onSelectProject(null)}
             data-testid="project-filter-all"
             className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-medium transition ${
-              selectedProjectId === null
-                ? "bg-white/[0.09] text-white"
-                : "text-zinc-300 hover:bg-white/[0.04]"
+              selectedProjectId === null ? "bg-white/[0.09] text-white" : "text-zinc-300 hover:bg-white/[0.04]"
             }`}
           >
             <span className="inline-flex items-center gap-2.5">
@@ -226,11 +235,7 @@ export function WorkspaceHome({
                       : "border-transparent bg-transparent hover:bg-white/[0.04]"
                   }`}
                 >
-                  <button
-                    type="button"
-                    onClick={() => onSelectProject(project.id)}
-                    className="w-full text-left"
-                  >
+                  <button type="button" onClick={() => onSelectProject(project.id)} className="w-full text-left">
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex min-w-0 items-center gap-2.5 text-sm font-medium text-zinc-100">
                         <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#23262e] text-xs font-semibold text-blue-300">
@@ -250,7 +255,9 @@ export function WorkspaceHome({
                         <GitHubMark className="h-3 w-3 shrink-0 text-zinc-400" />
                         <span className="truncate font-mono">{project.githubRepoFullName}</span>
                         {project.githubRepoPrivate === true && <Lock className="h-2.5 w-2.5 shrink-0 text-amber-300" />}
-                        {project.githubRepoPrivate === false && <Globe className="h-2.5 w-2.5 shrink-0 text-emerald-300" />}
+                        {project.githubRepoPrivate === false && (
+                          <Globe className="h-2.5 w-2.5 shrink-0 text-emerald-300" />
+                        )}
                       </div>
                     )}
                   </button>
@@ -296,7 +303,7 @@ export function WorkspaceHome({
                       className="group flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition hover:bg-white/[0.06]"
                     >
                       <AgentAvatar
-                        role={stageActor}
+                        agent={stageActor}
                         size={20}
                         mood={job.status === "running" || job.githubPublishStatus === "publishing" ? "working" : "idle"}
                       />
@@ -321,11 +328,21 @@ export function WorkspaceHome({
       <main className="flex min-h-0 flex-col bg-[#111214]">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.07] px-6 py-3.5">
           <div className="flex items-center gap-3">
-            <AgentAvatar role="reactbot" size={28} />
+            <AgentAvatar agent="reactbot" size={28} />
             <div>
-              <h1 className="text-sm font-semibold tracking-tight text-zinc-100">
-                {selectedProject ? `ReactBot · ${selectedProject.name}` : "ReactBot · Projetos e Trabalhos"}
-              </h1>
+              <div className="flex items-center gap-2">
+                <h1 className="text-sm font-semibold tracking-tight text-zinc-100">
+                  {selectedProject ? `ReactBot · ${selectedProject.name}` : "ReactBot · Projetos e Trabalhos"}
+                </h1>
+                {updateState?.currentVersion && (
+                  <span
+                    data-testid="app-version-badge"
+                    className="rounded-md border border-white/[0.08] bg-white/[0.04] px-1.5 py-0.5 font-mono text-[11px] font-medium text-zinc-400"
+                  >
+                    (v{updateState.currentVersion})
+                  </span>
+                )}
+              </div>
               <p className="text-xs text-zinc-400">
                 {selectedProject
                   ? selectedProject.folderPath
@@ -335,6 +352,8 @@ export function WorkspaceHome({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {onInstallUpdate && <UpdateHeaderControl updateState={updateState} onInstallUpdate={onInstallUpdate} />}
+
             {selectedProject && (
               <GitHubRepoPicker
                 value={selectedProject.githubRepoFullName}
@@ -393,11 +412,7 @@ export function WorkspaceHome({
                   >
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex min-w-0 items-center gap-3">
-                        <AgentAvatar
-                          role={provider.id}
-                          size={36}
-                          mood={isProviderWorking ? "working" : "sleeping"}
-                        />
+                        <AgentAvatar agent={provider.id} size={36} mood={isProviderWorking ? "working" : "sleeping"} />
                         <div className="min-w-0">
                           <div className="truncate text-sm font-medium text-zinc-100">{provider.name}</div>
                           <div className="truncate text-[11px] text-zinc-400">
@@ -453,7 +468,7 @@ export function WorkspaceHome({
                       <p className="mt-3 border-t border-white/[0.06] pt-2.5 text-[11px] text-zinc-500">
                         {provider.available
                           ? "Clique para consultar ou atualizar franquias."
-                          : provider.message ?? "Clique para conectar ou verificar este provedor."}
+                          : (provider.message ?? "Clique para conectar ou verificar este provedor.")}
                       </p>
                     )}
                   </button>
@@ -465,7 +480,7 @@ export function WorkspaceHome({
               <section className="rounded-2xl border border-white/[0.08] bg-[#16171b] p-8">
                 <div className="flex flex-col items-start gap-6 md:flex-row md:items-center md:justify-between">
                   <div className="flex items-start gap-4">
-                    <AgentAvatar role="reactbot" size={56} className="shadow-lg" />
+                    <AgentAvatar agent="reactbot" size={56} className="shadow-lg" />
                     <div>
                       <h2 className="text-lg font-medium tracking-tight text-zinc-100">
                         {selectedProject
@@ -504,12 +519,9 @@ export function WorkspaceHome({
                   {PIPELINE_STAGES.map((stage) => {
                     const actor = actorForStage(stage.id, defaultRoleAssignments);
                     return (
-                      <div
-                        key={stage.id}
-                        className="rounded-xl border border-white/[0.06] bg-[#121316] p-3"
-                      >
+                      <div key={stage.id} className="rounded-xl border border-white/[0.06] bg-[#121316] p-3">
                         <div className="flex items-center gap-2">
-                          <AgentAvatar role={actor} size={22} />
+                          <AgentAvatar agent={actor} size={22} />
                           <span className="truncate text-xs font-medium text-zinc-200">{stage.shortLabel}</span>
                         </div>
                         <p className="mt-1.5 truncate text-[11px] text-zinc-400">{providerLabel(actor)}</p>
@@ -522,7 +534,8 @@ export function WorkspaceHome({
               <section className="space-y-3">
                 <div className="flex items-center justify-between">
                   <h2 className="text-sm font-medium text-zinc-300">
-                    {selectedProject ? `Trabalhos em ${selectedProject.name}` : "Trabalhos recentes"} ({visibleJobs.length})
+                    {selectedProject ? `Trabalhos em ${selectedProject.name}` : "Trabalhos recentes"} (
+                    {visibleJobs.length})
                   </h2>
                 </div>
 
@@ -571,9 +584,13 @@ export function WorkspaceHome({
                         <div className="mt-auto flex items-center justify-between gap-3 pt-4 text-xs text-zinc-500">
                           <span className="inline-flex items-center gap-2">
                             <AgentAvatar
-                              role={stageActor}
+                              agent={stageActor}
                               size={20}
-                              mood={job.status === "running" || job.githubPublishStatus === "publishing" ? "working" : "idle"}
+                              mood={
+                                job.status === "running" || job.githubPublishStatus === "publishing"
+                                  ? "working"
+                                  : "idle"
+                              }
                             />
                             <Clock className="h-3 w-3" />
                             {formatShortTime(job.updatedAt)} · {stageLabel(job.currentStage)}
@@ -600,6 +617,9 @@ export function WorkspaceHome({
           style={{ left: contextMenu.x, top: contextMenu.y }}
           className="fixed z-50 w-48 rounded-xl border border-white/[0.12] bg-[#181a1f] p-1.5 shadow-2xl"
           onClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") setContextMenu(null);
+          }}
         >
           <button
             type="button"

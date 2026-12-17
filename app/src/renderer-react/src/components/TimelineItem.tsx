@@ -1,9 +1,4 @@
-import type {
-  JobChangedFile,
-  JobReviewReport,
-  JobTestResult,
-  JobTimelineEvent,
-} from "@openbot/contracts/ipc-jobs";
+import type { JobChangedFile, JobReviewReport, JobTestResult, JobTimelineEvent } from "@openbot/contracts/ipc-jobs";
 import {
   CheckCircle2,
   ChevronDown,
@@ -56,7 +51,7 @@ export function TimelineItem({ event }: TimelineItemProps) {
         className="flex items-start gap-3 rounded-xl border border-white/[0.06] bg-[#151619] px-3.5 py-2.5 text-xs"
         data-testid={`timeline-event-${event.kind}`}
       >
-        <AgentAvatar role={event.actor} size={22} className="mt-0.5" />
+        <AgentAvatar agent={event.actor} size={22} className="mt-0.5" />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <Wrench className="h-3.5 w-3.5 text-zinc-500" />
@@ -79,7 +74,7 @@ export function TimelineItem({ event }: TimelineItemProps) {
         data-testid={`timeline-event-${event.kind}`}
       >
         <div className="flex flex-wrap items-center gap-2.5">
-          <AgentAvatar role={event.actor} size={24} />
+          <AgentAvatar agent={event.actor} size={24} />
           <FileCode2 className="h-4 w-4 text-violet-300" />
           <h4 className="text-sm font-medium text-zinc-100">{event.title}</h4>
           <span className="ml-auto text-[11px] text-zinc-500">{formatShortTime(event.createdAt)}</span>
@@ -134,7 +129,7 @@ export function TimelineItem({ event }: TimelineItemProps) {
         data-testid={`timeline-event-${event.kind}`}
       >
         <div className="flex flex-wrap items-center gap-2.5">
-          <AgentAvatar role={event.actor} size={24} />
+          <AgentAvatar agent={event.actor} size={24} />
           <Terminal className={`h-4 w-4 ${passed ? "text-emerald-300" : "text-rose-300"}`} />
           <h4 className="text-sm font-medium text-zinc-100">{event.title}</h4>
           <span className="ml-auto font-mono text-[11px] text-zinc-400">
@@ -156,7 +151,7 @@ export function TimelineItem({ event }: TimelineItemProps) {
         data-testid={`timeline-event-${event.kind}`}
       >
         <div className="flex flex-wrap items-center gap-2.5">
-          <AgentAvatar role={event.actor} size={24} />
+          <AgentAvatar agent={event.actor} size={24} />
           <ShieldCheck className={`h-4 w-4 ${clean ? "text-teal-300" : "text-amber-300"}`} />
           <span className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${actor.pillClass}`}>
             {actor.label}
@@ -209,8 +204,10 @@ export function TimelineItem({ event }: TimelineItemProps) {
   return (
     <article className={`rounded-2xl border p-4 ${cardSurface}`} data-testid={`timeline-event-${event.kind}`}>
       <div className="flex flex-wrap items-center gap-2.5">
-        <AgentAvatar role={event.actor} size={24} />
-        <span className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${actor.pillClass}`}>{actor.label}</span>
+        <AgentAvatar agent={event.actor} size={24} />
+        <span className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${actor.pillClass}`}>
+          {actor.label}
+        </span>
         {event.kind === "decision" && <GitBranch className="h-3.5 w-3.5 text-zinc-400" />}
         {event.kind === "stage_interrupted" && <PauseCircle className="h-3.5 w-3.5 text-orange-300" />}
         {event.kind === "approval_response" && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" />}

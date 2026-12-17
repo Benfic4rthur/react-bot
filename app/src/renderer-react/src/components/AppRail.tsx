@@ -1,5 +1,10 @@
 import { FolderKanban, Plus, Settings } from "lucide-react";
-import { type CoreProviderId, type ProviderQuotaSummary, providerStateLabel, quotaToneColor } from "../lib/providers-api";
+import {
+  type CoreProviderId,
+  type ProviderQuotaSummary,
+  providerStateLabel,
+  quotaToneColor,
+} from "../lib/providers-api";
 import { AgentAvatar, ProviderBrandLogo, QuotaRing } from "./AgentAvatar";
 
 interface AppRailProps {
@@ -10,13 +15,7 @@ interface AppRailProps {
   onCreateJob: () => void;
 }
 
-export function AppRail({
-  activeSection,
-  providers,
-  onOpenWorkspace,
-  onOpenProviders,
-  onCreateJob,
-}: AppRailProps) {
+export function AppRail({ activeSection, providers, onOpenWorkspace, onOpenProviders, onCreateJob }: AppRailProps) {
   return (
     <nav
       aria-label="Navegação principal"
@@ -29,7 +28,7 @@ export function AppRail({
           title="ReactBot — Projetos e Trabalhos"
           className="rounded-xl p-1 transition hover:bg-white/[0.06]"
         >
-          <AgentAvatar role="reactbot" size={32} />
+          <AgentAvatar agent="reactbot" size={32} />
         </button>
 
         <div className="my-1 h-px w-6 bg-white/[0.08]" />
@@ -81,7 +80,10 @@ export function AppRail({
             provider.windows.length > 0
               ? provider.windows
                   .slice(0, 3)
-                  .map((win) => `${win.shortLabel}: ${win.remainingPercent}% livre${win.resetText ? ` (${win.resetText})` : ""}`)
+                  .map(
+                    (win) =>
+                      `${win.shortLabel}: ${win.remainingPercent}% livre${win.resetText ? ` (${win.resetText})` : ""}`,
+                  )
                   .join(" · ")
               : providerStateLabel(provider);
           return (

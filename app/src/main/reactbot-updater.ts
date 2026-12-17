@@ -4,9 +4,10 @@ import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { ReactBotUpdateState } from "@openbot/contracts/ipc-jobs";
+import { isDynamicRecord, isNumber, isString, isValueArray } from "@openbot/contracts/runtime-values";
 
 const DEFAULT_GITHUB_REPO = "Benfic4rthur/react-bot";
-const STARTUP_CHECK_DELAY_MS = 12_000;
+const STARTUP_CHECK_DELAY_MS = 10_000;
 const PERIODIC_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1_000;
 
 interface GitHubReleaseAsset {
@@ -20,9 +21,42 @@ interface GitHubLatestRelease {
   name?: string;
   body?: string;
   html_url?: string;
-  draft?: boolean;
-  prerelease?: boolean;
   assets?: GitHubReleaseAsset[];
+}
+
+function optionalText(value: unknown): string | undefined {
+  return isString(value) ? value : undefined;
+}
+
+function parseGitHubReleaseAssets(value: unknown): GitHubReleaseAsset[] {
+  if (!isValueArray(value)) return [];
+  const assets: GitHubReleaseAsset[] = [];
+  for (const item of value) {
+    if (!isDynamicRecord(item)) continue;
+    const name = optionalText(item.name);
+    const url = optionalText(item.browser_download_url);
+    if (!name || !url) continue;
+    assets.push({ name, browser_download_url: url, size: isNumber(item.size) ? item.size : undefined });
+  }
+  return assets;
+}
+
+function parseGitHubLatestRelease(value: unknown): GitHubLatestRelease {
+  if (!isDynamicRecord(value)) throw new Error("Resposta inválida do GitHub ao consultar atualizações.");
+  return {
+    tag_name: optionalText(value.tag_name),
+    name: optionalText(value.name),
+    body: optionalText(value.body),
+    html_url: optionalText(value.html_url),
+    assets: parseGitHubReleaseAssets(value.assets),
+  };
+}
+
+interface DownloadedUpdate {
+  version: string;
+  updateDir: string;
+  filePath: string;
+  assetKind: "zip" | "installer";
 }
 
 export interface ReactBotUpdaterOptions {
@@ -30,6 +64,7 @@ export interface ReactBotUpdaterOptions {
   enabled: boolean;
   isPackaged: boolean;
   execPath: string;
+  autoDownload?: boolean;
   repo?: string;
   fetchImpl?: typeof fetch;
   requestQuit?: () => void;
@@ -89,6 +124,7 @@ export class ReactBotUpdater {
   readonly #enabled: boolean;
   readonly #isPackaged: boolean;
   readonly #execPath: string;
+  readonly #autoDownload: boolean;
   readonly #repo: string;
   readonly #fetch: typeof fetch;
   readonly #requestQuit: () => void;
@@ -98,9 +134,11 @@ export class ReactBotUpdater {
   #pendingDownloadUrl: string | null = null;
   #pendingAssetName: string | null = null;
   #pendingAssetKind: "zip" | "installer" | null = null;
+  #downloaded: DownloadedUpdate | null = null;
   #startupTimer: ReturnType<typeof setTimeout> | null = null;
   #periodicTimer: ReturnType<typeof setInterval> | null = null;
   #checkInFlight: Promise<ReactBotUpdateState> | null = null;
+  #downloadInFlight: Promise<DownloadedUpdate | null> | null = null;
   #installInFlight = false;
 
   constructor(options: ReactBotUpdaterOptions) {
@@ -108,6 +146,7 @@ export class ReactBotUpdater {
     this.#enabled = options.enabled;
     this.#isPackaged = options.isPackaged;
     this.#execPath = options.execPath;
+    this.#autoDownload = options.autoDownload ?? false;
     this.#repo = options.repo ?? DEFAULT_GITHUB_REPO;
     this.#fetch = options.fetchImpl ?? fetch;
     this.#requestQuit = options.requestQuit ?? (() => undefined);
@@ -166,14 +205,13 @@ export class ReactBotUpdater {
     for (const listener of this.#listeners) {
       try {
         listener(snapshot);
-      } catch {
-      }
+      } catch {}
     }
     return snapshot;
   }
 
   async checkForUpdates(): Promise<ReactBotUpdateState> {
-    if (this.#installInFlight) return this.getState();
+    if (this.#installInFlight || this.#downloadInFlight) return this.getState();
     if (this.#checkInFlight) return this.#checkInFlight;
 
     const work = this.#runCheck().finally(() => {
@@ -184,7 +222,7 @@ export class ReactBotUpdater {
   }
 
   async #runCheck(): Promise<ReactBotUpdateState> {
-    this.#setState({ phase: "checking", error: null, downloadPercent: null });
+    this.#setState({ phase: "checking", error: null });
     try {
       const response = await this.#fetch(`https://api.github.com/repos/${this.#repo}/releases/latest`, {
         headers: {
@@ -195,7 +233,7 @@ export class ReactBotUpdater {
       if (!response.ok) {
         throw new Error(`Falha ao consultar atualizações no GitHub (HTTP ${response.status}).`);
       }
-      const release = (await response.json()) as GitHubLatestRelease;
+      const release = parseGitHubLatestRelease(await response.json());
       const latestTag = release.tag_name?.trim();
       if (!latestTag) {
         return this.#setState({
@@ -218,6 +256,7 @@ export class ReactBotUpdater {
           releaseNotes: release.body ?? null,
           releaseUrl: release.html_url ?? `https://github.com/${this.#repo}/releases/latest`,
           assetKind: null,
+          downloadPercent: null,
           checkedAt,
           error: null,
         });
@@ -232,7 +271,25 @@ export class ReactBotUpdater {
       this.#pendingAssetName = chosen.asset.name;
       this.#pendingAssetKind = chosen.kind;
 
-      return this.#setState({
+      if (this.#downloaded && this.#downloaded.version === latestVersion) {
+        const exists = await stat(this.#downloaded.filePath).catch(() => null);
+        if (exists && exists.size >= 1024) {
+          return this.#setState({
+            phase: "ready-to-install",
+            latestVersion,
+            releaseTitle: release.name ?? `ReactBot v${latestVersion}`,
+            releaseNotes: release.body ?? null,
+            releaseUrl: release.html_url ?? `https://github.com/${this.#repo}/releases/tag/${latestTag}`,
+            downloadPercent: 100,
+            assetKind: this.#downloaded.assetKind,
+            checkedAt,
+            error: null,
+          });
+        }
+        this.#downloaded = null;
+      }
+
+      const nextState = this.#setState({
         phase: "available",
         latestVersion,
         releaseTitle: release.name ?? `ReactBot v${latestVersion}`,
@@ -243,6 +300,12 @@ export class ReactBotUpdater {
         checkedAt,
         error: null,
       });
+
+      if (this.#autoDownload && this.#isPackaged && process.platform === "win32") {
+        void this.downloadInBackground().catch(() => undefined);
+      }
+
+      return nextState;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       return this.#setState({
@@ -253,14 +316,63 @@ export class ReactBotUpdater {
     }
   }
 
+  async downloadInBackground(): Promise<DownloadedUpdate | null> {
+    if (this.#downloadInFlight) return this.#downloadInFlight;
+    const latestVersion = this.#state.latestVersion;
+    if (this.#downloaded && latestVersion && this.#downloaded.version === latestVersion) {
+      const exists = await stat(this.#downloaded.filePath).catch(() => null);
+      if (exists && exists.size >= 1024) {
+        this.#setState({ phase: "ready-to-install", downloadPercent: 100, error: null });
+        return this.#downloaded;
+      }
+      this.#downloaded = null;
+    }
+    if (!this.#pendingDownloadUrl || !this.#pendingAssetName || !this.#pendingAssetKind || !latestVersion) {
+      return null;
+    }
+
+    const downloadUrl = this.#pendingDownloadUrl;
+    const assetName = this.#pendingAssetName;
+    const assetKind = this.#pendingAssetKind;
+
+    const task = (async (): Promise<DownloadedUpdate | null> => {
+      try {
+        this.#setState({ phase: "downloading", downloadPercent: 0, error: null });
+        const updateDir = join(tmpdir(), "reactbot-updates", `${latestVersion}-${Date.now()}`);
+        await mkdir(updateDir, { recursive: true });
+        const filePath = join(updateDir, assetName.replace(/[^A-Za-z0-9._-]/gu, "_"));
+
+        await this.#downloadFile(downloadUrl, filePath);
+        const info = await stat(filePath);
+        if (info.size < 1024) {
+          throw new Error("O arquivo baixado da atualização está incompleto.");
+        }
+
+        const ready: DownloadedUpdate = {
+          version: latestVersion,
+          updateDir,
+          filePath,
+          assetKind,
+        };
+        this.#downloaded = ready;
+        this.#setState({ phase: "ready-to-install", downloadPercent: 100, error: null });
+        return ready;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        this.#setState({ phase: "error", downloadPercent: null, error: message });
+        return null;
+      }
+    })().finally(() => {
+      this.#downloadInFlight = null;
+    });
+
+    this.#downloadInFlight = task;
+    return task;
+  }
+
   async downloadAndInstallUpdate(): Promise<ReactBotUpdateState> {
     if (this.#installInFlight) return this.getState();
-    if (!this.#pendingDownloadUrl || !this.#pendingAssetName || !this.#pendingAssetKind) {
-      const refreshed = await this.checkForUpdates();
-      if (refreshed.phase !== "available" || !this.#pendingDownloadUrl || !this.#pendingAssetName || !this.#pendingAssetKind) {
-        return refreshed;
-      }
-    }
+
     if (process.platform !== "win32") {
       return this.#setState({
         phase: "error",
@@ -274,29 +386,29 @@ export class ReactBotUpdater {
       });
     }
 
-    this.#installInFlight = true;
-    const downloadUrl = this.#pendingDownloadUrl;
-    const assetName = this.#pendingAssetName;
-    const assetKind = this.#pendingAssetKind;
-    const targetVersion = this.#state.latestVersion ?? "latest";
-
-    try {
-      this.#setState({ phase: "downloading", downloadPercent: 0, error: null });
-      const updateDir = join(tmpdir(), "reactbot-updates", `${targetVersion}-${Date.now()}`);
-      await mkdir(updateDir, { recursive: true });
-      const filePath = join(updateDir, assetName.replace(/[^A-Za-z0-9._-]/gu, "_"));
-
-      await this.#downloadFile(downloadUrl, filePath);
-      const info = await stat(filePath);
-      if (info.size < 1024) {
-        throw new Error("O arquivo baixado da atualização está incompleto.");
+    if (!this.#downloaded && !this.#downloadInFlight) {
+      if (!this.#pendingDownloadUrl || !this.#pendingAssetName || !this.#pendingAssetKind) {
+        const refreshed = await this.checkForUpdates();
+        if (
+          refreshed.phase !== "available" &&
+          refreshed.phase !== "downloading" &&
+          refreshed.phase !== "ready-to-install"
+        ) {
+          return refreshed;
+        }
       }
+    }
 
+    const ready = await this.downloadInBackground();
+    if (!ready) return this.getState();
+
+    this.#installInFlight = true;
+    try {
       this.#setState({ phase: "installing", downloadPercent: 100, error: null });
       await this.#spawnWindowsUpdaterScript({
-        updateDir,
-        downloadedFilePath: filePath,
-        assetKind,
+        updateDir: ready.updateDir,
+        downloadedFilePath: ready.filePath,
+        assetKind: ready.assetKind,
         installDir: dirname(this.#execPath),
         exePath: this.#execPath,
         parentPid: process.pid,
