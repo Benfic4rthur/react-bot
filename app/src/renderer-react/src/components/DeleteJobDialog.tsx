@@ -16,16 +16,19 @@ export function DeleteJobDialog({ job, busy = false, onCancel, onConfirm }: Dele
   const isImportant = !isDraft;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      data-testid="delete-job-confirm-dialog"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]"
-      onClick={onCancel}
-    >
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label="Cancelar exclusão"
+        onClick={onCancel}
+        className="absolute inset-0 cursor-default bg-black/70 backdrop-blur-[2px]"
+      />
       <div
-        className="w-full max-w-md rounded-2xl border border-white/[0.12] bg-[#16171b] p-5 shadow-2xl"
-        onClick={(event) => event.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="delete-job-dialog-title"
+        className="relative w-full max-w-md rounded-2xl border border-white/[0.12] bg-[#16171b] p-5 shadow-2xl"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-start gap-3">
@@ -39,7 +42,7 @@ export function DeleteJobDialog({ job, busy = false, onCancel, onConfirm }: Dele
               {isImportant ? <AlertTriangle className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />}
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-zinc-100">
+              <h2 id="delete-job-dialog-title" className="text-sm font-semibold text-zinc-100">
                 {isRunning
                   ? "Atenção: este trabalho está em andamento!"
                   : isImportant
@@ -69,7 +72,6 @@ export function DeleteJobDialog({ job, busy = false, onCancel, onConfirm }: Dele
           <button
             type="button"
             onClick={onCancel}
-            data-testid="cancel-delete-job-button"
             className="rounded-xl border border-white/[0.1] bg-[#1e2026] px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:bg-[#272a32]"
           >
             Cancelar
@@ -77,7 +79,6 @@ export function DeleteJobDialog({ job, busy = false, onCancel, onConfirm }: Dele
           <button
             type="button"
             disabled={busy}
-            data-testid="confirm-delete-job-button"
             onClick={() => onConfirm(job.id)}
             className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition disabled:opacity-50 ${
               isImportant ? "bg-rose-500 text-white hover:bg-rose-400" : "bg-rose-500/90 text-white hover:bg-rose-500"

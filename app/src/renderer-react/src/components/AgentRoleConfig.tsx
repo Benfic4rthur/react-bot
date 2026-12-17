@@ -16,7 +16,7 @@ interface AgentRoleConfigProps {
   providers: readonly JobProviderAvailability[];
   disabled?: boolean;
   compact?: boolean;
-  testIdPrefix?: string;
+  idPrefix?: string;
   onChange: (next: JobRoleAssignments) => void;
 }
 
@@ -27,7 +27,7 @@ export function AgentRoleConfig({
   providers,
   disabled = false,
   compact = false,
-  testIdPrefix = "role-select",
+  idPrefix = "role-select",
   onChange,
 }: AgentRoleConfigProps) {
   const providerList = buildProviderOptions(providers, assignments);
@@ -43,7 +43,7 @@ export function AgentRoleConfig({
     assignments.evaluate === DEFAULT_JOB_ROLE_ASSIGNMENTS.evaluate;
 
   return (
-    <div className={compact ? "space-y-3" : "space-y-4"} data-testid={`${testIdPrefix}-container`}>
+    <div className={compact ? "space-y-3" : "space-y-4"}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h3 className={compact ? "text-xs font-medium text-zinc-200" : "text-sm font-medium text-zinc-100"}>
@@ -56,7 +56,6 @@ export function AgentRoleConfig({
             type="button"
             disabled={disabled}
             onClick={() => onChange({ ...DEFAULT_JOB_ROLE_ASSIGNMENTS })}
-            data-testid={`${testIdPrefix}-reset`}
             className="inline-flex items-center gap-1 rounded-lg border border-white/[0.1] bg-[#1d1f24] px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:bg-[#262930] disabled:opacity-50"
           >
             <RotateCcw className="h-3 w-3" />
@@ -79,7 +78,7 @@ export function AgentRoleConfig({
               }`}
             >
               <div className="flex items-center justify-between gap-2">
-                <label htmlFor={`${testIdPrefix}-${item.role}`} className="text-xs font-medium text-zinc-200">
+                <label htmlFor={`${idPrefix}-${item.role}`} className="text-xs font-medium text-zinc-200">
                   {item.title}
                 </label>
                 <AgentAvatar agent={selectedId} size={20} />
@@ -88,11 +87,13 @@ export function AgentRoleConfig({
               {!compact && <p className="mt-0.5 text-[11px] text-zinc-500">{item.description}</p>}
 
               <select
-                id={`${testIdPrefix}-${item.role}`}
-                data-testid={`${testIdPrefix}-${item.role}`}
+                id={`${idPrefix}-${item.role}`}
                 value={selectedId}
                 disabled={disabled}
-                onChange={(event) => updateRole(item.role, event.target.value as AgentProviderId)}
+                onChange={(event) => {
+                  const next = providerList.find((option) => option.providerId === event.target.value);
+                  if (next) updateRole(item.role, next.providerId);
+                }}
                 className="mt-2 h-9 w-full rounded-lg border border-white/[0.1] bg-[#191b20] px-2.5 text-xs text-zinc-100 focus:border-white/25 focus:outline-none disabled:opacity-60"
               >
                 {providerList.map((option) => (
@@ -104,10 +105,7 @@ export function AgentRoleConfig({
               </select>
 
               {unavailable && (
-                <p
-                  data-testid={`${testIdPrefix}-${item.role}-unavailable`}
-                  className="mt-2 flex items-start gap-1.5 text-[11px] text-rose-300"
-                >
+                <p className="mt-2 flex items-start gap-1.5 text-[11px] text-rose-300">
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                   <span>{availability?.reason ?? "Provedor indisponível no modo atual."}</span>
                 </p>

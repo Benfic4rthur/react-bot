@@ -9,7 +9,7 @@ import {
   type GitHubConnectorRepository,
   type GitHubConnectorStatus,
 } from "@openbot/contracts/ipc";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { LocalSandboxStageExecutor } from "../../backend/jobs/job-executor";
 import { JobService } from "../../backend/jobs/job-service";
@@ -105,6 +105,44 @@ function createSampleFolder(name: string): string {
   return dir;
 }
 
+async function findNewJobButton() {
+  const [headerButton] = await within(await screen.findByRole("main")).findAllByRole("button", {
+    name: "Novo trabalho",
+  });
+  if (!headerButton) throw new Error("Botão Novo trabalho não encontrado");
+  return headerButton;
+}
+
+function pickFolderButton() {
+  return screen.getByRole("button", { name: /pasta do sistema/ });
+}
+
+function confirmStartButton() {
+  return screen.getByRole("button", { name: "Confirmar tarefa e pasta para iniciar" });
+}
+
+function taskInput() {
+  return screen.getByLabelText(/O que você precisa fazer neste trabalho/);
+}
+
+function selectedFolderText(folderName: string) {
+  return screen.findAllByText(
+    (text) => text.endsWith(`\\${folderName}`) || text.endsWith(`/${folderName}`),
+    {},
+    { timeout: 4000 },
+  );
+}
+
+function stagePill(shortLabel: string) {
+  const pill = screen.getAllByRole("listitem").find((item) => within(item).queryByText(shortLabel) !== null);
+  if (!pill) throw new Error(`Etapa ${shortLabel} não encontrada`);
+  return pill;
+}
+
+function intakeHeading() {
+  return screen.findByRole("heading", { name: "Confirme tarefa, pasta e agentes antes de iniciar" });
+}
+
 afterEach(() => {
   cleanup();
   while (tempDirs.length > 0) {
@@ -122,69 +160,61 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
     try {
       render(<App api={api} providersApi={providersApi} githubApi={githubApi} />);
 
-      expect(screen.queryByTestId("header-providers-button")).not.toBeInTheDocument();
-
-      const newJobBtn = await screen.findByTestId("new-job-button");
+      const newJobBtn = await findNewJobButton();
       fireEvent.click(newJobBtn);
 
-      const confirmBtn = await screen.findByTestId("confirm-start-button");
+      await intakeHeading();
+      const confirmBtn = confirmStartButton();
       expect(confirmBtn).toBeDisabled();
 
-      fireEvent.change(screen.getByTestId("job-role-select-plan"), { target: { value: "claude" } });
-      fireEvent.change(screen.getByTestId("job-role-select-implement"), { target: { value: "codex" } });
+      fireEvent.change(screen.getByLabelText("Coordenação e planejamento"), { target: { value: "claude" } });
+      fireEvent.change(screen.getByLabelText("Implementação e testes"), { target: { value: "codex" } });
       await waitFor(() => {
-        expect(screen.getByTestId("stage-pill-gpt_plan")).toHaveTextContent("Planejamento");
-        expect(screen.getByTestId("stage-pill-gpt_plan")).toHaveTextContent("Claude");
-        expect(screen.getByTestId("stage-pill-claude_implement")).toHaveTextContent("Implementação");
-        expect(screen.getByTestId("stage-pill-claude_implement")).toHaveTextContent("GPT (Codex)");
+        expect(stagePill("Planejamento")).toHaveTextContent("Claude");
+        expect(stagePill("Implementação")).toHaveTextContent("GPT (Codex)");
       });
 
-      const taskInput = screen.getByTestId("intake-task-input");
-      fireEvent.change(taskInput, { target: { value: "Criar relatório consolidado do Glint" } });
+      fireEvent.change(taskInput(), { target: { value: "Criar relatório consolidado do Glint" } });
       expect(confirmBtn).toBeDisabled();
 
-      fireEvent.click(screen.getByTestId("pick-folder-button"));
-      await waitFor(() => {
-        expect(screen.getByTestId("selected-folder-path").textContent).toContain("sample-glint");
-      });
+      fireEvent.click(pickFolderButton());
+      expect((await selectedFolderText("sample-glint")).length).toBeGreaterThan(0);
       expect(confirmBtn).toBeEnabled();
 
       fireEvent.click(confirmBtn);
 
       await waitFor(() => {
-        expect(screen.getByTestId("final-approval-panel")).toBeInTheDocument();
+        expect(screen.getByRole("region", { name: "Aprovação final" })).toBeInTheDocument();
       });
 
-      expect(screen.getAllByTestId("timeline-event-files_changed").length).toBeGreaterThan(0);
-      expect(screen.getAllByTestId("timeline-event-test_result").length).toBeGreaterThan(0);
-      expect(screen.getAllByTestId("timeline-event-review_report").length).toBeGreaterThan(0);
-      expect(screen.getAllByTestId("timeline-event-approval_request").length).toBeGreaterThan(0);
+      expect(screen.getAllByRole("article", { name: "Arquivos alterados" }).length).toBeGreaterThan(0);
+      expect(screen.getAllByRole("article", { name: "Resultado dos testes" }).length).toBeGreaterThan(0);
+      expect(screen.getAllByRole("article", { name: "Relatório da revisão" }).length).toBeGreaterThan(0);
+      expect(screen.getAllByRole("article", { name: "Pedido de aprovação" }).length).toBeGreaterThan(0);
 
-      fireEvent.change(screen.getByTestId("approval-note-input"), {
+      fireEvent.change(screen.getByPlaceholderText("Observação opcional ou ajuste desejado"), {
         target: { value: "Tudo conferido, aprovado!" },
       });
-      fireEvent.click(screen.getByTestId("approve-final-button"));
+      fireEvent.click(screen.getByRole("button", { name: "Aprovar resultado" }));
 
       await waitFor(() => {
-        expect(screen.getByTestId("job-status-badge")).toHaveTextContent("Aprovado");
+        expect(screen.getByRole("status", { name: "Status do trabalho" })).toHaveTextContent("Aprovado");
       });
 
-      fireEvent.click(screen.getByTestId("back-to-home-button"));
+      fireEvent.click(screen.getByRole("button", { name: "Projetos" }));
       await waitFor(() => {
-        expect(screen.getByTestId("project-card-sample-glint")).toBeInTheDocument();
+        expect(screen.getByRole("region", { name: "sample-glint" })).toBeInTheDocument();
       });
 
-      fireEvent.click(screen.getByTestId("new-job-button"));
-      await screen.findByTestId("pick-folder-button");
-      fireEvent.click(screen.getByTestId("pick-folder-button"));
-      await waitFor(() => {
-        expect(screen.getByTestId("selected-folder-path").textContent).toContain("sample-natcont");
-      });
-      fireEvent.click(screen.getByTestId("back-to-home-button"));
+      fireEvent.click(await findNewJobButton());
+      await intakeHeading();
+      fireEvent.click(pickFolderButton());
+      expect((await selectedFolderText("sample-natcont")).length).toBeGreaterThan(0);
+      fireEvent.click(screen.getByRole("button", { name: "Projetos" }));
 
       await waitFor(() => {
-        expect(screen.getByTestId("project-card-sample-glint")).toBeInTheDocument();
-        expect(screen.getByTestId("project-card-sample-natcont")).toBeInTheDocument();
+        expect(screen.getByRole("region", { name: "sample-glint" })).toBeInTheDocument();
+        expect(screen.getByRole("region", { name: "sample-natcont" })).toBeInTheDocument();
       });
     } finally {
       await service.dispose();
@@ -200,22 +230,20 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
     try {
       render(<App api={api} providersApi={providersApi} githubApi={githubApi} />);
 
-      fireEvent.click(await screen.findByTestId("new-job-button"));
-      await screen.findByTestId("intake-confirmation-panel");
+      fireEvent.click(await findNewJobButton());
+      await intakeHeading();
 
-      fireEvent.change(screen.getByTestId("intake-task-input"), { target: { value: "Validar bloqueio na UI" } });
-      fireEvent.click(screen.getByTestId("pick-folder-button"));
+      fireEvent.change(taskInput(), { target: { value: "Validar bloqueio na UI" } });
+      fireEvent.click(pickFolderButton());
+      expect((await selectedFolderText("sample-blocked")).length).toBeGreaterThan(0);
+
+      expect(screen.getByText(/Início bloqueado/)).toBeInTheDocument();
+      expect(confirmStartButton()).toBeDisabled();
+
+      fireEvent.change(screen.getByLabelText("Revisão e busca de regressões"), { target: { value: "claude" } });
       await waitFor(() => {
-        expect(screen.getByTestId("selected-folder-path").textContent).toContain("sample-blocked");
-      });
-
-      expect(screen.getByTestId("unavailable-provider-warning")).toBeInTheDocument();
-      expect(screen.getByTestId("confirm-start-button")).toBeDisabled();
-
-      fireEvent.change(screen.getByTestId("job-role-select-review"), { target: { value: "claude" } });
-      await waitFor(() => {
-        expect(screen.queryByTestId("unavailable-provider-warning")).not.toBeInTheDocument();
-        expect(screen.getByTestId("confirm-start-button")).toBeEnabled();
+        expect(screen.queryByText(/Início bloqueado/)).not.toBeInTheDocument();
+        expect(confirmStartButton()).toBeEnabled();
       });
     } finally {
       await service.dispose();
@@ -275,9 +303,11 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
     try {
       render(<App api={api} providersApi={liveProvidersApi} githubApi={githubApi} />);
 
-      const gptCard = await screen.findByTestId("home-provider-card-codex");
-      const claudeCard = await screen.findByTestId("home-provider-card-claude");
-      const agCard = await screen.findByTestId("home-provider-card-antigravity");
+      const providerCards = await screen.findByRole("region", { name: "Provedores e franquias" });
+
+      const gptCard = await within(providerCards).findByRole("button", { name: /^GPT/ });
+      const claudeCard = await within(providerCards).findByRole("button", { name: /^Claude/ });
+      const agCard = await within(providerCards).findByRole("button", { name: /^Antigravity/ });
 
       await waitFor(() => {
         expect(gptCard).toHaveTextContent("5h");
@@ -374,35 +404,33 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
     try {
       render(<App api={api} providersApi={providersApi} githubApi={githubApi} />);
 
-      fireEvent.click(await screen.findByTestId("new-job-button"));
-      await screen.findByTestId("intake-confirmation-panel");
+      fireEvent.click(await findNewJobButton());
+      await intakeHeading();
 
-      fireEvent.click(screen.getByTestId("job-intake-github-picker"));
-      const privateOption = await screen.findByTestId("job-intake-github-picker-option-Benfic4rthur/glint-privado");
+      fireEvent.click(screen.getByRole("button", { name: /Selecionar repositório GitHub/ }));
+      const privateOption = await screen.findByRole("button", { name: /Benfic4rthur\/glint-privado/ });
       expect(privateOption).toHaveTextContent("Privado");
       fireEvent.click(privateOption);
 
       await waitFor(() => {
-        expect(screen.getByTestId("job-github-badge")).toHaveTextContent("Benfic4rthur/glint-privado");
-        expect(screen.getByTestId("pick-folder-button")).toBeEnabled();
+        expect(screen.getAllByText("Benfic4rthur/glint-privado").length).toBeGreaterThan(0);
+        expect(pickFolderButton()).toBeEnabled();
       });
 
-      fireEvent.change(screen.getByTestId("intake-task-input"), {
+      fireEvent.change(taskInput(), {
         target: { value: "Subir entrega pro repo privado" },
       });
-      fireEvent.click(screen.getByTestId("pick-folder-button"));
-      await waitFor(() => {
-        expect(screen.getByTestId("selected-folder-path").textContent).toContain("sample-github");
-      });
+      fireEvent.click(pickFolderButton());
+      expect((await selectedFolderText("sample-github")).length).toBeGreaterThan(0);
 
-      fireEvent.click(screen.getByTestId("confirm-start-button"));
-      await screen.findByTestId("final-approval-panel");
+      fireEvent.click(confirmStartButton());
+      await screen.findByRole("region", { name: "Aprovação final" });
 
-      const publishBtn = await screen.findByTestId("approve-and-publish-button");
+      const publishBtn = await screen.findByRole("button", { name: "Aprovar e subir no GitHub" });
       fireEvent.click(publishBtn);
 
       await waitFor(() => {
-        expect(screen.getByTestId("job-github-published-badge")).toHaveTextContent("Publicado no GitHub");
+        expect(screen.getByText("Publicado no GitHub")).toBeInTheDocument();
       });
     } finally {
       await service.dispose();
@@ -415,33 +443,31 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
     try {
       render(<App api={api} providersApi={providersApi} githubApi={githubApi} />);
 
-      fireEvent.click(await screen.findByTestId("new-job-button"));
-      await screen.findByTestId("intake-confirmation-panel");
+      fireEvent.click(await findNewJobButton());
+      await intakeHeading();
 
-      fireEvent.click(screen.getByTestId("job-header-settings-button"));
-      await screen.findByTestId("providers-panel");
-      expect(screen.getByTestId("return-to-job-button")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Configurações" }));
+      await screen.findByRole("heading", { name: "Configuração dos agentes e franquias" });
+      expect(screen.getByRole("button", { name: "Voltar ao trabalho" })).toBeInTheDocument();
 
-      fireEvent.click(screen.getByTestId("return-to-job-button"));
-      await screen.findByTestId("intake-confirmation-panel");
+      fireEvent.click(screen.getByRole("button", { name: "Voltar ao trabalho" }));
+      await intakeHeading();
 
-      fireEvent.click(screen.getByTestId("back-to-home-button"));
-      const sidebarList = await screen.findByTestId("sidebar-jobs-list");
-      expect(sidebarList).toHaveTextContent("Novo trabalho");
+      fireEvent.click(screen.getByRole("button", { name: "Projetos" }));
+      expect(await screen.findByText("Trabalhos (1)")).toBeInTheDocument();
 
-      const createdJobId = service.listJobs()[0]!.id;
-      const card = await screen.findByTestId(`job-card-${createdJobId}`);
+      const card = await screen.findByTitle("Clique para abrir · Botão direito para excluir ou editar");
       fireEvent.contextMenu(card);
 
-      const deleteOption = await screen.findByTestId("context-menu-delete-job");
+      const deleteOption = await screen.findByRole("menuitem", { name: "Excluir trabalho" });
       fireEvent.click(deleteOption);
 
-      await screen.findByTestId("delete-job-confirm-dialog");
-      fireEvent.click(screen.getByTestId("confirm-delete-job-button"));
+      const dialog = await screen.findByRole("dialog");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Excluir" }));
 
       await waitFor(() => {
-        expect(screen.queryByTestId(`job-card-${createdJobId}`)).not.toBeInTheDocument();
-        expect(screen.queryByTestId("sidebar-jobs-list")).not.toBeInTheDocument();
+        expect(screen.queryByTitle("Clique para abrir · Botão direito para excluir ou editar")).not.toBeInTheDocument();
+        expect(screen.queryByText(/^Trabalhos \(\d+\)$/)).not.toBeInTheDocument();
       });
     } finally {
       await service.dispose();
@@ -482,14 +508,14 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
     try {
       render(<App api={api} providersApi={providersApi} githubApi={githubApi} />);
 
-      const banner = await screen.findByTestId("update-available-banner");
+      const banner = await screen.findByRole("region", { name: "Atualização do ReactBot" });
       expect(banner).toHaveTextContent("v0.91.2");
-      expect(screen.getByTestId("app-version-badge")).toHaveTextContent("(v0.91.1)");
+      expect(screen.getByText("(v0.91.1)")).toBeInTheDocument();
 
-      fireEvent.click(screen.getByTestId("install-update-now-button"));
+      fireEvent.click(screen.getByRole("button", { name: "Baixar e instalar" }));
       await waitFor(() => {
         expect(installTriggered).toBe(true);
-        expect(screen.getByTestId("header-update-downloading")).toHaveTextContent("45%");
+        expect(screen.getByTitle(/Baixando ReactBot/)).toHaveTextContent("45%");
       });
     } finally {
       await service.dispose();

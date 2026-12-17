@@ -50,7 +50,6 @@ export function AgentAvatar({
     const isIdle = mood === "idle" || mood === "waiting";
     return (
       <span
-        data-testid={isWorking ? `avatar-working-${role}` : isSleeping ? `avatar-sleeping-${role}` : undefined}
         data-mood={mood}
         style={{ width: size, height: size }}
         className={`relative inline-flex shrink-0 items-center justify-center overflow-visible ${className}`}
@@ -106,7 +105,6 @@ export function AgentAvatar({
     const glowColor = userAvatar.color;
     return (
       <span
-        data-testid={isWaiting ? "avatar-waiting-user" : undefined}
         data-mood={mood}
         style={{ width: size, height: size }}
         className={`relative inline-flex shrink-0 items-center justify-center ${className}`}

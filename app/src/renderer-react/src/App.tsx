@@ -437,8 +437,8 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
             updateState.phase === "ready-to-install" ||
             updateState.phase === "installing") &&
           (!updatePromptSnoozed || updateState.phase === "installing") && (
-            <div
-              data-testid="update-available-banner"
+            <section
+              aria-label="Atualização do ReactBot"
               className="flex flex-wrap items-center justify-between gap-3 border-b border-blue-500/30 bg-blue-950/55 px-5 py-2.5 text-xs text-blue-100"
             >
               <div className="flex min-w-0 items-center gap-2.5">
@@ -475,7 +475,6 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    data-testid="install-update-now-button"
                     onClick={() => void handleDownloadAndInstallUpdate()}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-[#f3f4f6] px-3 py-1.5 text-xs font-semibold text-[#111214] transition hover:bg-white"
                   >
@@ -484,7 +483,6 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
                   </button>
                   <button
                     type="button"
-                    data-testid="snooze-update-button"
                     onClick={snoozeUpdatePrompt}
                     className="rounded-lg border border-blue-400/25 px-2.5 py-1.5 text-xs text-blue-200 transition hover:bg-blue-400/10"
                   >
@@ -492,7 +490,7 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
                   </button>
                 </div>
               )}
-            </div>
+            </section>
           )}
 
         {errorMessage && (

@@ -200,7 +200,6 @@ export function WorkspaceHome({
           <button
             type="button"
             onClick={() => onSelectProject(null)}
-            data-testid="project-filter-all"
             className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-medium transition ${
               selectedProjectId === null ? "bg-white/[0.09] text-white" : "text-zinc-300 hover:bg-white/[0.04]"
             }`}
@@ -226,9 +225,9 @@ export function WorkspaceHome({
             filteredProjects.map((project) => {
               const active = selectedProjectId === project.id;
               return (
-                <div
+                <section
                   key={project.id}
-                  data-testid={`project-card-${project.name}`}
+                  aria-label={project.name}
                   className={`group rounded-xl border p-2.5 transition ${
                     active
                       ? "border-white/[0.14] bg-[#1e2026]"
@@ -278,7 +277,7 @@ export function WorkspaceHome({
                       Novo
                     </button>
                   </div>
-                </div>
+                </section>
               );
             })
           )}
@@ -288,7 +287,7 @@ export function WorkspaceHome({
               <div className="px-2 pt-4 pb-1 text-[11px] font-medium text-zinc-500">
                 Trabalhos ({visibleJobs.length})
               </div>
-              <div className="space-y-0.5" data-testid="sidebar-jobs-list">
+              <div className="space-y-0.5">
                 {visibleJobs.map((job) => {
                   const status = STATUS_META[job.status];
                   const stageActor = actorForStage(job.currentStage, job.roleAssignments);
@@ -296,7 +295,6 @@ export function WorkspaceHome({
                     <button
                       key={job.id}
                       type="button"
-                      data-testid={`sidebar-job-${job.id}`}
                       onClick={() => onOpenJob(job.id)}
                       onContextMenu={(event) => openJobContextMenu(event, job)}
                       title="Clique para abrir · Botão direito para opções"
@@ -335,10 +333,7 @@ export function WorkspaceHome({
                   {selectedProject ? `ReactBot · ${selectedProject.name}` : "ReactBot · Projetos e Trabalhos"}
                 </h1>
                 {updateState?.currentVersion && (
-                  <span
-                    data-testid="app-version-badge"
-                    className="rounded-md border border-white/[0.08] bg-white/[0.04] px-1.5 py-0.5 font-mono text-[11px] font-medium text-zinc-400"
-                  >
+                  <span className="rounded-md border border-white/[0.08] bg-white/[0.04] px-1.5 py-0.5 font-mono text-[11px] font-medium text-zinc-400">
                     (v{updateState.currentVersion})
                   </span>
                 )}
@@ -363,7 +358,6 @@ export function WorkspaceHome({
                 loadingRepos={githubBusy}
                 disabled={busy}
                 compact
-                testId="project-github-repo-picker"
                 onSelect={(repoFullName, repoPrivate) =>
                   onSetProjectGitHubRepo(selectedProject.id, repoFullName, repoPrivate)
                 }
@@ -386,7 +380,6 @@ export function WorkspaceHome({
               type="button"
               onClick={() => onCreateJob(selectedProject?.id)}
               disabled={busy}
-              data-testid="new-job-button"
               className="inline-flex items-center gap-1.5 rounded-lg bg-[#f3f4f6] px-3.5 py-1.5 text-xs font-semibold text-[#111214] transition hover:bg-white disabled:opacity-50"
             >
               <Plus className="h-3.5 w-3.5" />
@@ -407,7 +400,6 @@ export function WorkspaceHome({
                     key={provider.id}
                     type="button"
                     onClick={() => onOpenProviders(provider.id)}
-                    data-testid={`home-provider-card-${provider.id}`}
                     className="flex flex-col rounded-2xl border border-white/[0.07] bg-[#16171b] p-4 text-left transition hover:border-white/[0.15] hover:bg-[#1a1c21]"
                   >
                     <div className="flex items-center justify-between gap-3">
@@ -550,7 +542,6 @@ export function WorkspaceHome({
                         type="button"
                         onClick={() => onOpenJob(job.id)}
                         onContextMenu={(event) => openJobContextMenu(event, job)}
-                        data-testid={`job-card-${job.id}`}
                         title="Clique para abrir · Botão direito para excluir ou editar"
                         className="group flex flex-col rounded-2xl border border-white/[0.07] bg-[#16171b] p-3.5 text-left transition hover:border-white/[0.16] hover:bg-[#1a1c21]"
                       >
@@ -613,7 +604,6 @@ export function WorkspaceHome({
       {contextMenu && (
         <div
           role="menu"
-          data-testid="job-context-menu"
           style={{ left: contextMenu.x, top: contextMenu.y }}
           className="fixed z-50 w-48 rounded-xl border border-white/[0.12] bg-[#181a1f] p-1.5 shadow-2xl"
           onClick={(event) => event.stopPropagation()}
@@ -624,7 +614,6 @@ export function WorkspaceHome({
           <button
             type="button"
             role="menuitem"
-            data-testid="context-menu-open-job"
             onClick={() => {
               const target = contextMenu.job;
               setContextMenu(null);
@@ -639,7 +628,6 @@ export function WorkspaceHome({
           <button
             type="button"
             role="menuitem"
-            data-testid="context-menu-delete-job"
             onClick={() => {
               const target = contextMenu.job;
               setContextMenu(null);

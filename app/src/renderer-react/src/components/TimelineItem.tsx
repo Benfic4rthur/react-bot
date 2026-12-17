@@ -18,22 +18,28 @@ interface TimelineItemProps {
   event: JobTimelineEvent;
 }
 
+function isChangedFileList(value: unknown): value is JobChangedFile[] {
+  return Array.isArray(value);
+}
+
+function isTestResult(value: unknown): value is JobTestResult {
+  return Boolean(value) && typeof value === "object";
+}
+
+function isReviewReport(value: unknown): value is JobReviewReport {
+  return Boolean(value) && typeof value === "object";
+}
+
 export function TimelineItem({ event }: TimelineItemProps) {
   const [expanded, setExpanded] = useState(false);
   const actor = actorMeta(event.actor);
-  const files = Array.isArray(event.metadata.files) ? (event.metadata.files as JobChangedFile[]) : null;
-  const testResult =
-    event.metadata.testResult && typeof event.metadata.testResult === "object"
-      ? (event.metadata.testResult as JobTestResult)
-      : null;
-  const review =
-    event.metadata.review && typeof event.metadata.review === "object"
-      ? (event.metadata.review as JobReviewReport)
-      : null;
+  const files = isChangedFileList(event.metadata.files) ? event.metadata.files : null;
+  const testResult = isTestResult(event.metadata.testResult) ? event.metadata.testResult : null;
+  const review = isReviewReport(event.metadata.review) ? event.metadata.review : null;
 
   if (event.kind === "user_message") {
     return (
-      <article className="flex justify-end" data-testid={`timeline-event-${event.kind}`}>
+      <article className="flex justify-end">
         <div className="max-w-[78%] rounded-2xl border border-white/[0.1] bg-[#22242a] px-4 py-3">
           <div className="mb-1 flex items-center justify-between gap-4 text-[11px] text-zinc-400">
             <span className="font-medium text-zinc-200">Você</span>
@@ -47,10 +53,7 @@ export function TimelineItem({ event }: TimelineItemProps) {
 
   if (event.kind === "agent_action") {
     return (
-      <article
-        className="flex items-start gap-3 rounded-xl border border-white/[0.06] bg-[#151619] px-3.5 py-2.5 text-xs"
-        data-testid={`timeline-event-${event.kind}`}
-      >
+      <article className="flex items-start gap-3 rounded-xl border border-white/[0.06] bg-[#151619] px-3.5 py-2.5 text-xs">
         <AgentAvatar agent={event.actor} size={22} className="mt-0.5" />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -69,10 +72,7 @@ export function TimelineItem({ event }: TimelineItemProps) {
 
   if (event.kind === "files_changed" && files) {
     return (
-      <article
-        className="rounded-2xl border border-white/[0.08] bg-[#16171b] p-4"
-        data-testid={`timeline-event-${event.kind}`}
-      >
+      <article aria-label="Arquivos alterados" className="rounded-2xl border border-white/[0.08] bg-[#16171b] p-4">
         <div className="flex flex-wrap items-center gap-2.5">
           <AgentAvatar agent={event.actor} size={24} />
           <FileCode2 className="h-4 w-4 text-violet-300" />
@@ -125,8 +125,8 @@ export function TimelineItem({ event }: TimelineItemProps) {
     const passed = testResult.status === "passed";
     return (
       <article
+        aria-label="Resultado dos testes"
         className={`rounded-2xl border p-4 ${passed ? "border-emerald-500/20 bg-[#141917]" : "border-rose-500/25 bg-[#1b1416]"}`}
-        data-testid={`timeline-event-${event.kind}`}
       >
         <div className="flex flex-wrap items-center gap-2.5">
           <AgentAvatar agent={event.actor} size={24} />
@@ -147,8 +147,8 @@ export function TimelineItem({ event }: TimelineItemProps) {
     const clean = review.verdict === "approved";
     return (
       <article
+        aria-label="Relatório da revisão"
         className={`rounded-2xl border p-4 ${clean ? "border-teal-500/25 bg-[#131a1a]" : "border-amber-500/30 bg-[#1b1812]"}`}
-        data-testid={`timeline-event-${event.kind}`}
       >
         <div className="flex flex-wrap items-center gap-2.5">
           <AgentAvatar agent={event.actor} size={24} />
@@ -202,7 +202,10 @@ export function TimelineItem({ event }: TimelineItemProps) {
           : "border-white/[0.07] bg-[#16171b]";
 
   return (
-    <article className={`rounded-2xl border p-4 ${cardSurface}`} data-testid={`timeline-event-${event.kind}`}>
+    <article
+      aria-label={event.kind === "approval_request" ? "Pedido de aprovação" : undefined}
+      className={`rounded-2xl border p-4 ${cardSurface}`}
+    >
       <div className="flex flex-wrap items-center gap-2.5">
         <AgentAvatar agent={event.actor} size={24} />
         <span className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${actor.pillClass}`}>

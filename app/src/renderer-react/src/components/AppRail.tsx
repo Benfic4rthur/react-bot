@@ -37,7 +37,6 @@ export function AppRail({ activeSection, providers, onOpenWorkspace, onOpenProvi
           type="button"
           onClick={onOpenWorkspace}
           title="Projetos e Trabalhos"
-          data-testid="rail-workspace-button"
           className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${
             activeSection === "workspace"
               ? "bg-white/[0.11] text-white"
@@ -51,7 +50,6 @@ export function AppRail({ activeSection, providers, onOpenWorkspace, onOpenProvi
           type="button"
           onClick={onCreateJob}
           title="Novo trabalho"
-          data-testid="rail-new-job-button"
           className="flex h-9 w-9 items-center justify-center rounded-xl text-zinc-400 transition hover:bg-white/[0.06] hover:text-white"
         >
           <Plus className="h-[18px] w-[18px]" strokeWidth={1.75} />
@@ -61,7 +59,6 @@ export function AppRail({ activeSection, providers, onOpenWorkspace, onOpenProvi
           type="button"
           onClick={() => onOpenProviders()}
           title="Configurações (GitHub, GPT, Claude, Antigravity, Avatares e Som)"
-          data-testid="rail-providers-button"
           className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${
             activeSection === "providers"
               ? "bg-white/[0.11] text-white"
@@ -72,7 +69,7 @@ export function AppRail({ activeSection, providers, onOpenWorkspace, onOpenProvi
         </button>
       </div>
 
-      <div className="flex flex-col items-center gap-2.5 pb-1" data-testid="rail-quota-rings">
+      <div className="flex flex-col items-center gap-2.5 pb-1">
         {providers.map((provider) => {
           const firstWin = provider.ringWindows[0] ?? null;
           const secondWin = provider.ringWindows[1] ?? null;
@@ -92,7 +89,6 @@ export function AppRail({ activeSection, providers, onOpenWorkspace, onOpenProvi
               type="button"
               onClick={() => onOpenProviders(provider.id)}
               title={`${provider.name} · ${tooltipLines}`}
-              data-testid={`quota-ring-${provider.id}`}
               className="group relative flex h-10 w-10 items-center justify-center rounded-xl transition hover:bg-white/[0.07]"
             >
               <QuotaRing

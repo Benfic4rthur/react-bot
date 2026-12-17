@@ -13,7 +13,6 @@ export function UpdateHeaderControl({ updateState, onInstallUpdate }: UpdateHead
     const pct = updateState.downloadPercent ?? 0;
     return (
       <div
-        data-testid="header-update-downloading"
         title={`Baixando ReactBot v${updateState.latestVersion ?? ""} (${pct}%)`}
         className="flex items-center gap-2 rounded-lg border border-blue-500/30 bg-blue-950/40 px-2.5 py-1.5 text-[11px] text-blue-100"
       >
@@ -31,10 +30,7 @@ export function UpdateHeaderControl({ updateState, onInstallUpdate }: UpdateHead
 
   if (updateState.phase === "installing") {
     return (
-      <div
-        data-testid="header-update-installing"
-        className="inline-flex items-center gap-1.5 rounded-lg border border-blue-500/30 bg-blue-950/40 px-2.5 py-1.5 text-[11px] font-medium text-blue-100"
-      >
+      <div className="inline-flex items-center gap-1.5 rounded-lg border border-blue-500/30 bg-blue-950/40 px-2.5 py-1.5 text-[11px] font-medium text-blue-100">
         <RefreshCw className="h-3.5 w-3.5 animate-spin text-blue-300" />
         Instalando v{updateState.latestVersion}...
       </div>
@@ -46,7 +42,6 @@ export function UpdateHeaderControl({ updateState, onInstallUpdate }: UpdateHead
       <div className="group relative flex items-center">
         <button
           type="button"
-          data-testid="header-install-update-button"
           aria-label="Instalar atualização"
           title={`Instalar atualização (v${updateState.latestVersion})`}
           onClick={onInstallUpdate}

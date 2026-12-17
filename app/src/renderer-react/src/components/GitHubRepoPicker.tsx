@@ -10,7 +10,6 @@ interface GitHubRepoPickerProps {
   loadingRepos?: boolean;
   disabled?: boolean;
   compact?: boolean;
-  testId?: string;
   onSelect: (repoFullName: string | null, repoPrivate: boolean | null) => void;
   onRefreshRepos?: () => void;
   onOpenGitHubSettings?: () => void;
@@ -24,7 +23,6 @@ export function GitHubRepoPicker({
   loadingRepos = false,
   disabled = false,
   compact = false,
-  testId = "github-repo-picker",
   onSelect,
   onRefreshRepos,
   onOpenGitHubSettings,
@@ -36,7 +34,8 @@ export function GitHubRepoPicker({
   useEffect(() => {
     if (!open) return;
     function handleOutsideClick(event: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+      const target = event.target instanceof Node ? event.target : null;
+      if (containerRef.current && !containerRef.current.contains(target)) {
         setOpen(false);
       }
     }
@@ -63,7 +62,6 @@ export function GitHubRepoPicker({
       <button
         type="button"
         disabled={disabled}
-        data-testid={testId}
         onClick={() => {
           const next = !open;
           setOpen(next);
@@ -103,10 +101,7 @@ export function GitHubRepoPicker({
       </button>
 
       {open && (
-        <div
-          data-testid={`${testId}-menu`}
-          className="absolute left-0 z-40 mt-1.5 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-white/[0.12] bg-[#16171b] p-2.5 shadow-2xl"
-        >
+        <div className="absolute left-0 z-40 mt-1.5 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-white/[0.12] bg-[#16171b] p-2.5 shadow-2xl">
           {!isConnected ? (
             <div className="space-y-2.5 p-1.5">
               <p className="text-xs leading-relaxed text-zinc-300">
@@ -135,7 +130,6 @@ export function GitHubRepoPicker({
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
                     placeholder="Buscar repositório público ou privado..."
-                    data-testid={`${testId}-search`}
                     className="w-full rounded-lg border border-white/[0.08] bg-[#111214] py-1.5 pr-2.5 pl-8 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-white/25"
                   />
                 </div>
@@ -187,7 +181,6 @@ export function GitHubRepoPicker({
                       <button
                         key={repo.fullName}
                         type="button"
-                        data-testid={`${testId}-option-${repo.fullName}`}
                         onClick={() => {
                           onSelect(repo.fullName, repo.private);
                           setOpen(false);
