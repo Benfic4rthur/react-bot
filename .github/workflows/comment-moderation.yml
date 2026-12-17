@@ -12,6 +12,10 @@ permissions:
   pull-requests: write
   discussions: write
 
+defaults:
+  run:
+    working-directory: app
+
 jobs:
   moderate:
     name: Check an outside comment

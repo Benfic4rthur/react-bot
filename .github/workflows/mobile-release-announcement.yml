@@ -23,6 +23,10 @@ concurrency:
   group: mobile-release-announcement
   cancel-in-progress: false
 
+defaults:
+  run:
+    working-directory: app
+
 jobs:
   announce:
     name: Post on Discord

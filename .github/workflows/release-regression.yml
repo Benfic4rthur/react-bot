@@ -21,6 +21,10 @@ concurrency:
   group: release-regression
   cancel-in-progress: false
 
+defaults:
+  run:
+    working-directory: app
+
 jobs:
   report:
     name: Compare the newest release

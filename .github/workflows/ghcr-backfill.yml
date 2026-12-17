@@ -9,6 +9,10 @@ concurrency:
   group: ghcr-backfill
   cancel-in-progress: false
 
+defaults:
+  run:
+    working-directory: app
+
 jobs:
   backfill:
     name: Copy Docker images

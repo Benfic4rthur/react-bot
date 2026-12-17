@@ -9,6 +9,10 @@ concurrency:
   group: release-ios
   cancel-in-progress: false
 
+defaults:
+  run:
+    working-directory: app
+
 jobs:
   release:
     name: Build iOS and upload to TestFlight
@@ -80,7 +84,7 @@ jobs:
         run: bun scripts/mobile-ota.ts runtime-version --platform ios
 
       - name: Build production iOS on this runner
-        working-directory: apps/mobile
+        working-directory: app/apps/mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: >-
@@ -105,7 +109,7 @@ jobs:
         run: bun scripts/mobile-ota.ts verify-build --platform ios --artifact "$IPA_PATH" --runtime "$RUNTIME"
 
       - name: Upload to App Store Connect
-        working-directory: apps/mobile
+        working-directory: app/apps/mobile
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}

@@ -19,6 +19,10 @@ permissions:
   issues: write
   pull-requests: read
 
+defaults:
+  run:
+    working-directory: app
+
 jobs:
   backlog:
     if: vars.XARDAS_HOME != ''
@@ -31,7 +35,7 @@ jobs:
           repository: openbot-hub/xardas
           ref: 67e75071225f5e85a1619c401f3d26c3935d8623 # v1
           token: ${{ secrets.XARDAS_READ_TOKEN }}
-          path: .xardas
+          path: app/.xardas
           persist-credentials: false
       - uses: ./.xardas
         with:

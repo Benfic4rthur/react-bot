@@ -8,8 +8,8 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - build/installer.nsh
-      - scripts/windows-home-install-update-e2e.ts
+      - app/build/installer.nsh
+      - app/scripts/windows-home-install-update-e2e.ts
       - .github/workflows/windows-installer-e2e.yml
   workflow_dispatch:
 
@@ -19,6 +19,10 @@ permissions:
 concurrency:
   group: windows-installer-e2e-${{ github.ref }}
   cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: app
 
 jobs:
   home-install-update:
@@ -71,5 +75,5 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: windows-home-install-update-e2e
-          path: .openbot-build/windows-home-install-update-e2e.json
+          path: app/.openbot-build/windows-home-install-update-e2e.json
           if-no-files-found: warn

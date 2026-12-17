@@ -52,7 +52,7 @@ and state which default you set aside. Do not argue by citing this file.
   2026-12-16.
 - **Keep PolyForm Noncommercial 1.0.0.** Do not add incompatible dependencies or relicense files.
 
-Read [CONTRIBUTING.md](.github/CONTRIBUTING.md#security-sensitive-changes) when a change touches the trust
+Read [CONTRIBUTING.md](../.github/CONTRIBUTING.md#security-sensitive-changes) when a change touches the trust
 boundary or a security test, and [architecture change rules](docs/architecture/change-rules.md#change-rules) when
 adding a module or moving ownership between workspaces.
 

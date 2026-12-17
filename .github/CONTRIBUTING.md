@@ -15,7 +15,7 @@ You can open a pull request without an issue for:
 - Small improvements, alignments, and clean-ups that do not change how a feature works.
 - Translations and documentation.
 - A new provider, MCP app, or connector. Follow
-  [Integrations](../docs/architecture/integrations.md) ("Add a provider", "Add an application",
+  [Integrations](../app/docs/architecture/integrations.md) ("Add a provider", "Add an application",
   "Add a connector").
 
 These need an issue with the `approved` label before you write code:
@@ -61,7 +61,7 @@ bun run check
 bun run dev
 ```
 
-Coding agents skip `bun run check`: see [AGENTS.md, Checks](../AGENTS.md#checks).
+Coding agents skip `bun run check`: see [AGENTS.md, Checks](../app/AGENTS.md#checks).
 
 The supported toolchain is pinned in `package.json`. Use stable Bun 1.4.2, TypeScript 7, Vite 7, and the
 existing Biome configuration. Biome is the only lint and format tool. Do not add a second linter,
@@ -84,8 +84,8 @@ Type-only imports (`import type`) are erased by the compiler and stay allowed in
 
 1. Make sure that the change is one you can send: see [What you can send](#what-you-can-send).
 2. Create a branch from `main`.
-3. Test behavior changes and reproduced bugs as [AGENTS.md, Tests](../AGENTS.md#tests) describes.
-4. Run `bun run check`. Coding agents do not: see [AGENTS.md, Checks](../AGENTS.md#checks).
+3. Test behavior changes and reproduced bugs as [AGENTS.md, Tests](../app/AGENTS.md#tests) describes.
+4. Run `bun run check`. Coding agents do not: see [AGENTS.md, Checks](../app/AGENTS.md#checks).
 5. Describe user-visible changes, risks, and manual verification in the pull request. Link the
    issue that the pull request closes.
 
@@ -169,7 +169,7 @@ explicit threat-model note in the pull request.
 ## Translations
 
 English is the source text. A French or Japanese catalog can be partial: a key it does not have
-shows in English. To add a key, a translation or a language, follow [docs/i18n.md](../docs/i18n.md) and
+shows in English. To add a key, a translation or a language, follow [docs/i18n.md](../app/docs/i18n.md) and
 run `bun run i18n:check`.
 
 ## Dependencies
@@ -186,7 +186,7 @@ reason in the pull request. `bun pm untrusted` shows the blocked scripts.
 ## Licensing
 
 Each author of a pull request must sign the
-[OpenBot Contributor License Agreement](../CLA.md). You keep the copyright in your contributions and
+[OpenBot Contributor License Agreement](../app/CLA.md). You keep the copyright in your contributions and
 give Synthetify Labs sp. z o.o. a copyright and patent license to use them. Organization members,
 users with write access to this repository and bots do not sign.
 

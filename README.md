@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/reactbot-mascot-icon.png" alt="ReactBot icon" width="112" />
+<img src="app/assets/reactbot-mascot-icon.png" alt="ReactBot icon" width="112" />
 
 # ReactBot
 
@@ -12,11 +12,11 @@
 [![React 19](https://img.shields.io/badge/UI-React%2019%20%2B%20Tailwind%20v4-38bdf8?style=for-the-badge&logo=react)](https://github.com/Benfic4rthur/react-bot)
 [![License](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-6366f1?style=for-the-badge)](LICENSE)
 
-[Download Windows (.exe)](https://github.com/Benfic4rthur/react-bot/releases/latest) · [English](#english) · [Português](#português) · [Technical Guide](docs/REACTBOT.md) · [Original OpenBot](https://github.com/openbot-hub/openbot)
+[Download Windows (.exe)](https://github.com/Benfic4rthur/react-bot/releases/latest) · [English](#english) · [Português](#português) · [Technical Guide](app/docs/REACTBOT.md) · [Original OpenBot](https://github.com/openbot-hub/openbot)
 
 <br />
 
-<img src="assets/reactbot-mascot-cover.png" alt="ReactBot cover: separate coding workspaces linked by an agent workflow" width="100%" />
+<img src="app/assets/reactbot-mascot-cover.png" alt="ReactBot cover: separate coding workspaces linked by an agent workflow" width="100%" />
 
 </div>
 
@@ -38,12 +38,12 @@
 <div align="center">
 
 **Workspace Home — Live 5h & Weekly Quotas, Official Provider Rings, Projects & Jobs**  
-<img src="assets/reactbot-home-preview.png" alt="ReactBot Home workspace with live 5h and Weekly quotas and official provider logos" width="100%" />
+<img src="app/assets/reactbot-home-preview.png" alt="ReactBot Home workspace with live 5h and Weekly quotas and official provider logos" width="100%" />
 
 <br />
 
 **Settings — Customizable Animated Avatars, Approval Chime & GitHub Integration (Public & Private Repos)**  
-<img src="assets/reactbot-settings-preview.png" alt="ReactBot Settings with animated mascot customization, user avatar, approval chime, and GitHub connection" width="100%" />
+<img src="app/assets/reactbot-settings-preview.png" alt="ReactBot Settings with animated mascot customization, user avatar, approval chime, and GitHub connection" width="100%" />
 
 </div>
 
@@ -85,6 +85,9 @@ Every job pauses before execution until you explicitly confirm the task descript
 ### Build from source (Windows)
 
 ```powershell
+# The project lives in the app folder
+cd app
+
 # Install dependencies (requires Bun 1.4+ and Node 24+)
 bun install --frozen-lockfile
 
@@ -138,6 +141,9 @@ Todo trabalho fica pausado antes de iniciar até você confirmar a tarefa, a pas
 ### Compilar a partir do código-fonte (Windows)
 
 ```powershell
+# O projeto fica na pasta app
+cd app
+
 # Instalar dependências (requer Bun 1.4+ e Node 24+)
 bun install --frozen-lockfile
 

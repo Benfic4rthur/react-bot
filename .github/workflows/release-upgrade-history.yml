@@ -37,6 +37,10 @@ concurrency:
   group: release-upgrade-history
   cancel-in-progress: false
 
+defaults:
+  run:
+    working-directory: app
+
 jobs:
   upgrade:
     name: Upgrade from ${{ matrix.label }}
@@ -99,7 +103,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: release-upgrade-history-${{ strategy.job-index }}
-          path: .openbot-build/release-upgrade-e2e/report.json
+          path: app/.openbot-build/release-upgrade-e2e/report.json
           if-no-files-found: ignore
 
   large-database:
@@ -131,5 +135,5 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: migration-large-db
-          path: .openbot-build/migration-large-db/report.json
+          path: app/.openbot-build/migration-large-db/report.json
           if-no-files-found: ignore

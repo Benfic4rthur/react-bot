@@ -2,7 +2,9 @@
 set -eu
 
 repository_root=$(git rev-parse --show-toplevel)
-cd "$repository_root"
+# The project lives in app/: run from there and list paths relative to it.
+cd "$repository_root/app"
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=diff.relative GIT_CONFIG_VALUE_0=true
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

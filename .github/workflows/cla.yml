@@ -18,6 +18,10 @@ permissions:
   pull-requests: read
   statuses: write
 
+defaults:
+  run:
+    working-directory: app
+
 jobs:
   cla:
     # Not "CLA": that is the name of the commit status that the script sets.

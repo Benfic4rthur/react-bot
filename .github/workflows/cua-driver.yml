@@ -11,12 +11,12 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/cua-driver.yml"
-      - "native-runtime.lock.json"
-      - "scripts/cua-driver-archive.ts"
-      - "scripts/cua-driver-lock.ts"
-      - "scripts/install-cua-driver.ts"
-      - "scripts/pin-cua-driver.ts"
-      - "scripts/runtime-install.ts"
+      - "app/native-runtime.lock.json"
+      - "app/scripts/cua-driver-archive.ts"
+      - "app/scripts/cua-driver-lock.ts"
+      - "app/scripts/install-cua-driver.ts"
+      - "app/scripts/pin-cua-driver.ts"
+      - "app/scripts/runtime-install.ts"
   schedule:
     - cron: "0 6 * * 1"
   workflow_dispatch:
@@ -27,6 +27,10 @@ permissions:
 concurrency:
   group: cua-driver-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    working-directory: app
 
 jobs:
   install:

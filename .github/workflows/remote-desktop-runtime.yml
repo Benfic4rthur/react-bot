@@ -5,33 +5,33 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/remote-desktop-runtime.yml"
-      - "native-runtime.lock.json"
-      - "scripts/build-remote-desktop-runtime.ts"
-      - "scripts/create-remote-desktop-release-manifest.ts"
-      - "scripts/install-remote-desktop-runtime.ts"
-      - "scripts/mac-runtime-dylibs.ts"
-      - "scripts/native-runtime-lock.ts"
-      - "scripts/package-remote-desktop-runtime.ts"
-      - "scripts/pin-remote-desktop-runtime.ts"
-      - "scripts/remote-desktop-runtime-release.ts"
-      - "scripts/remote-desktop-runtime-smoke.ts"
-      - "scripts/verify-remote-desktop-runtime.ts"
-      - "vendor/remote-desktop/**"
+      - "app/native-runtime.lock.json"
+      - "app/scripts/build-remote-desktop-runtime.ts"
+      - "app/scripts/create-remote-desktop-release-manifest.ts"
+      - "app/scripts/install-remote-desktop-runtime.ts"
+      - "app/scripts/mac-runtime-dylibs.ts"
+      - "app/scripts/native-runtime-lock.ts"
+      - "app/scripts/package-remote-desktop-runtime.ts"
+      - "app/scripts/pin-remote-desktop-runtime.ts"
+      - "app/scripts/remote-desktop-runtime-release.ts"
+      - "app/scripts/remote-desktop-runtime-smoke.ts"
+      - "app/scripts/verify-remote-desktop-runtime.ts"
+      - "app/vendor/remote-desktop/**"
   push:
     branches: [main]
     paths:
       - ".github/workflows/remote-desktop-runtime.yml"
-      - "native-runtime.lock.json"
-      - "scripts/build-remote-desktop-runtime.ts"
-      - "scripts/create-remote-desktop-release-manifest.ts"
-      - "scripts/install-remote-desktop-runtime.ts"
-      - "scripts/mac-runtime-dylibs.ts"
-      - "scripts/native-runtime-lock.ts"
-      - "scripts/package-remote-desktop-runtime.ts"
-      - "scripts/pin-remote-desktop-runtime.ts"
-      - "scripts/remote-desktop-runtime-release.ts"
-      - "scripts/verify-remote-desktop-runtime.ts"
-      - "vendor/remote-desktop/**"
+      - "app/native-runtime.lock.json"
+      - "app/scripts/build-remote-desktop-runtime.ts"
+      - "app/scripts/create-remote-desktop-release-manifest.ts"
+      - "app/scripts/install-remote-desktop-runtime.ts"
+      - "app/scripts/mac-runtime-dylibs.ts"
+      - "app/scripts/native-runtime-lock.ts"
+      - "app/scripts/package-remote-desktop-runtime.ts"
+      - "app/scripts/pin-remote-desktop-runtime.ts"
+      - "app/scripts/remote-desktop-runtime-release.ts"
+      - "app/scripts/verify-remote-desktop-runtime.ts"
+      - "app/vendor/remote-desktop/**"
   workflow_dispatch:
     inputs:
       verify_only:
@@ -45,6 +45,10 @@ concurrency:
   group: remote-desktop-runtime-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
   # Let native builds finish so the next push can reuse their successful output.
   cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: app
 
 jobs:
   prepare:
@@ -193,8 +197,8 @@ jobs:
         id: runtime-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: build/remote-desktop-runtime
-          key: remote-desktop-pr-${{ github.event.pull_request.number }}-${{ matrix.os }}-${{ matrix.target }}-${{ needs.prepare.outputs.input_digest }}-${{ hashFiles('.github/workflows/remote-desktop-runtime.yml', 'scripts/**', 'vendor/remote-desktop/**', 'bun.lock', 'package.json', 'packages/**/package.json') }}
+          path: app/build/remote-desktop-runtime
+          key: remote-desktop-pr-${{ github.event.pull_request.number }}-${{ matrix.os }}-${{ matrix.target }}-${{ needs.prepare.outputs.input_digest }}-${{ hashFiles('.github/workflows/remote-desktop-runtime.yml', 'app/scripts/**', 'app/vendor/remote-desktop/**', 'app/bun.lock', 'app/package.json', 'app/packages/**/package.json') }}
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -337,7 +341,7 @@ jobs:
       - name: Generate runtime SBOM
         uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0.24.0
         with:
-          path: build/remote-desktop-runtime/${{ matrix.platform }}/${{ matrix.architecture }}
+          path: app/build/remote-desktop-runtime/${{ matrix.platform }}/${{ matrix.architecture }}
           format: spdx-json
           output-file: build/remote-desktop-release/remote-desktop-runtime-${{ matrix.target }}.spdx.json
           artifact-name: remote-desktop-runtime-${{ matrix.target }}-SBOM
@@ -348,16 +352,16 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: build/remote-desktop-release/remote-desktop-runtime-${{ matrix.target }}.tar.gz
+          subject-path: app/build/remote-desktop-release/remote-desktop-runtime-${{ matrix.target }}.tar.gz
 
       - name: Upload runtime build
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: remote-desktop-runtime-${{ matrix.target }}
           path: |
-            build/remote-desktop-release/remote-desktop-runtime-${{ matrix.target }}.tar.gz
-            build/remote-desktop-release/remote-desktop-runtime-${{ matrix.target }}.spdx.json
-            build/remote-desktop-release/${{ matrix.target }}.json
+            app/build/remote-desktop-release/remote-desktop-runtime-${{ matrix.target }}.tar.gz
+            app/build/remote-desktop-release/remote-desktop-runtime-${{ matrix.target }}.spdx.json
+            app/build/remote-desktop-release/${{ matrix.target }}.json
           if-no-files-found: error
           retention-days: 7
 
@@ -389,25 +393,25 @@ jobs:
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: remote-desktop-runtime-darwin-arm64
-          path: release-assets
+          path: app/release-assets
 
       - name: Download macOS x64 build
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: remote-desktop-runtime-darwin-x64
-          path: release-assets
+          path: app/release-assets
 
       - name: Download Windows build
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: remote-desktop-runtime-win32-x64
-          path: release-assets
+          path: app/release-assets
 
       - name: Download Linux x64 build
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: remote-desktop-runtime-linux-x64
-          path: release-assets
+          path: app/release-assets
 
       - name: Create common release manifest
         run: >-
@@ -524,8 +528,8 @@ jobs:
       - name: Restore Whisper model cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .openbot-build/whisper/model
-          key: openbot-whisper-model-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/prepare-whisper.ts') }}
+          path: app/.openbot-build/whisper/model
+          key: openbot-whisper-model-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app/scripts/prepare-whisper.ts') }}
           restore-keys: |
             openbot-whisper-model-${{ runner.os }}-${{ runner.arch }}-
 

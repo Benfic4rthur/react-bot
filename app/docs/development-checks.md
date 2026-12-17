@@ -124,7 +124,7 @@ less than 1.5 GB of memory. The load that the check rules prevent comes from the
 which starts all projects at the same time. The hook used it until it selected projects: about
 33 CPU-seconds and 8 GB of memory for each commit of code.
 
-The source of truth for CI is [.github/workflows/ci.yml](../.github/workflows/ci.yml).
+The source of truth for CI is [.github/workflows/ci.yml](../../.github/workflows/ci.yml).
 Its main jobs are:
 
 | Job | Runner | Commands |
@@ -192,7 +192,7 @@ run fails. See the `openpanel` skill.
 
 `check:api` ends with `api:build:check`, which is the preview build of the Worker, so the API job
 uploads that build as the `cloudflare-preview` artifact. The job has no secrets. After the CI run completes, the trusted
-[cloudflare-preview.yml](../.github/workflows/cloudflare-preview.yml) workflow runs its `main`
+[cloudflare-preview.yml](../../.github/workflows/cloudflare-preview.yml) workflow runs its `main`
 version with the preview deploy token. It skips a closed pull request, a newer commit, and a fork. It
 builds the `main` Worker config, and `scripts/check-preview-worker-config.ts` stops the upload when
 the pull request's generated `wrangler.json` differs from it in anything but the code entry and the

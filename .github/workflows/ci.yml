@@ -22,6 +22,10 @@ env:
   GIT_CONFIG_KEY_0: init.defaultBranch
   GIT_CONFIG_VALUE_0: main
 
+defaults:
+  run:
+    working-directory: app
+
 jobs:
   detect:
     # A pull request runs each lane only when a path the lane reads changed. A path every
@@ -77,7 +81,7 @@ jobs:
           fi
           # Markdown that no build or test reads changes no lane. Not every Markdown file: the API
           # bundles CHANGELOG.md, and the renderer bundles Markdown from `resources/`.
-          docs='^((docs|plans|changelog\.d)/.+\.md|(.+/)?AGENTS\.md|(README)\.md|\.github/(CODE_OF_CONDUCT|CONTRIBUTING|SECURITY|SUPPORT)\.md)$'
+          docs='^(app/)?((docs|plans|changelog\.d)/.+\.md|(.+/)?AGENTS\.md|(README)\.md|\.github/(CODE_OF_CONDUCT|CONTRIBUTING|SECURITY|SUPPORT)\.md))$'
           all="$changed"
           changed="$(grep -Ev "$docs" <<<"$changed" || true)"
           shared='^(package\.json|bun\.lock|bunfig\.toml|\.nvmrc|biome(\.full)?\.json|tsconfig[^/]*\.json|\.github/|packages/|patches/|tools/|vendor/)'
@@ -386,7 +390,7 @@ jobs:
         with:
           name: signal-security-e2e-${{ matrix.shard }}
           path: |
-            .openbot-build/signal-security-e2e/
+            app/.openbot-build/signal-security-e2e/
           if-no-files-found: ignore
 
       - name: Remember that this job passed
@@ -430,9 +434,9 @@ jobs:
         with:
           name: team-api-routes-e2e
           path: |
-            .openbot-build/team-api-routes-e2e/
-            .openbot-build/remote-server-sync-e2e/
-            .openbot-build/remote-server-sync-webrtc-e2e/
+            app/.openbot-build/team-api-routes-e2e/
+            app/.openbot-build/remote-server-sync-e2e/
+            app/.openbot-build/remote-server-sync-webrtc-e2e/
           if-no-files-found: ignore
 
       - name: Remember that this job passed
@@ -486,11 +490,11 @@ jobs:
         with:
           name: reverse-actions-e2e-${{ matrix.shard }}
           path: |
-            .openbot-build/team-api-legacy-clients-e2e/
-            .openbot-build/team-protocol-v10-e2e/
-            .openbot-build/team-protocol-decoder-e2e/
-            .openbot-build/team-webrtc-wire-parity-e2e/
-            .openbot-build/team-session-revoke-e2e/
+            app/.openbot-build/team-api-legacy-clients-e2e/
+            app/.openbot-build/team-protocol-v10-e2e/
+            app/.openbot-build/team-protocol-decoder-e2e/
+            app/.openbot-build/team-webrtc-wire-parity-e2e/
+            app/.openbot-build/team-session-revoke-e2e/
           if-no-files-found: ignore
 
       - name: Remember that this job passed
@@ -532,8 +536,8 @@ jobs:
         with:
           name: provider-fakes-e2e-${{ matrix.shard }}
           path: |
-            .openbot-build/provider-conformance-e2e/
-            .openbot-build/provider-transcript-replay-e2e/
+            app/.openbot-build/provider-conformance-e2e/
+            app/.openbot-build/provider-transcript-replay-e2e/
           if-no-files-found: ignore
 
       - name: Remember that this job passed
@@ -601,7 +605,7 @@ jobs:
       - name: Upload the Obsidian plugin
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          path: apps/obsidian-plugin/dist/openbot.zip
+          path: app/apps/obsidian-plugin/dist/openbot.zip
           archive: false
           if-no-files-found: error
           retention-days: 7
@@ -635,7 +639,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: mobile-share-sender-e2e
-          path: .openbot-build/mobile-share-sender-e2e/report.json
+          path: app/.openbot-build/mobile-share-sender-e2e/report.json
           if-no-files-found: ignore
 
       - name: Run the mobile chart view E2E test
@@ -647,7 +651,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: mobile-chart-view-e2e
-          path: .openbot-build/mobile-chart-view-e2e/
+          path: app/.openbot-build/mobile-chart-view-e2e/
           if-no-files-found: ignore
 
       - name: Run the long thinking step E2E test when the desktop job is off
@@ -668,9 +672,9 @@ jobs:
         with:
           name: mobile-stream-reconcile-e2e
           path: |
-            .openbot-build/mobile-stream-reconcile-e2e/report.json
-            .openbot-build/thinking-step-long-text-e2e/report.json
-            .openbot-build/remote-peer-signal-home-e2e/report.json
+            app/.openbot-build/mobile-stream-reconcile-e2e/report.json
+            app/.openbot-build/thinking-step-long-text-e2e/report.json
+            app/.openbot-build/remote-peer-signal-home-e2e/report.json
           if-no-files-found: ignore
 
       - name: Run the mobile update server E2E test
@@ -696,9 +700,9 @@ jobs:
         with:
           name: mobile-ota-e2e
           path: |
-            .openbot-build/mobile-ota-e2e/report.json
-            .openbot-build/mobile-ota-release-notes-e2e.json
-            .openbot-build/mobile-release-announcement-e2e.json
+            app/.openbot-build/mobile-ota-e2e/report.json
+            app/.openbot-build/mobile-ota-release-notes-e2e.json
+            app/.openbot-build/mobile-release-announcement-e2e.json
           if-no-files-found: ignore
 
       - name: Remember that this job passed
@@ -797,7 +801,7 @@ jobs:
         with:
           repository: openbot-hub/openbot-laser-flow
           ssh-key: ${{ secrets.LASER_FLOW_DEPLOY_KEY }}
-          path: apps/auth-api/src/vendor/laser-flow
+          path: app/apps/auth-api/src/vendor/laser-flow
           persist-credentials: false
 
       - name: Set up Bun
@@ -816,7 +820,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: cloudflare-preview
-          path: apps/auth-api/dist
+          path: app/apps/auth-api/dist
           # The build writes `.assetsignore`, which keeps the config out of the public assets.
           include-hidden-files: true
           if-no-files-found: error
@@ -937,7 +941,7 @@ jobs:
         with:
           repository: openbot-hub/openbot-laser-flow
           ssh-key: ${{ secrets.LASER_FLOW_DEPLOY_KEY }}
-          path: apps/auth-api/src/vendor/laser-flow
+          path: app/apps/auth-api/src/vendor/laser-flow
           persist-credentials: false
 
       - name: Build the account Worker
@@ -1098,7 +1102,7 @@ jobs:
 
       - name: Apply production D1 migrations
         if: steps.order.outputs.api == 'true'
-        working-directory: apps/auth-api
+        working-directory: app/apps/auth-api
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PRODUCTION_DEPLOY_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -1106,7 +1110,7 @@ jobs:
 
       - name: Apply production billing D1 migrations
         if: steps.order.outputs.api == 'true'
-        working-directory: apps/auth-api
+        working-directory: app/apps/auth-api
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PRODUCTION_DEPLOY_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -1114,7 +1118,7 @@ jobs:
 
       - name: Apply production apps D1 migrations
         if: steps.order.outputs.api == 'true'
-        working-directory: apps/auth-api
+        working-directory: app/apps/auth-api
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PRODUCTION_DEPLOY_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -1122,7 +1126,7 @@ jobs:
 
       - name: Apply production host D1 migrations
         if: steps.order.outputs.api == 'true'
-        working-directory: apps/auth-api
+        working-directory: app/apps/auth-api
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PRODUCTION_DEPLOY_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -1130,7 +1134,7 @@ jobs:
 
       - name: Apply production sign-in D1 migrations
         if: steps.order.outputs.api == 'true'
-        working-directory: apps/auth-api
+        working-directory: app/apps/auth-api
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PRODUCTION_DEPLOY_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -1138,7 +1142,7 @@ jobs:
 
       - name: Deploy public site router
         if: steps.order.outputs.api == 'true'
-        working-directory: apps/site-router
+        working-directory: app/apps/site-router
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_SITE_ROUTER_DEPLOY_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -1147,7 +1151,7 @@ jobs:
       # The production Worker sends email through this Worker, so it must exist first.
       - name: Deploy email relay Worker
         if: steps.order.outputs.api == 'true'
-        working-directory: apps/auth-api
+        working-directory: app/apps/auth-api
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PRODUCTION_DEPLOY_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -1162,7 +1166,7 @@ jobs:
 
       - name: Deploy production Worker
         if: steps.order.outputs.api == 'true'
-        working-directory: apps/auth-api
+        working-directory: app/apps/auth-api
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PRODUCTION_DEPLOY_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}

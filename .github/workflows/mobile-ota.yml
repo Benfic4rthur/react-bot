@@ -58,6 +58,10 @@ concurrency:
   group: mobile-ota
   cancel-in-progress: false
 
+defaults:
+  run:
+    working-directory: app
+
 jobs:
   update:
     name: ${{ inputs.action }} (${{ inputs.platform }}, ${{ inputs.channel }})
@@ -110,7 +114,7 @@ jobs:
       # environment that the store builds read. `expo export` reads the file.
       - name: Read the public values of the build environment
         if: inputs.action == 'publish'
-        working-directory: apps/mobile
+        working-directory: app/apps/mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           CHANNEL: ${{ inputs.channel }}

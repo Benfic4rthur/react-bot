@@ -9,7 +9,7 @@ if (repositoryRoot === undefined) {
   process.exit(0);
 }
 
-const result = spawnSync("git", ["config", "core.hooksPath", ".githooks"], {
+const result = spawnSync("git", ["config", "core.hooksPath", "app/.githooks"], {
   cwd: repositoryRoot,
   stdio: "inherit",
 });

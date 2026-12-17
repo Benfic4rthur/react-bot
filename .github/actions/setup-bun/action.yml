@@ -27,6 +27,7 @@ runs:
     # skip the install, and the job would fail somewhere less obvious.
     - name: Validate inputs
       shell: bash
+      working-directory: app
       env:
         INSTALL: ${{ inputs.install }}
       run: |
@@ -45,9 +46,10 @@ runs:
       with:
         # `.nvmrc` and nothing else. An overridable version input is the drift
         # this action exists to remove, one level down.
-        node-version-file: .nvmrc
+        node-version-file: app/.nvmrc
 
     - name: Install dependencies
       if: inputs.install != 'none'
       shell: bash
+      working-directory: app
       run: bun install --frozen-lockfile ${{ inputs.install == 'ignore-scripts' && '--ignore-scripts' || '' }}

@@ -34,6 +34,10 @@ on:
 
 permissions: {}
 
+defaults:
+  run:
+    working-directory: app
+
 jobs:
   update:
     name: Check and publish
@@ -125,7 +129,7 @@ jobs:
       # when another writer changed the branch after this run read it.
       # Also after a failed check step: the state can hold an issue that the step opened.
       - name: Save the check history
-        if: ${{ !cancelled() && env.CHECKS == 'true' && steps.history.outcome == 'success' && hashFiles('.status-data/state.json') != '' }}
+        if: ${{ !cancelled() && env.CHECKS == 'true' && steps.history.outcome == 'success' && hashFiles('app/.status-data/state.json') != '' }}
         shell: bash
         env:
           LEASE: ${{ steps.history.outputs.lease }}
@@ -164,8 +168,8 @@ jobs:
         id: build-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: apps/status/dist
-          key: status-page-${{ hashFiles('apps/status/**', 'packages/brand/**', 'packages/ui/src/*icons*', 'packages/ui/src/interface-icon.tsx', 'packages/ui/src/styles/icons.css', 'packages/ui/package.json', 'apps/auth-api/public/favicon-32x32.png', 'apps/auth-api/public/apple-touch-icon.png', 'bun.lock') }}
+          path: app/apps/status/dist
+          key: status-page-${{ hashFiles('app/apps/status/**', 'app/packages/brand/**', 'app/packages/ui/src/*icons*', 'app/packages/ui/src/interface-icon.tsx', 'app/packages/ui/src/styles/icons.css', 'app/packages/ui/package.json', 'app/apps/auth-api/public/favicon-32x32.png', 'app/apps/auth-api/public/apple-touch-icon.png', 'app/bun.lock') }}
 
       - name: Build the page
         if: steps.publish.outputs.publish == 'true' && steps.build-cache.outputs.cache-hit != 'true'
@@ -181,14 +185,14 @@ jobs:
         if: steps.publish.outputs.publish == 'true'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          path: .status-pages
+          path: app/.status-pages
 
       - name: Upload the status file for the webhooks
         if: steps.publish.outputs.publish == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: status-json
-          path: .status-site/status.json
+          path: app/.status-site/status.json
           if-no-files-found: error
           retention-days: 1
 
@@ -245,7 +249,7 @@ jobs:
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: status-json
-          path: .status-site
+          path: app/.status-site
 
       # Only a branch that does not exist (exit code 2) starts new state. The first run marks the
       # current events as sent, so it sends no old incidents. Any other error stops the run.

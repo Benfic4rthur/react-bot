@@ -17,6 +17,10 @@ concurrency:
   group: changelog-${{ github.ref }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    working-directory: app
+
 jobs:
   notes:
     name: Release notes

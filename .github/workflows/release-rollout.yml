@@ -30,6 +30,10 @@ concurrency:
   group: release-rollout-${{ inputs.tag }}
   cancel-in-progress: false
 
+defaults:
+  run:
+    working-directory: app
+
 jobs:
   rollout:
     name: Set the rollout percentage

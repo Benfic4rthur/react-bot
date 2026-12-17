@@ -32,6 +32,10 @@ concurrency:
   group: release-android
   cancel-in-progress: false
 
+defaults:
+  run:
+    working-directory: app
+
 jobs:
   release:
     name: Build Android and upload to Google Play
@@ -139,7 +143,7 @@ jobs:
         run: bun scripts/mobile-ota.ts runtime-version --platform android
 
       - name: Build production Android on this runner
-        working-directory: apps/mobile
+        working-directory: app/apps/mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
@@ -151,7 +155,7 @@ jobs:
 
       - name: Build production Wear OS on this runner
         if: inputs.wear
-        working-directory: apps/mobile
+        working-directory: app/apps/mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
@@ -188,7 +192,7 @@ jobs:
       - name: Upload to Google Play
         id: play
         if: inputs.upload
-        working-directory: apps/mobile
+        working-directory: app/apps/mobile
         env:
           GOOGLE_PLAY_SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_KEY }}
           PLAY_TRACK: ${{ inputs.track }}
@@ -197,7 +201,7 @@ jobs:
 
       - name: Upload Wear OS to Google Play
         if: inputs.upload && inputs.wear
-        working-directory: apps/mobile
+        working-directory: app/apps/mobile
         env:
           GOOGLE_PLAY_SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_KEY }}
           AAB_PATH: ${{ env.WEAR_AAB_PATH }}

@@ -2678,7 +2678,7 @@ Review folders before deleting them and keep a backup of anything you need.
 ## Questions
 
 Use [GitHub Discussions](https://github.com/openbot-hub/openbot/discussions) for privacy questions.
-Report vulnerabilities privately as described in [SECURITY.md](../.github/SECURITY.md), without attaching
+Report vulnerabilities privately as described in [SECURITY.md](../../.github/SECURITY.md), without attaching
 credentials, conversations, or unrelated private files.
 
 When you ask OpenBot to generate or revise an agent profile, it sends your setup

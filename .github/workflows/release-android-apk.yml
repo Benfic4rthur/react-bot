@@ -30,6 +30,10 @@ on:
 
 permissions: {}
 
+defaults:
+  run:
+    working-directory: app
+
 jobs:
   # One job, and no workflow artifact: each signed-in GitHub user can download the artifacts of a
   # public repository, and this APK must not be public before the version is. The Google Play key
@@ -77,7 +81,7 @@ jobs:
           fastlane --version
 
       - name: Download the universal APK
-        working-directory: apps/mobile
+        working-directory: app/apps/mobile
         env:
           GOOGLE_PLAY_SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_KEY }}
           VERSION_CODE: ${{ inputs.version_code }}

@@ -14,6 +14,7 @@ runs:
   steps:
     - name: Write the marker
       shell: bash
+      working-directory: app
       run: |
         mkdir -p "$RUNNER_TEMP/ci-pass"
         echo passed > "$RUNNER_TEMP/ci-pass/marker"
