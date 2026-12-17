@@ -1,9 +1,11 @@
 import {
+  parseApproveJobPlanInput,
   parseConfirmJobStartInput,
   parseCreateJobInput,
   parseDecideJobApprovalInput,
   parseJobId,
   parseJobRoleAssignments,
+  parseJobRoleModelConfigs,
   parseListJobsInput,
   parsePickJobFolderInput,
   parseSendJobMessageInput,
@@ -11,6 +13,8 @@ import {
   parseSetJobFolderInput,
   parseSetJobGitHubRepoInput,
   parseSetJobRoleAssignmentsInput,
+  parseSetJobRoleModelConfigsInput,
+  parseSetProjectAgentConfigInput,
   parseSetProjectGitHubRepoInput,
 } from "@openbot/contracts/ipc";
 import type { ReactBotUpdateState } from "@openbot/contracts/ipc-jobs";
@@ -57,6 +61,7 @@ export function jobIpcHandlers({ jobs, updater, getMainWindow }: JobIpcDependenc
       }),
       setJobFolder: payloadHandler(parseSetJobFolderInput, (input) => jobs.setJobFolder(input)),
       confirmJobStart: payloadHandler(parseConfirmJobStartInput, (input) => jobs.confirmJobStart(input)),
+      approveJobPlan: payloadHandler(parseApproveJobPlanInput, (input) => jobs.approveJobPlan(input)),
       resumeJob: payloadHandler(parseJobId, (jobId) => jobs.resumeJob(jobId)),
       decideApproval: payloadHandler(parseDecideJobApprovalInput, (input) => jobs.decideApproval(input)),
       setExecutionMode: payloadHandler(parseSetJobExecutionModeInput, (input) => jobs.setExecutionMode(input)),
@@ -66,6 +71,16 @@ export function jobIpcHandlers({ jobs, updater, getMainWindow }: JobIpcDependenc
       ),
       setJobRoleAssignments: payloadHandler(parseSetJobRoleAssignmentsInput, (input) =>
         jobs.setJobRoleAssignments(input),
+      ),
+      getDefaultRoleModelConfigs: handler(() => jobs.getDefaultRoleModelConfigs()),
+      setDefaultRoleModelConfigs: payloadHandler(parseJobRoleModelConfigs, (configs) =>
+        jobs.setDefaultRoleModelConfigs(configs),
+      ),
+      setJobRoleModelConfigs: payloadHandler(parseSetJobRoleModelConfigsInput, (input) =>
+        jobs.setJobRoleModelConfigs(input),
+      ),
+      setProjectAgentConfig: payloadHandler(parseSetProjectAgentConfigInput, (input) =>
+        jobs.setProjectAgentConfig(input),
       ),
       setProjectGitHubRepo: payloadHandler(parseSetProjectGitHubRepoInput, (input) => jobs.setProjectGitHubRepo(input)),
       setJobGitHubRepo: payloadHandler(parseSetJobGitHubRepoInput, (input) => jobs.setJobGitHubRepo(input)),

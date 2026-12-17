@@ -1,4 +1,5 @@
 import type {
+  ApproveJobPlanInput,
   ConfirmJobStartInput,
   CreateJobInput,
   DecideJobApprovalInput,
@@ -7,6 +8,7 @@ import type {
   JobProviderAvailability,
   JobPushEvent,
   JobRoleAssignments,
+  JobRoleModelConfigs,
   JobSummary,
   JobWorkspaceOverview,
   ListJobsInput,
@@ -18,6 +20,8 @@ import type {
   SetJobFolderInput,
   SetJobGitHubRepoInput,
   SetJobRoleAssignmentsInput,
+  SetJobRoleModelConfigsInput,
+  SetProjectAgentConfigInput,
   SetProjectGitHubRepoInput,
 } from "@openbot/contracts/ipc-jobs";
 import type { OpenBotGitHubWindow } from "./github-api";
@@ -32,12 +36,17 @@ export interface JobsApi {
   pickProjectFolder(input: PickJobFolderInput): Promise<PickJobFolderResult>;
   setJobFolder(input: SetJobFolderInput): Promise<JobDetail>;
   confirmJobStart(input: ConfirmJobStartInput): Promise<JobDetail>;
+  approveJobPlan(input: ApproveJobPlanInput): Promise<JobDetail>;
   resumeJob(jobId: string): Promise<JobDetail>;
   decideApproval(input: DecideJobApprovalInput): Promise<JobDetail>;
   setExecutionMode(input: SetJobExecutionModeInput): Promise<JobDetail>;
   getDefaultRoleAssignments(): Promise<JobRoleAssignments>;
   setDefaultRoleAssignments(assignments: JobRoleAssignments): Promise<JobRoleAssignments>;
   setJobRoleAssignments(input: SetJobRoleAssignmentsInput): Promise<JobDetail>;
+  getDefaultRoleModelConfigs(): Promise<JobRoleModelConfigs>;
+  setDefaultRoleModelConfigs(configs: JobRoleModelConfigs): Promise<JobRoleModelConfigs>;
+  setJobRoleModelConfigs(input: SetJobRoleModelConfigsInput): Promise<JobDetail>;
+  setProjectAgentConfig(input: SetProjectAgentConfigInput): Promise<JobProjectSummary>;
   setProjectGitHubRepo(input: SetProjectGitHubRepoInput): Promise<JobProjectSummary>;
   setJobGitHubRepo(input: SetJobGitHubRepoInput): Promise<JobDetail>;
   getProviderAvailability(): Promise<JobProviderAvailability[]>;

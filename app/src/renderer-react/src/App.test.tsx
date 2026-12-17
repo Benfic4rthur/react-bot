@@ -55,12 +55,17 @@ function createTestApi(
     },
     setJobFolder: async (input) => service.setJobFolder(input),
     confirmJobStart: async (input) => service.confirmJobStart(input),
+    approveJobPlan: async (input) => service.approveJobPlan(input),
     resumeJob: async (jobId) => service.resumeJob(jobId),
     decideApproval: async (input) => service.decideApproval(input),
     setExecutionMode: async (input) => service.setExecutionMode(input),
     getDefaultRoleAssignments: async () => service.getDefaultRoleAssignments(),
     setDefaultRoleAssignments: async (assignments) => service.setDefaultRoleAssignments(assignments),
     setJobRoleAssignments: async (input) => service.setJobRoleAssignments(input),
+    getDefaultRoleModelConfigs: async () => service.getDefaultRoleModelConfigs(),
+    setDefaultRoleModelConfigs: async (configs) => service.setDefaultRoleModelConfigs(configs),
+    setJobRoleModelConfigs: async (input) => service.setJobRoleModelConfigs(input),
+    setProjectAgentConfig: async (input) => service.setProjectAgentConfig(input),
     setProjectGitHubRepo: async (input) => service.setProjectGitHubRepo(input),
     setJobGitHubRepo: async (input) => service.setJobGitHubRepo(input),
     getProviderAvailability: async () => service.getProviderAvailability(),
@@ -164,6 +169,7 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
       fireEvent.click(newJobBtn);
 
       await intakeHeading();
+      expect(screen.getByRole("complementary", { name: "Detalhes do trabalho" })).toBeInTheDocument();
       const confirmBtn = confirmStartButton();
       expect(confirmBtn).toBeDisabled();
 
@@ -184,6 +190,11 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
       fireEvent.click(confirmBtn);
 
       await waitFor(() => {
+        expect(screen.getByRole("region", { name: "Aprovação do plano" })).toBeInTheDocument();
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Aprovar plano e enviar para implementação" }));
+
+      await waitFor(() => {
         expect(screen.getByRole("region", { name: "Aprovação final" })).toBeInTheDocument();
       });
 
@@ -192,7 +203,7 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
         "Criar relatório consolidado do Glint",
       );
       const conversation = screen.getByRole("region", { name: "Conversa" });
-      expect(conversation).toHaveTextContent("Planejamento concluído");
+      expect(conversation).toHaveTextContent("Plano de investigação e implementação");
       expect(conversation).toHaveTextContent("Implementação concluída");
       expect(conversation).toHaveTextContent("Revisão concluída");
       expect(conversation).toHaveTextContent("Avaliação concluída");
@@ -214,6 +225,8 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
         target: { value: "Adicionar testes" },
       });
       fireEvent.click(screen.getByRole("button", { name: "Enviar mensagem" }));
+      await screen.findByRole("region", { name: "Aprovação do plano" });
+      fireEvent.click(screen.getByRole("button", { name: "Aprovar plano e enviar para implementação" }));
       expect(await screen.findByRole("region", { name: "Aprovação final" })).toBeInTheDocument();
 
       fireEvent.click(screen.getByRole("button", { name: "Projetos" }));
@@ -456,6 +469,8 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
       expect((await selectedFolderText("sample-github")).length).toBeGreaterThan(0);
 
       fireEvent.click(confirmStartButton());
+      await screen.findByRole("region", { name: "Aprovação do plano" });
+      fireEvent.click(screen.getByRole("button", { name: "Aprovar plano e enviar para implementação" }));
       await screen.findByRole("region", { name: "Aprovação final" });
 
       const publishBtn = await screen.findByRole("button", { name: "Aprovar e subir no GitHub" });
@@ -548,6 +563,47 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
       await waitFor(() => {
         expect(installTriggered).toBe(true);
         expect(screen.getByTitle(/Baixando ReactBot/)).toHaveTextContent("45%");
+      });
+    } finally {
+      await service.dispose();
+    }
+  });
+
+  it("permite abrir projeto de manutenção sem tarefa inicial e alterar esforço do agente nos detalhes", async () => {
+    const sample = createSampleFolder("sample-maint");
+    const { api, providersApi, githubApi, service } = createTestApi([sample]);
+
+    try {
+      render(<App api={api} providersApi={providersApi} githubApi={githubApi} />);
+
+      fireEvent.click(await findNewJobButton());
+      await intakeHeading();
+
+      const maintBtn = screen.getByRole("button", { name: "Projeto de manutenção" });
+      await waitFor(() => expect(maintBtn).toBeEnabled());
+      fireEvent.click(maintBtn);
+      fireEvent.change(await screen.findByLabelText(/Nome do projeto de manutenção/), {
+        target: { value: "Manutenção Glint" },
+      });
+
+      const openMaintBtn = screen.getByRole("button", { name: "Abrir projeto de manutenção" });
+      expect(openMaintBtn).toBeDisabled();
+
+      fireEvent.click(pickFolderButton());
+      expect((await selectedFolderText("sample-maint")).length).toBeGreaterThan(0);
+      expect(openMaintBtn).toBeEnabled();
+
+      fireEvent.click(openMaintBtn);
+
+      await waitFor(() => {
+        expect(screen.getByRole("heading", { name: "Manutenção Glint" })).toBeInTheDocument();
+        expect(screen.getByText(/Projeto de manutenção pronto/)).toBeInTheDocument();
+      });
+
+      const effortSelect = screen.getByLabelText("Esforço de Coordenação e planejamento");
+      fireEvent.change(effortSelect, { target: { value: "low" } });
+      await waitFor(() => {
+        expect(effortSelect).toHaveValue("low");
       });
     } finally {
       await service.dispose();

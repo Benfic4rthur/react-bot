@@ -1,4 +1,5 @@
 import { type AgentProviderId, isAgentProvider } from "./agent-providers";
+import { type AgentReasoningEffort, isReasoningEffort } from "./ipc-agent-identity";
 import { type DynamicRecord, isDynamicRecord, isString } from "./runtime-values";
 
 export const JOB_STAGE_ORDER = [
@@ -27,6 +28,35 @@ export const DEFAULT_JOB_ROLE_ASSIGNMENTS: JobRoleAssignments = {
   review: "antigravity",
   evaluate: "codex",
 };
+
+export interface JobRoleModelConfig {
+  model: string | null;
+  reasoningEffort: AgentReasoningEffort | null;
+}
+
+export interface JobRoleModelConfigs {
+  plan: JobRoleModelConfig;
+  implement: JobRoleModelConfig;
+  review: JobRoleModelConfig;
+  evaluate: JobRoleModelConfig;
+}
+
+export const DEFAULT_JOB_ROLE_MODEL_CONFIGS: JobRoleModelConfigs = {
+  plan: { model: null, reasoningEffort: null },
+  implement: { model: null, reasoningEffort: null },
+  review: { model: null, reasoningEffort: null },
+  evaluate: { model: null, reasoningEffort: null },
+};
+
+export interface JobModelOption {
+  provider: AgentProviderId;
+  id: string;
+  name: string;
+  defaultReasoningEffort: AgentReasoningEffort;
+  supportedReasoningEfforts: AgentReasoningEffort[];
+}
+
+export type JobKind = "task" | "maintenance";
 
 export const JOB_PROVIDER_DISPLAY_NAMES: Readonly<Partial<Record<AgentProviderId, string>>> = {
   codex: "GPT (Codex)",
@@ -71,6 +101,7 @@ export function roleForStage(stage: JobStageId): JobWorkflowRole | null {
 export type JobStatus =
   | "awaiting_intake"
   | "awaiting_confirmation"
+  | "awaiting_plan_approval"
   | "running"
   | "paused_interrupted"
   | "awaiting_approval"
@@ -104,6 +135,8 @@ export interface JobProjectSummary {
   folderPath: string;
   githubRepoFullName: string | null;
   githubRepoPrivate: boolean | null;
+  roleAssignments: JobRoleAssignments | null;
+  roleModelConfigs: JobRoleModelConfigs | null;
   createdAt: string;
   updatedAt: string;
   jobCount: number;
@@ -120,6 +153,7 @@ export interface JobSummary {
   projectName: string | null;
   projectPath: string | null;
   title: string;
+  jobKind: JobKind;
   taskDescription: string;
   draftTask: string;
   draftFolderPath: string | null;
@@ -134,6 +168,7 @@ export interface JobSummary {
   maxRevisionRounds: number;
   executionMode: JobExecutionMode;
   roleAssignments: JobRoleAssignments;
+  roleModelConfigs: JobRoleModelConfigs;
   createdAt: string;
   updatedAt: string;
   confirmedAt: string | null;
@@ -233,6 +268,7 @@ export interface JobProviderAvailability {
   label: string;
   available: boolean;
   reason: string | null;
+  models?: JobModelOption[];
 }
 
 export interface JobWorkspaceOverview {
@@ -240,6 +276,7 @@ export interface JobWorkspaceOverview {
   jobs: JobSummary[];
   providerStatus: JobProviderAvailability[];
   defaultRoleAssignments: JobRoleAssignments;
+  defaultRoleModelConfigs: JobRoleModelConfigs;
 }
 
 export interface JobDetail {
@@ -253,12 +290,15 @@ export interface JobDetail {
   approvals: JobApprovalRecord[];
   providerStatus: JobProviderAvailability[];
   defaultRoleAssignments: JobRoleAssignments;
+  defaultRoleModelConfigs: JobRoleModelConfigs;
 }
 
 export interface CreateJobInput {
   projectId?: string;
+  jobKind?: JobKind;
   executionMode?: JobExecutionMode;
   roleAssignments?: Partial<JobRoleAssignments>;
+  roleModelConfigs?: Partial<JobRoleModelConfigs>;
 }
 
 export interface ListJobsInput {
@@ -287,12 +327,21 @@ export interface SetJobFolderInput {
 
 export interface ConfirmJobStartInput {
   jobId: string;
+  jobKind?: JobKind;
+  title?: string;
   taskDescription?: string;
   folderPath?: string;
   executionMode?: JobExecutionMode;
   roleAssignments?: JobRoleAssignments;
+  roleModelConfigs?: JobRoleModelConfigs;
+  saveAsProjectDefault?: boolean;
   githubRepoFullName?: string | null;
   githubRepoPrivate?: boolean | null;
+}
+
+export interface ApproveJobPlanInput {
+  jobId: string;
+  note?: string;
 }
 
 export interface DecideJobApprovalInput {
@@ -324,6 +373,19 @@ export interface SetJobExecutionModeInput {
 export interface SetJobRoleAssignmentsInput {
   jobId: string;
   roleAssignments: JobRoleAssignments;
+  saveAsProjectDefault?: boolean;
+}
+
+export interface SetJobRoleModelConfigsInput {
+  jobId: string;
+  roleModelConfigs: JobRoleModelConfigs;
+  saveAsProjectDefault?: boolean;
+}
+
+export interface SetProjectAgentConfigInput {
+  projectId: string;
+  roleAssignments: JobRoleAssignments | null;
+  roleModelConfigs: JobRoleModelConfigs | null;
 }
 
 export type ReactBotUpdatePhase =
@@ -376,6 +438,12 @@ function optionalExecutionMode(value: unknown): JobExecutionMode | undefined {
   throw new Error("Expected executionMode to be openbot_live or local_sandbox.");
 }
 
+function optionalJobKind(value: unknown): JobKind | undefined {
+  if (value === undefined) return undefined;
+  if (value === "task" || value === "maintenance") return value;
+  throw new Error("Expected jobKind to be task or maintenance.");
+}
+
 function requireProviderId(value: unknown, label: string): AgentProviderId {
   if (!isAgentProvider(value)) throw new Error(`Expected valid provider for ${label}.`);
   return value;
@@ -415,6 +483,86 @@ export function normalizeRoleAssignments(
   };
 }
 
+function parseRoleModelConfig(value: unknown, label: string): JobRoleModelConfig {
+  const record = requireRecord(value, label);
+  let model: string | null = null;
+  if (record.model !== undefined && record.model !== null) {
+    if (!isString(record.model)) throw new Error(`Expected string or null for ${label}.model.`);
+    const trimmed = record.model.trim();
+    model = trimmed.length > 0 ? trimmed : null;
+  }
+  let reasoningEffort: AgentReasoningEffort | null = null;
+  if (record.reasoningEffort !== undefined && record.reasoningEffort !== null) {
+    if (!isReasoningEffort(record.reasoningEffort)) {
+      throw new Error(`Expected valid reasoningEffort for ${label}.`);
+    }
+    reasoningEffort = record.reasoningEffort;
+  }
+  return { model, reasoningEffort };
+}
+
+export function parseJobRoleModelConfigs(value: unknown): JobRoleModelConfigs {
+  const record = requireRecord(value, "JobRoleModelConfigs");
+  return {
+    plan: parseRoleModelConfig(record.plan, "plan"),
+    implement: parseRoleModelConfig(record.implement, "implement"),
+    review: parseRoleModelConfig(record.review, "review"),
+    evaluate: parseRoleModelConfig(record.evaluate, "evaluate"),
+  };
+}
+
+function optionalPartialRoleModelConfigs(value: unknown): Partial<JobRoleModelConfigs> | undefined {
+  if (value === undefined) return undefined;
+  const record = requireRecord(value, "Partial<JobRoleModelConfigs>");
+  const result: Partial<JobRoleModelConfigs> = {};
+  if (record.plan !== undefined) result.plan = parseRoleModelConfig(record.plan, "plan");
+  if (record.implement !== undefined) result.implement = parseRoleModelConfig(record.implement, "implement");
+  if (record.review !== undefined) result.review = parseRoleModelConfig(record.review, "review");
+  if (record.evaluate !== undefined) result.evaluate = parseRoleModelConfig(record.evaluate, "evaluate");
+  return result;
+}
+
+function normalizeSingleRoleModelConfig(value: unknown, fallback: JobRoleModelConfig): JobRoleModelConfig {
+  if (!isDynamicRecord(value)) return { ...fallback };
+  const model =
+    value.model === null
+      ? null
+      : isString(value.model)
+        ? value.model.trim().length > 0
+          ? value.model.trim()
+          : null
+        : fallback.model;
+  const reasoningEffort =
+    value.reasoningEffort === null
+      ? null
+      : isReasoningEffort(value.reasoningEffort)
+        ? value.reasoningEffort
+        : fallback.reasoningEffort;
+  return { model, reasoningEffort };
+}
+
+export function cloneRoleModelConfigs(configs: JobRoleModelConfigs): JobRoleModelConfigs {
+  return {
+    plan: { ...configs.plan },
+    implement: { ...configs.implement },
+    review: { ...configs.review },
+    evaluate: { ...configs.evaluate },
+  };
+}
+
+export function normalizeRoleModelConfigs(
+  value: unknown,
+  fallback: JobRoleModelConfigs = DEFAULT_JOB_ROLE_MODEL_CONFIGS,
+): JobRoleModelConfigs {
+  if (!isDynamicRecord(value)) return cloneRoleModelConfigs(fallback);
+  return {
+    plan: normalizeSingleRoleModelConfig(value.plan, fallback.plan),
+    implement: normalizeSingleRoleModelConfig(value.implement, fallback.implement),
+    review: normalizeSingleRoleModelConfig(value.review, fallback.review),
+    evaluate: normalizeSingleRoleModelConfig(value.evaluate, fallback.evaluate),
+  };
+}
+
 export function parseJobId(value: unknown): string {
   return requireNonEmptyString(value, "jobId");
 }
@@ -424,8 +572,10 @@ export function parseCreateJobInput(value: unknown): CreateJobInput | undefined 
   const record = requireRecord(value, "CreateJobInput");
   return {
     projectId: optionalString(record.projectId, "projectId"),
+    jobKind: optionalJobKind(record.jobKind),
     executionMode: optionalExecutionMode(record.executionMode),
     roleAssignments: optionalPartialRoleAssignments(record.roleAssignments),
+    roleModelConfigs: optionalPartialRoleModelConfigs(record.roleModelConfigs),
   };
 }
 
@@ -481,14 +631,30 @@ function optionalNullableBoolean(value: unknown, label: string): boolean | null 
 
 export function parseConfirmJobStartInput(value: unknown): ConfirmJobStartInput {
   const record = requireRecord(value, "ConfirmJobStartInput");
+  if (record.saveAsProjectDefault !== undefined && typeof record.saveAsProjectDefault !== "boolean") {
+    throw new Error("Expected boolean saveAsProjectDefault.");
+  }
   return {
     jobId: requireNonEmptyString(record.jobId, "jobId"),
+    jobKind: optionalJobKind(record.jobKind),
+    title: optionalString(record.title, "title"),
     taskDescription: optionalString(record.taskDescription, "taskDescription"),
     folderPath: optionalString(record.folderPath, "folderPath"),
     executionMode: optionalExecutionMode(record.executionMode),
     roleAssignments: record.roleAssignments === undefined ? undefined : parseJobRoleAssignments(record.roleAssignments),
+    roleModelConfigs:
+      record.roleModelConfigs === undefined ? undefined : parseJobRoleModelConfigs(record.roleModelConfigs),
+    saveAsProjectDefault: record.saveAsProjectDefault,
     githubRepoFullName: optionalNullableRepoName(record.githubRepoFullName, "githubRepoFullName"),
     githubRepoPrivate: optionalNullableBoolean(record.githubRepoPrivate, "githubRepoPrivate"),
+  };
+}
+
+export function parseApproveJobPlanInput(value: unknown): ApproveJobPlanInput {
+  const record = requireRecord(value, "ApproveJobPlanInput");
+  return {
+    jobId: requireNonEmptyString(record.jobId, "jobId"),
+    note: optionalString(record.note, "note"),
   };
 }
 
@@ -540,8 +706,39 @@ export function parseSetJobExecutionModeInput(value: unknown): SetJobExecutionMo
 
 export function parseSetJobRoleAssignmentsInput(value: unknown): SetJobRoleAssignmentsInput {
   const record = requireRecord(value, "SetJobRoleAssignmentsInput");
+  if (record.saveAsProjectDefault !== undefined && typeof record.saveAsProjectDefault !== "boolean") {
+    throw new Error("Expected boolean saveAsProjectDefault.");
+  }
   return {
     jobId: requireNonEmptyString(record.jobId, "jobId"),
     roleAssignments: parseJobRoleAssignments(record.roleAssignments),
+    saveAsProjectDefault: record.saveAsProjectDefault,
+  };
+}
+
+export function parseSetJobRoleModelConfigsInput(value: unknown): SetJobRoleModelConfigsInput {
+  const record = requireRecord(value, "SetJobRoleModelConfigsInput");
+  if (record.saveAsProjectDefault !== undefined && typeof record.saveAsProjectDefault !== "boolean") {
+    throw new Error("Expected boolean saveAsProjectDefault.");
+  }
+  return {
+    jobId: requireNonEmptyString(record.jobId, "jobId"),
+    roleModelConfigs: parseJobRoleModelConfigs(record.roleModelConfigs),
+    saveAsProjectDefault: record.saveAsProjectDefault,
+  };
+}
+
+export function parseSetProjectAgentConfigInput(value: unknown): SetProjectAgentConfigInput {
+  const record = requireRecord(value, "SetProjectAgentConfigInput");
+  return {
+    projectId: requireNonEmptyString(record.projectId, "projectId"),
+    roleAssignments:
+      record.roleAssignments === null || record.roleAssignments === undefined
+        ? null
+        : parseJobRoleAssignments(record.roleAssignments),
+    roleModelConfigs:
+      record.roleModelConfigs === null || record.roleModelConfigs === undefined
+        ? null
+        : parseJobRoleModelConfigs(record.roleModelConfigs),
   };
 }

@@ -6,6 +6,33 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.6] - 2026-12-17
+
+### Added
+
+- Per-role model and reasoning effort selectors in global settings, per project, and
+  inside each job's **Details** panel (with automatic fallback to the closest supported
+  effort level when a model does not expose the requested one).
+- **Maintenance project** mode (`Projeto de manutenção`) when creating a job so you can
+  bind an existing local folder without writing an initial task.
+- Interactive plan alignment pause (`awaiting_plan_approval`): after the Orchestrator
+  proposes a plan or asks questions, ReactBot waits so you can keep chatting to refine
+  the plan before clicking **Aprovar plano e enviar para implementação**.
+
+### Changed
+
+- **Real agents** (`openbot_live`) is now the default execution mode for new jobs
+  (Simulation remains available as a toggle).
+- The job **Details** sidebar now opens expanded by default with a button to hide it.
+
+### Fixed
+
+- Fixed `Initial message is required.` when starting a live OpenBot agent turn by
+  creating the isolated agent profile with `createAgentProfile`, attaching the local
+  folder first (and reporting refused folders), and then sending the real prompt.
+- Improved live turn handling to surface agent error messages, wait past `continues`
+  events, and clean up timers/listeners when `sendMessage` fails.
+
 ## [0.91.5] - 2026-12-17
 
 ### Fixed

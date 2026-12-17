@@ -1,74 +1,161 @@
 import type { AgentProviderId } from "@openbot/contracts/agent-providers";
+import { type AgentReasoningEffort, isReasoningEffort } from "@openbot/contracts/ipc";
 import {
+  cloneRoleModelConfigs,
   DEFAULT_JOB_ROLE_ASSIGNMENTS,
+  DEFAULT_JOB_ROLE_MODEL_CONFIGS,
+  JOB_WORKFLOW_ROLES,
+  type JobModelOption,
   type JobProviderAvailability,
   type JobRoleAssignments,
+  type JobRoleModelConfigs,
   type JobWorkflowRole,
 } from "@openbot/contracts/ipc-jobs";
-import { AlertTriangle, RotateCcw } from "lucide-react";
-import { providerLabel, ROLE_META } from "../lib/stage-meta";
+import { AlertTriangle, BookmarkCheck, RotateCcw } from "lucide-react";
+import { DEFAULT_EFFORT_OPTIONS, effortLabel, providerLabel, ROLE_META } from "../lib/stage-meta";
 import { AgentAvatar } from "./AgentAvatar";
 
 interface AgentRoleConfigProps {
   title?: string;
   subtitle?: string;
   assignments: JobRoleAssignments;
+  modelConfigs?: JobRoleModelConfigs;
   providers: readonly JobProviderAvailability[];
   disabled?: boolean;
   compact?: boolean;
+  layout?: "grid" | "stack";
   idPrefix?: string;
+  hasProjectDefault?: boolean;
+  projectDefaultLabel?: string;
   onChange: (next: JobRoleAssignments) => void;
+  onChangeModelConfigs?: (next: JobRoleModelConfigs) => void;
+  onSaveAsProjectDefault?: () => void;
+  onResetProjectDefault?: () => void;
 }
 
 export function AgentRoleConfig({
   title = "Configuração dos agentes",
   subtitle,
   assignments,
+  modelConfigs,
   providers,
   disabled = false,
   compact = false,
+  layout = "grid",
   idPrefix = "role-select",
+  hasProjectDefault = false,
+  projectDefaultLabel,
   onChange,
+  onChangeModelConfigs,
+  onSaveAsProjectDefault,
+  onResetProjectDefault,
 }: AgentRoleConfigProps) {
   const providerList = buildProviderOptions(providers, assignments);
+  const currentModels = modelConfigs ?? DEFAULT_JOB_ROLE_MODEL_CONFIGS;
 
   function updateRole(role: JobWorkflowRole, providerId: AgentProviderId) {
     onChange({ ...assignments, [role]: providerId });
   }
 
-  const isDefault =
-    assignments.plan === DEFAULT_JOB_ROLE_ASSIGNMENTS.plan &&
-    assignments.implement === DEFAULT_JOB_ROLE_ASSIGNMENTS.implement &&
-    assignments.review === DEFAULT_JOB_ROLE_ASSIGNMENTS.review &&
-    assignments.evaluate === DEFAULT_JOB_ROLE_ASSIGNMENTS.evaluate;
+  function updateModel(role: JobWorkflowRole, modelId: string) {
+    if (!onChangeModelConfigs) return;
+    const next = cloneRoleModelConfigs(currentModels);
+    next[role] = { ...next[role], model: modelId.trim() || null };
+    onChangeModelConfigs(next);
+  }
+
+  function updateEffort(role: JobWorkflowRole, rawEffort: string) {
+    if (!onChangeModelConfigs) return;
+    const next = cloneRoleModelConfigs(currentModels);
+    const effort: AgentReasoningEffort | null = rawEffort && isReasoningEffort(rawEffort) ? rawEffort : null;
+    next[role] = { ...next[role], reasoningEffort: effort };
+    onChangeModelConfigs(next);
+  }
+
+  function resetAll() {
+    onChange({ ...DEFAULT_JOB_ROLE_ASSIGNMENTS });
+    onChangeModelConfigs?.(cloneRoleModelConfigs(DEFAULT_JOB_ROLE_MODEL_CONFIGS));
+  }
+
+  const isDefaultRoles = JOB_WORKFLOW_ROLES.every((role) => assignments[role] === DEFAULT_JOB_ROLE_ASSIGNMENTS[role]);
+  const isDefaultModels =
+    !modelConfigs ||
+    JOB_WORKFLOW_ROLES.every(
+      (role) => currentModels[role].model === null && currentModels[role].reasoningEffort === null,
+    );
+  const isDefault = isDefaultRoles && isDefaultModels;
+
+  const containerClass =
+    layout === "stack"
+      ? "space-y-2.5"
+      : compact
+        ? "grid grid-cols-1 gap-2 sm:grid-cols-2"
+        : "grid grid-cols-1 gap-3 md:grid-cols-2";
 
   return (
     <div className={compact ? "space-y-3" : "space-y-4"}>
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h3 className={compact ? "text-xs font-medium text-zinc-200" : "text-sm font-medium text-zinc-100"}>
-            {title}
-          </h3>
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className={compact ? "text-xs font-medium text-zinc-200" : "text-sm font-medium text-zinc-100"}>
+              {title}
+            </h3>
+            {projectDefaultLabel && (
+              <span className="rounded-full border border-white/[0.1] bg-white/[0.05] px-2 py-0.5 text-[10px] font-medium text-zinc-300">
+                {projectDefaultLabel}
+              </span>
+            )}
+          </div>
           {subtitle && <p className="mt-0.5 text-xs text-zinc-400">{subtitle}</p>}
         </div>
-        {!isDefault && (
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={() => onChange({ ...DEFAULT_JOB_ROLE_ASSIGNMENTS })}
-            className="inline-flex items-center gap-1 rounded-lg border border-white/[0.1] bg-[#1d1f24] px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:bg-[#262930] disabled:opacity-50"
-          >
-            <RotateCcw className="h-3 w-3" />
-            Restaurar padrão
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {onSaveAsProjectDefault && (
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={onSaveAsProjectDefault}
+              title="Salva esta escolha de agentes, modelos e esforço como padrão para novos trabalhos deste projeto"
+              className="inline-flex items-center gap-1 rounded-lg border border-blue-400/30 bg-blue-500/12 px-2.5 py-1 text-[11px] font-medium text-blue-200 transition hover:bg-blue-500/20 disabled:opacity-50"
+            >
+              <BookmarkCheck className="h-3 w-3" />
+              Salvar no projeto
+            </button>
+          )}
+          {hasProjectDefault && onResetProjectDefault && (
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={onResetProjectDefault}
+              className="inline-flex items-center gap-1 rounded-lg border border-white/[0.1] bg-[#1d1f24] px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:bg-[#262930] disabled:opacity-50"
+            >
+              Usar padrão global
+            </button>
+          )}
+          {!isDefault && (
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={resetAll}
+              className="inline-flex items-center gap-1 rounded-lg border border-white/[0.1] bg-[#1d1f24] px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:bg-[#262930] disabled:opacity-50"
+            >
+              <RotateCcw className="h-3 w-3" />
+              Restaurar padrão
+            </button>
+          )}
+        </div>
       </div>
 
-      <div className={compact ? "grid grid-cols-1 gap-2 sm:grid-cols-2" : "grid grid-cols-1 gap-3 md:grid-cols-2"}>
+      <div className={containerClass}>
         {ROLE_META.map((item) => {
           const selectedId = assignments[item.role];
           const availability = providerList.find((entry) => entry.providerId === selectedId);
           const unavailable = availability ? !availability.available : false;
+          const roleModel = currentModels[item.role];
+          const models = buildModelOptions(availability?.models ?? [], roleModel.model, selectedId);
+          const selectedModelOption = roleModel.model
+            ? models.find((entry) => entry.id === roleModel.model)
+            : undefined;
+          const effortOptions = buildEffortOptions(selectedModelOption, roleModel.reasoningEffort);
 
           return (
             <div
@@ -94,7 +181,7 @@ export function AgentRoleConfig({
                   const next = providerList.find((option) => option.providerId === event.target.value);
                   if (next) updateRole(item.role, next.providerId);
                 }}
-                className="mt-2 h-9 w-full rounded-lg border border-white/[0.1] bg-[#191b20] px-2.5 text-xs text-zinc-100 focus:border-white/25 focus:outline-none disabled:opacity-60"
+                className="mt-2 h-8 w-full rounded-lg border border-white/[0.1] bg-[#191b20] px-2.5 text-xs text-zinc-100 focus:border-white/25 focus:outline-none disabled:opacity-60"
               >
                 {providerList.map((option) => (
                   <option key={option.providerId} value={option.providerId} className="bg-[#16171a] text-zinc-100">
@@ -103,6 +190,62 @@ export function AgentRoleConfig({
                   </option>
                 ))}
               </select>
+
+              {onChangeModelConfigs && (
+                <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor={`${idPrefix}-${item.role}-model`}
+                      className="mb-1 block text-[10px] font-medium text-zinc-400"
+                    >
+                      Modelo
+                    </label>
+                    <select
+                      id={`${idPrefix}-${item.role}-model`}
+                      aria-label={`Modelo de ${item.title}`}
+                      value={roleModel.model ?? ""}
+                      disabled={disabled}
+                      onChange={(event) => updateModel(item.role, event.target.value)}
+                      className="h-8 w-full rounded-lg border border-white/[0.08] bg-[#16181d] px-2 text-[11px] text-zinc-200 focus:border-white/25 focus:outline-none disabled:opacity-60"
+                    >
+                      <option value="" className="bg-[#16171a] text-zinc-200">
+                        Padrão do provedor
+                      </option>
+                      {models.map((model) => (
+                        <option key={model.id} value={model.id} className="bg-[#16171a] text-zinc-100">
+                          {model.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor={`${idPrefix}-${item.role}-effort`}
+                      className="mb-1 block text-[10px] font-medium text-zinc-400"
+                    >
+                      Esforço
+                    </label>
+                    <select
+                      id={`${idPrefix}-${item.role}-effort`}
+                      aria-label={`Esforço de ${item.title}`}
+                      value={roleModel.reasoningEffort ?? ""}
+                      disabled={disabled}
+                      onChange={(event) => updateEffort(item.role, event.target.value)}
+                      className="h-8 w-full rounded-lg border border-white/[0.08] bg-[#16181d] px-2 text-[11px] text-zinc-200 focus:border-white/25 focus:outline-none disabled:opacity-60"
+                    >
+                      <option value="" className="bg-[#16171a] text-zinc-200">
+                        Padrão
+                      </option>
+                      {effortOptions.map((effort) => (
+                        <option key={effort} value={effort} className="bg-[#16171a] text-zinc-100">
+                          {effortLabel(effort)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
 
               {unavailable && (
                 <p className="mt-2 flex items-start gap-1.5 text-[11px] text-rose-300">
@@ -116,6 +259,38 @@ export function AgentRoleConfig({
       </div>
     </div>
   );
+}
+
+function buildModelOptions(
+  available: readonly JobModelOption[],
+  selectedModelId: string | null,
+  providerId: AgentProviderId,
+): JobModelOption[] {
+  const list = [...available];
+  if (selectedModelId && !list.some((entry) => entry.id === selectedModelId)) {
+    list.unshift({
+      provider: providerId,
+      id: selectedModelId,
+      name: `${selectedModelId} (salvo)`,
+      defaultReasoningEffort: "medium",
+      supportedReasoningEfforts: [...DEFAULT_EFFORT_OPTIONS],
+    });
+  }
+  return list;
+}
+
+function buildEffortOptions(
+  selectedModel: JobModelOption | undefined,
+  currentEffort: AgentReasoningEffort | null,
+): AgentReasoningEffort[] {
+  const base =
+    selectedModel && selectedModel.supportedReasoningEfforts.length > 0
+      ? [...selectedModel.supportedReasoningEfforts]
+      : [...DEFAULT_EFFORT_OPTIONS];
+  if (currentEffort && !base.includes(currentEffort)) {
+    base.push(currentEffort);
+  }
+  return base;
 }
 
 function buildProviderOptions(
@@ -140,6 +315,7 @@ function buildProviderOptions(
         label: providerLabel(id),
         available: false,
         reason: "Provedor não detectado no ambiente.",
+        models: [],
       });
     }
   }

@@ -5,10 +5,13 @@ import {
   type DownloadableProviderId,
 } from "@openbot/contracts/ipc";
 import {
+  cloneRoleModelConfigs,
   DEFAULT_JOB_ROLE_ASSIGNMENTS,
+  DEFAULT_JOB_ROLE_MODEL_CONFIGS,
   type JobDetail,
   type JobExecutionMode,
   type JobRoleAssignments,
+  type JobRoleModelConfigs,
   type JobWorkspaceOverview,
   type ReactBotUpdateState,
 } from "@openbot/contracts/ipc-jobs";
@@ -52,6 +55,7 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
     jobs: [],
     providerStatus: [],
     defaultRoleAssignments: { ...DEFAULT_JOB_ROLE_ASSIGNMENTS },
+    defaultRoleModelConfigs: cloneRoleModelConfigs(DEFAULT_JOB_ROLE_MODEL_CONFIGS),
   });
   const [providers, setProviders] = useState<ProviderQuotaSummary[]>(() => buildProviderQuotaSummaries(null, null));
   const [githubStatus, setGitHubStatus] = useState<GitHubConnectorStatus>(DISCONNECTED_GITHUB_CONNECTOR);
@@ -222,7 +226,9 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
   }, [api, activeJobId, loadWorkspace, loadJob]);
 
   useEffect(() => {
-    const awaitingIds = workspace.jobs.filter((job) => job.status === "awaiting_approval").map((job) => job.id);
+    const awaitingIds = workspace.jobs
+      .filter((job) => job.status === "awaiting_approval" || job.status === "awaiting_plan_approval")
+      .map((job) => job.id);
     const prev = seenAwaitingApprovalRef.current;
     const newlyAwaiting = awaitingIds.some((id) => !prev.has(id));
     seenAwaitingApprovalRef.current = new Set(awaitingIds);
@@ -508,6 +514,7 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
               providers={providers}
               roleProviderAvailability={workspace.providerStatus}
               defaultRoleAssignments={workspace.defaultRoleAssignments}
+              defaultRoleModelConfigs={workspace.defaultRoleModelConfigs}
               githubStatus={githubStatus}
               githubRepositories={githubRepositories}
               githubBusy={githubBusy}
@@ -531,6 +538,9 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
               }
               onSaveDefaultRoles={(next: JobRoleAssignments) =>
                 void runProviderAction("roles", () => api.setDefaultRoleAssignments(next))
+              }
+              onSaveDefaultRoleModelConfigs={(next: JobRoleModelConfigs) =>
+                void runProviderAction("roles", () => api.setDefaultRoleModelConfigs(next))
               }
               onConnectGitHub={() => void runGitHubAction(() => githubApi.connect())}
               onCancelGitHub={() => void runGitHubAction(() => githubApi.cancel())}
@@ -581,6 +591,48 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
                   },
                 );
               }}
+              onChangeRoleModelConfigs={(roleModelConfigs) => {
+                setActiveJob((prev) => (prev ? { ...prev, job: { ...prev.job, roleModelConfigs } } : prev));
+                void runAction(
+                  () => api.setJobRoleModelConfigs({ jobId: activeJob.job.id, roleModelConfigs }),
+                  (detail) => {
+                    setActiveJob(detail);
+                    void loadWorkspace();
+                  },
+                );
+              }}
+              onSaveProjectAgentConfig={() => {
+                const projectId = activeJob.job.projectId;
+                if (!projectId) return;
+                void runAction(
+                  () =>
+                    api.setProjectAgentConfig({
+                      projectId,
+                      roleAssignments: activeJob.job.roleAssignments,
+                      roleModelConfigs: activeJob.job.roleModelConfigs,
+                    }),
+                  () => {
+                    void loadJob(activeJob.job.id);
+                    void loadWorkspace();
+                  },
+                );
+              }}
+              onResetProjectAgentConfig={() => {
+                const projectId = activeJob.job.projectId;
+                if (!projectId) return;
+                void runAction(
+                  () =>
+                    api.setProjectAgentConfig({
+                      projectId,
+                      roleAssignments: null,
+                      roleModelConfigs: null,
+                    }),
+                  () => {
+                    void loadJob(activeJob.job.id);
+                    void loadWorkspace();
+                  },
+                );
+              }}
               onChangeGitHubRepo={(repoFullName, repoPrivate) => {
                 setActiveJob((prev) =>
                   prev
@@ -608,13 +660,25 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
                   () =>
                     api.confirmJobStart({
                       jobId: activeJob.job.id,
+                      jobKind: input.jobKind,
+                      title: input.title,
                       taskDescription: input.taskDescription,
                       folderPath: input.folderPath,
                       executionMode: input.executionMode,
                       roleAssignments: input.roleAssignments,
+                      roleModelConfigs: input.roleModelConfigs,
                       githubRepoFullName: input.githubRepoFullName,
                       githubRepoPrivate: input.githubRepoPrivate,
                     }),
+                  (detail) => {
+                    setActiveJob(detail);
+                    void loadWorkspace();
+                  },
+                )
+              }
+              onApprovePlan={() =>
+                void runAction(
+                  () => api.approveJobPlan({ jobId: activeJob.job.id }),
                   (detail) => {
                     setActiveJob(detail);
                     void loadWorkspace();
@@ -679,7 +743,9 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
               projects={workspace.projects}
               jobs={workspace.jobs}
               providers={providers}
+              roleProviderAvailability={workspace.providerStatus}
               defaultRoleAssignments={workspace.defaultRoleAssignments}
+              defaultRoleModelConfigs={workspace.defaultRoleModelConfigs}
               githubStatus={githubStatus}
               githubRepositories={githubRepositories}
               githubBusy={githubBusy}
@@ -712,6 +778,14 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
               onSetProjectGitHubRepo={(projectId, repoFullName, repoPrivate) =>
                 void runAction(
                   () => api.setProjectGitHubRepo({ projectId, repoFullName, repoPrivate }),
+                  () => {
+                    void loadWorkspace();
+                  },
+                )
+              }
+              onSetProjectAgentConfig={(projectId, roleAssignments, roleModelConfigs) =>
+                void runAction(
+                  () => api.setProjectAgentConfig({ projectId, roleAssignments, roleModelConfigs }),
                   () => {
                     void loadWorkspace();
                   },

@@ -1,7 +1,9 @@
 import type {
   JobDetail,
   JobExecutionMode,
+  JobKind,
   JobRoleAssignments,
+  JobRoleModelConfigs,
   JobStageId,
   JobTimelineEventKind,
   ReactBotUpdateState,
@@ -26,10 +28,18 @@ import {
   Terminal,
   Trash2,
   Upload,
+  Wrench,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { GitHubConnectorRepository, GitHubConnectorStatus } from "../lib/github-api";
-import { actorForStage, PIPELINE_STAGES, providerLabel, STATUS_META, stageLabel } from "../lib/stage-meta";
+import {
+  actorForStage,
+  formatRoleRuntimeSummary,
+  PIPELINE_STAGES,
+  providerLabel,
+  STATUS_META,
+  stageLabel,
+} from "../lib/stage-meta";
 import { AgentAvatar } from "./AgentAvatar";
 import { AgentRoleConfig, findUnavailableAssignedRoles } from "./AgentRoleConfig";
 import { DeleteJobDialog } from "./DeleteJobDialog";
@@ -51,16 +61,23 @@ interface JobWorkspacePageProps {
   onPickFolder: () => void;
   onSendMessage: (text: string, onSent: () => void) => void;
   onChangeRoles: (roleAssignments: JobRoleAssignments) => void;
+  onChangeRoleModelConfigs: (roleModelConfigs: JobRoleModelConfigs) => void;
+  onSaveProjectAgentConfig: () => void;
+  onResetProjectAgentConfig: () => void;
   onChangeGitHubRepo: (repoFullName: string | null, repoPrivate: boolean | null) => void;
   onRefreshGitHubRepos: () => void;
   onConfirmStart: (input: {
+    jobKind: JobKind;
+    title?: string;
     taskDescription: string;
     folderPath: string;
     executionMode: JobExecutionMode;
     roleAssignments: JobRoleAssignments;
+    roleModelConfigs: JobRoleModelConfigs;
     githubRepoFullName?: string | null;
     githubRepoPrivate?: boolean | null;
   }) => void;
+  onApprovePlan: () => void;
   onResume: () => void;
   onDecideApproval: (input: {
     approved: boolean;
@@ -96,9 +113,13 @@ export function JobWorkspacePage({
   onPickFolder,
   onSendMessage,
   onChangeRoles,
+  onChangeRoleModelConfigs,
+  onSaveProjectAgentConfig,
+  onResetProjectAgentConfig,
   onChangeGitHubRepo,
   onRefreshGitHubRepos,
   onConfirmStart,
+  onApprovePlan,
   onResume,
   onDecideApproval,
   onChangeMode,
@@ -109,17 +130,25 @@ export function JobWorkspacePage({
   const { job, stageRuns, timeline, changedFiles, testResults, reviews, approvals, providerStatus } = detail;
   const [composerText, setComposerText] = useState("");
   const [draftTaskInput, setDraftTaskInput] = useState(job.draftTask || job.taskDescription);
+  const [jobKind, setJobKind] = useState<JobKind>(job.jobKind);
+  const [maintenanceTitle, setMaintenanceTitle] = useState("");
   const [approvalNote, setApprovalNote] = useState("");
   const [filter, setFilter] = useState<TimelineFilter>("conversation");
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const [showDetails, setShowDetails] = useState(false);
+  const [showDetails, setShowDetails] = useState(true);
 
   useEffect(() => {
     setDraftTaskInput(job.draftTask || job.taskDescription);
   }, [job.draftTask, job.taskDescription]);
 
+  useEffect(() => {
+    setJobKind(job.jobKind);
+    setMaintenanceTitle("");
+  }, [job.id, job.jobKind]);
+
   const statusMeta = STATUS_META[job.status];
   const isFinished = job.status === "approved" || job.status === "completed";
+  const isAwaitingPlanApproval = job.status === "awaiting_plan_approval";
   const publishing = job.githubPublishStatus === "publishing";
   const currentRuns = stageRuns.slice(stageRuns.map((run) => run.stage).lastIndexOf("gpt_plan"));
   const isPreStart = job.status === "awaiting_intake" || job.status === "awaiting_confirmation";
@@ -127,11 +156,11 @@ export function JobWorkspacePage({
   const isAwaitingApproval = job.status === "awaiting_approval";
   const selectedFolder = job.draftFolderPath ?? job.projectPath ?? "";
   const unavailableRoles = findUnavailableAssignedRoles(job.roleAssignments, providerStatus);
+  const isMaintenanceDraft = jobKind === "maintenance";
   const canConfirm =
     isPreStart &&
-    draftTaskInput.trim().length > 0 &&
     selectedFolder.trim().length > 0 &&
-    unavailableRoles.length === 0 &&
+    (isMaintenanceDraft ? true : draftTaskInput.trim().length > 0 && unavailableRoles.length === 0) &&
     !busy;
 
   const sandbox = job.executionMode === "local_sandbox";
@@ -155,10 +184,18 @@ export function JobWorkspacePage({
     );
   const pendingApproval = approvals.find((entry) => entry.status === "pending") ?? null;
   const coordinatorLabel = providerLabel(job.roleAssignments.plan);
+  const implementerRuntime = formatRoleRuntimeSummary(
+    job.roleAssignments.implement,
+    job.roleModelConfigs.implement,
+    providerStatus,
+  );
 
   function stageState(stageId: JobStageId): "done" | "active" | "interrupted" | "pending" {
     if (job.status === "approved") return "done";
     if (job.status === "completed") return stageId === "gpt_plan" ? "done" : "pending";
+    if (job.status === "awaiting_plan_approval") {
+      return stageId === "gpt_plan" ? "active" : "pending";
+    }
     if (stageId === "user_approval") {
       if (job.status === "awaiting_approval") return "active";
       return "pending";
@@ -364,7 +401,10 @@ export function JobWorkspacePage({
                   {stage.shortLabel}
                   {state === "active" && (
                     <span className="opacity-75">
-                      · {stage.id === "user_approval" ? "sua vez" : `${assignedLabel} trabalhando`}
+                      ·{" "}
+                      {stage.id === "user_approval" || (stage.id === "gpt_plan" && isAwaitingPlanApproval)
+                        ? "sua vez"
+                        : `${assignedLabel} trabalhando`}
                     </span>
                   )}
                 </span>
@@ -374,7 +414,7 @@ export function JobWorkspacePage({
         </ol>
       </nav>
 
-      <div className={`grid min-h-0 flex-1 grid-cols-1 ${showDetails ? "md:grid-cols-[1fr_320px]" : ""}`}>
+      <div className={`grid min-h-0 flex-1 grid-cols-1 ${showDetails ? "md:grid-cols-[1fr_360px]" : ""}`}>
         <div className="flex min-h-0 flex-col">
           <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3 px-5 pt-3 text-xs">
             <div className="flex items-center gap-2">
@@ -426,20 +466,69 @@ export function JobWorkspacePage({
                     </div>
                   </div>
 
-                  <div className="mt-4 space-y-4">
-                    <div>
-                      <label htmlFor="job-task-input" className="block text-xs font-medium text-zinc-300">
-                        1. O que você precisa fazer neste trabalho
-                      </label>
-                      <textarea
-                        id="job-task-input"
-                        rows={3}
-                        value={draftTaskInput}
-                        onChange={(event) => setDraftTaskInput(event.target.value)}
-                        placeholder="Descreva a tarefa (ou responda no chat abaixo)"
-                        className="mt-1.5 w-full rounded-xl border border-white/[0.09] bg-[#111214] px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-white/25 focus:outline-none"
-                      />
+                  <div className="mt-4 flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-medium text-zinc-400">Tipo:</span>
+                    <div className="inline-flex rounded-lg border border-white/[0.08] bg-[#111214] p-0.5 text-xs">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        aria-pressed={!isMaintenanceDraft}
+                        onClick={() => setJobKind("task")}
+                        className={`rounded-md px-3 py-1 font-medium transition ${
+                          !isMaintenanceDraft ? "bg-white/[0.12] text-white" : "text-zinc-400 hover:text-zinc-200"
+                        }`}
+                      >
+                        Nova tarefa
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        aria-pressed={isMaintenanceDraft}
+                        onClick={() => setJobKind("maintenance")}
+                        className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-medium transition ${
+                          isMaintenanceDraft ? "bg-teal-500/20 text-teal-200" : "text-zinc-400 hover:text-zinc-200"
+                        }`}
+                      >
+                        <Wrench className="h-3 w-3" />
+                        Projeto de manutenção
+                      </button>
                     </div>
+                  </div>
+
+                  <div className="mt-4 space-y-4">
+                    {isMaintenanceDraft ? (
+                      <div>
+                        <label htmlFor="job-maintenance-title" className="block text-xs font-medium text-zinc-300">
+                          1. Nome do projeto de manutenção (opcional)
+                        </label>
+                        <input
+                          id="job-maintenance-title"
+                          type="text"
+                          value={maintenanceTitle}
+                          onChange={(event) => setMaintenanceTitle(event.target.value)}
+                          placeholder="Ex.: Manutenção Glint (se vazio, usa o nome da pasta)"
+                          className="mt-1.5 h-10 w-full rounded-xl border border-white/[0.09] bg-[#111214] px-3.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-white/25 focus:outline-none"
+                        />
+                        <p className="mt-1.5 text-[11px] text-zinc-400">
+                          Nenhuma tarefa será iniciada agora. O espaço abre vinculado à pasta para você conversar com o
+                          Orquestrador quando precisar.
+                        </p>
+                      </div>
+                    ) : (
+                      <div>
+                        <label htmlFor="job-task-input" className="block text-xs font-medium text-zinc-300">
+                          1. O que você precisa fazer neste trabalho
+                        </label>
+                        <textarea
+                          id="job-task-input"
+                          rows={3}
+                          value={draftTaskInput}
+                          onChange={(event) => setDraftTaskInput(event.target.value)}
+                          placeholder="Descreva a tarefa (ou responda no chat abaixo)"
+                          className="mt-1.5 w-full rounded-xl border border-white/[0.09] bg-[#111214] px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-white/25 focus:outline-none"
+                        />
+                      </div>
+                    )}
 
                     <div>
                       <span className="block text-xs font-medium text-zinc-300">2. Pasta local do projeto</span>
@@ -484,18 +573,28 @@ export function JobWorkspacePage({
 
                     <div className="border-t border-white/[0.07] pt-3">
                       <AgentRoleConfig
-                        title="4. Agentes escolhidos para este trabalho"
-                        subtitle="Esta escolha fica salva neste trabalho e não é afetada por mudanças futuras no padrão."
+                        title="4. Agentes, modelo e esforço para este trabalho"
+                        subtitle="Esta escolha fica salva neste trabalho. Você também pode salvar como padrão deste projeto."
                         assignments={job.roleAssignments}
+                        modelConfigs={job.roleModelConfigs}
                         providers={providerStatus}
                         disabled={busy}
                         compact
                         idPrefix="job-role-select"
+                        hasProjectDefault={Boolean(detail.project?.roleAssignments || detail.project?.roleModelConfigs)}
+                        projectDefaultLabel={
+                          detail.project?.roleAssignments || detail.project?.roleModelConfigs
+                            ? "Padrão do projeto ativo"
+                            : undefined
+                        }
                         onChange={onChangeRoles}
+                        onChangeModelConfigs={onChangeRoleModelConfigs}
+                        onSaveAsProjectDefault={job.projectId ? onSaveProjectAgentConfig : undefined}
+                        onResetProjectDefault={job.projectId ? onResetProjectAgentConfig : undefined}
                       />
                     </div>
 
-                    {unavailableRoles.length > 0 && (
+                    {!isMaintenanceDraft && unavailableRoles.length > 0 && (
                       <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-rose-500/35 bg-rose-950/30 p-3.5 text-xs text-rose-200">
                         <div className="flex items-start gap-2">
                           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" />
@@ -525,21 +624,28 @@ export function JobWorkspacePage({
 
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.07] pt-4">
                     <p className="text-xs text-zinc-400">
-                      {unavailableRoles.length > 0
+                      {!isMaintenanceDraft && unavailableRoles.length > 0
                         ? "Troque o provedor indisponível ou conecte a conta para liberar o início."
                         : canConfirm
-                          ? "Tudo conferido. Confirme para iniciar a sequência com os agentes escolhidos."
-                          : "Informe a tarefa e escolha a pasta para liberar o botão de início."}
+                          ? isMaintenanceDraft
+                            ? "Pasta selecionada. Abra o espaço de manutenção para conversar quando precisar."
+                            : "Tudo conferido. Confirme para iniciar o alinhamento com o Orquestrador."
+                          : isMaintenanceDraft
+                            ? "Escolha a pasta local para abrir o projeto de manutenção."
+                            : "Informe a tarefa e escolha a pasta para liberar o botão de início."}
                     </p>
                     <button
                       type="button"
                       disabled={!canConfirm}
                       onClick={() =>
                         onConfirmStart({
-                          taskDescription: draftTaskInput.trim(),
+                          jobKind,
+                          title: isMaintenanceDraft ? maintenanceTitle.trim() || undefined : undefined,
+                          taskDescription: isMaintenanceDraft ? "" : draftTaskInput.trim(),
                           folderPath: selectedFolder,
                           executionMode: job.executionMode,
                           roleAssignments: job.roleAssignments,
+                          roleModelConfigs: job.roleModelConfigs,
                           githubRepoFullName: job.githubRepoFullName,
                           githubRepoPrivate: job.githubRepoPrivate,
                         })
@@ -547,7 +653,7 @@ export function JobWorkspacePage({
                       className="inline-flex items-center gap-2 rounded-xl bg-[#f3f4f6] px-4 py-2 text-xs font-semibold text-[#111214] transition hover:bg-white disabled:cursor-not-allowed disabled:bg-white/[0.08] disabled:text-zinc-500"
                     >
                       <Play className="h-3.5 w-3.5" />
-                      Confirmar tarefa e pasta para iniciar
+                      {isMaintenanceDraft ? "Abrir projeto de manutenção" : "Confirmar tarefa e pasta para iniciar"}
                     </button>
                   </div>
                 </section>
@@ -556,7 +662,11 @@ export function JobWorkspacePage({
               {conversation ? (
                 <section aria-label="Conversa" className="space-y-5">
                   {timeline.map((event, index) => {
-                    if (event.kind === "stage_completed" && timeline[index + 1]?.metadata.nothingToDo) return null;
+                    if (
+                      event.kind === "stage_completed" &&
+                      (timeline[index + 1]?.metadata.nothingToDo || timeline[index + 1]?.metadata.planProposal)
+                    )
+                      return null;
                     const message = conversationText(event, pendingApproval?.id, isPreStart);
                     if (!message) return <StageReceipt key={event.id} event={event} />;
                     const mine = event.actor === "user";
@@ -582,6 +692,31 @@ export function JobWorkspacePage({
                     <p className="text-sm text-zinc-400">Nenhum registro nesta categoria.</p>
                   )}
                 </div>
+              )}
+
+              {isAwaitingPlanApproval && (
+                <section
+                  aria-label="Aprovação do plano"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-400/30 bg-[#121922] p-4"
+                >
+                  <div className="min-w-0 flex-1">
+                    <h2 className="text-sm font-medium text-sky-200">Plano pronto para sua revisão</h2>
+                    <p className="mt-1 text-xs leading-relaxed text-zinc-300">
+                      Responda no campo abaixo para conversar, ajustar ou tirar dúvidas com {coordinatorLabel}. Nenhum
+                      arquivo foi alterado ainda. Quando estiver de acordo, envie para{" "}
+                      <strong className="font-medium text-zinc-100">{implementerRuntime}</strong>.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onApprovePlan}
+                    disabled={busy || unavailableRoles.length > 0}
+                    className="inline-flex items-center gap-2 rounded-xl bg-sky-300 px-4 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-sky-200 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Play className="h-3.5 w-3.5" />
+                    Aprovar plano e enviar para implementação
+                  </button>
+                </section>
               )}
 
               {isInterrupted && (
@@ -720,13 +855,15 @@ export function JobWorkspacePage({
                   ? "Publicando no GitHub…"
                   : isAwaitingApproval
                     ? "Sua vez de aprovar ou solicitar ajustes"
-                    : isInterrupted
-                      ? "Trabalho pausado · Use Retomar trabalho"
-                      : isFinished
-                        ? "Continuar a conversa"
-                        : isPreStart
-                          ? "Descreva o que você precisa"
-                          : "Trabalho em andamento"}
+                    : isAwaitingPlanApproval
+                      ? `Alinhe o plano com ${coordinatorLabel} ou aprove acima`
+                      : isInterrupted
+                        ? "Trabalho pausado · Use Retomar trabalho"
+                        : isFinished
+                          ? "Continuar a conversa"
+                          : isPreStart
+                            ? "Descreva o que você precisa"
+                            : "Trabalho em andamento"}
               </span>
               {lastAction && !isPreStart && job.status !== "running" && (
                 <span className="max-w-full truncate" title={lastAction.title}>
@@ -769,9 +906,13 @@ export function JobWorkspacePage({
                 placeholder={
                   isPreStart
                     ? `Escreva para ${coordinatorLabel} (Coordenação)...`
-                    : isFinished
-                      ? "Pedir mais alguma coisa neste trabalho..."
-                      : "Registrar uma observação no histórico..."
+                    : isAwaitingPlanApproval
+                      ? `Responder a ${coordinatorLabel} para ajustar o plano ou tirar dúvidas...`
+                      : isFinished
+                        ? job.jobKind === "maintenance"
+                          ? "Converse com o Orquestrador, tire uma dúvida ou peça uma alteração..."
+                          : "Pedir mais alguma coisa neste trabalho..."
+                        : "Registrar uma observação no histórico..."
                 }
                 className="max-h-40 min-w-0 flex-1 resize-y bg-transparent px-1 text-sm leading-6 text-zinc-100 placeholder:text-zinc-400 focus:outline-none"
               />
@@ -781,22 +922,30 @@ export function JobWorkspacePage({
                 aria-label="Enviar mensagem"
                 className="flex h-9 shrink-0 items-center gap-1 rounded-xl bg-teal-300 px-3 text-xs font-semibold text-zinc-950 hover:bg-teal-200 disabled:bg-white/10 disabled:text-zinc-400"
               >
-                {isFinished ? "Enviar pedido" : isPreStart ? "Enviar" : "Registrar nota"}
+                {isAwaitingPlanApproval
+                  ? "Responder"
+                  : isFinished
+                    ? "Enviar pedido"
+                    : isPreStart
+                      ? "Enviar"
+                      : "Registrar nota"}
                 <ArrowUp className="h-4 w-4" />
               </button>
             </form>
             <p className="mx-auto mt-1.5 max-w-3xl px-1 text-xs text-zinc-400">
               {publishing
                 ? "Aguarde o fim da publicação para continuar."
-                : isFinished
-                  ? sandbox
-                    ? "Enviar inicia outra simulação. Para trabalhar nos arquivos, selecione Agentes reais."
-                    : "Enviar inicia um novo pedido nesta conversa. Use Shift + Enter para quebrar a linha."
-                  : isPreStart
-                    ? "Confirme a tarefa e a pasta acima para iniciar."
-                    : isAwaitingApproval
-                      ? "Para mudar o resultado, descreva o ajuste acima e clique em Solicitar ajustes."
-                      : "A nota fica no histórico e não inicia outro pedido."}
+                : isAwaitingPlanApproval
+                  ? "Enviar continua a conversa com o Orquestrador sem mexer nos arquivos. Use Shift + Enter para quebrar a linha."
+                  : isFinished
+                    ? sandbox
+                      ? "Enviar inicia outra simulação. Para trabalhar nos arquivos, selecione Agentes reais."
+                      : "Enviar inicia um novo pedido nesta conversa. Use Shift + Enter para quebrar a linha."
+                    : isPreStart
+                      ? "Confirme a tarefa e a pasta acima para iniciar."
+                      : isAwaitingApproval
+                        ? "Para mudar o resultado, descreva o ajuste acima e clique em Solicitar ajustes."
+                        : "A nota fica no histórico e não inicia outro pedido."}
             </p>
           </div>
         </div>
@@ -807,25 +956,74 @@ export function JobWorkspacePage({
             className="hidden min-h-0 flex-col gap-3.5 overflow-y-auto border-l border-white/[0.07] bg-[#131417] p-4 md:flex"
           >
             <section className="rounded-2xl border border-white/[0.07] bg-[#17181c] p-3.5">
-              <h3 className="text-xs font-medium text-zinc-300">Agentes deste trabalho</h3>
-              <dl className="mt-2.5 space-y-1.5 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <dt className="text-zinc-500">Planejamento</dt>
-                  <dd className="font-medium text-zinc-200">{providerLabel(job.roleAssignments.plan)}</dd>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <dt className="text-zinc-500">Implementação</dt>
-                  <dd className="font-medium text-zinc-200">{providerLabel(job.roleAssignments.implement)}</dd>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <dt className="text-zinc-500">Revisão</dt>
-                  <dd className="font-medium text-zinc-200">{providerLabel(job.roleAssignments.review)}</dd>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <dt className="text-zinc-500">Avaliação</dt>
-                  <dd className="font-medium text-zinc-200">{providerLabel(job.roleAssignments.evaluate)}</dd>
-                </div>
-              </dl>
+              {isPreStart ? (
+                <>
+                  <h3 className="text-xs font-medium text-zinc-300">Agentes deste trabalho</h3>
+                  <dl className="mt-2.5 space-y-1.5 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <dt className="text-zinc-500">Planejamento</dt>
+                      <dd className="text-right font-medium text-zinc-200">
+                        {formatRoleRuntimeSummary(job.roleAssignments.plan, job.roleModelConfigs.plan, providerStatus)}
+                      </dd>
+                    </div>
+                    <div className="flex items-start justify-between gap-2">
+                      <dt className="text-zinc-500">Implementação</dt>
+                      <dd className="text-right font-medium text-zinc-200">
+                        {formatRoleRuntimeSummary(
+                          job.roleAssignments.implement,
+                          job.roleModelConfigs.implement,
+                          providerStatus,
+                        )}
+                      </dd>
+                    </div>
+                    <div className="flex items-start justify-between gap-2">
+                      <dt className="text-zinc-500">Revisão</dt>
+                      <dd className="text-right font-medium text-zinc-200">
+                        {formatRoleRuntimeSummary(
+                          job.roleAssignments.review,
+                          job.roleModelConfigs.review,
+                          providerStatus,
+                        )}
+                      </dd>
+                    </div>
+                    <div className="flex items-start justify-between gap-2">
+                      <dt className="text-zinc-500">Avaliação</dt>
+                      <dd className="text-right font-medium text-zinc-200">
+                        {formatRoleRuntimeSummary(
+                          job.roleAssignments.evaluate,
+                          job.roleModelConfigs.evaluate,
+                          providerStatus,
+                        )}
+                      </dd>
+                    </div>
+                  </dl>
+                  <p className="mt-2 text-[11px] text-zinc-500">
+                    Ajuste provedor, modelo e esforço no painel à esquerda antes de iniciar.
+                  </p>
+                </>
+              ) : (
+                <AgentRoleConfig
+                  title="Agentes, modelo e esforço"
+                  subtitle="Troque a qualquer momento enquanto nenhuma etapa estiver rodando."
+                  assignments={job.roleAssignments}
+                  modelConfigs={job.roleModelConfigs}
+                  providers={providerStatus}
+                  disabled={busy || job.status === "running"}
+                  compact
+                  layout="stack"
+                  idPrefix="details-role-select"
+                  hasProjectDefault={Boolean(detail.project?.roleAssignments || detail.project?.roleModelConfigs)}
+                  projectDefaultLabel={
+                    detail.project?.roleAssignments || detail.project?.roleModelConfigs
+                      ? "Padrão do projeto"
+                      : undefined
+                  }
+                  onChange={onChangeRoles}
+                  onChangeModelConfigs={onChangeRoleModelConfigs}
+                  onSaveAsProjectDefault={job.projectId ? onSaveProjectAgentConfig : undefined}
+                  onResetProjectDefault={job.projectId ? onResetProjectAgentConfig : undefined}
+                />
+              )}
             </section>
 
             <section className="rounded-2xl border border-white/[0.07] bg-[#17181c] p-3.5">
@@ -933,6 +1131,8 @@ export function JobWorkspacePage({
 function conversationText(event: JobDetail["timeline"][number], pendingId: string | undefined, preStart: boolean) {
   const { kind, metadata, body, stage } = event;
   if (kind === "user_message" && (preStart || stage !== "intake")) return body;
+  if (kind === "agent_message" && (metadata.planProposal || metadata.maintenanceReady)) return body;
+  if (kind === "decision" && metadata.planApproved) return body;
   if (kind === "decision" && stage === "intake") {
     if (typeof metadata.task === "string") return metadata.task;
     // Older jobs stored the confirmed request only inside the formatted event.

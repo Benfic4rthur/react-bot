@@ -122,6 +122,8 @@ import { DashboardRefresher, dashboardCommandEnvironment } from "../backend/dash
 import { DASHBOARD_FILE, DashboardStore } from "../backend/dashboard-store";
 import { diskRestoreEnded, diskRestoring } from "../backend/disk-restore";
 import { runCauseEffect } from "../backend/effect-boundary";
+import { OpenBotLiveStageExecutor } from "../backend/jobs/job-executor";
+import { JobService } from "../backend/jobs/job-service";
 import { LIBRARY_FOLDERS_FILE, LibraryFoldersStore } from "../backend/library-folders-store";
 import { MailboxStore } from "../backend/mailbox-store";
 import { McpOAuth } from "../backend/mcp-oauth-provider";
@@ -183,10 +185,6 @@ import {
 import { type AgentDefaultsSettingsService, createAgentDefaultsSettings } from "./agent-defaults-settings";
 import { agentDisplayEnvironment, hasSeparateAgentDisplay } from "./agent-display";
 import { AgentDockFailed, AgentDockWindowController, toAgentDockFailed } from "./agent-dock-window";
-import { OpenBotLiveStageExecutor } from "../backend/jobs/job-executor";
-import { JobService } from "../backend/jobs/job-service";
-import { createOpenBotLiveBridge } from "./jobs-openbot-bridge";
-import { homeWorkspaceFolderName, isReactBotApp } from "./reactbot-identity";
 import { type AgentFolders, createAgentFolders } from "./agent-folders";
 import { type AgentHostSettingsService, createAgentHostSettings } from "./agent-host-settings";
 import { compactScreenshot, fitImageForAgent } from "./agent-image-fit";
@@ -381,6 +379,7 @@ import { loadIngressQueueKey } from "./ingress-queue-key";
 import { InstanceTransferService } from "./instance-transfer-service";
 import { InterfaceSizeService } from "./interface-size-service";
 import { prepareToolRuntimeForTest } from "./ipc/mcp-server-handlers";
+import { createOpenBotLiveBridge } from "./jobs-openbot-bridge";
 import { LanguageService } from "./language-service";
 import { LibraryFoldersService } from "./library-folders-service";
 import { LicenseDesktopService } from "./license-service";
@@ -518,6 +517,7 @@ import { ProviderRuntimeManager, providerRuntimeRoot, runtimeTarget } from "./pr
 import { ProviderUseSettingsStore } from "./provider-use-settings-store";
 import { PushNotificationStore } from "./push-notification-store";
 import { DESKTOP_USE_MS } from "./push-notifications";
+import { homeWorkspaceFolderName, isReactBotApp } from "./reactbot-identity";
 import { ReferralDesktopService } from "./referral-service";
 import { RelayedMessagingInstalls } from "./relayed-messaging-installs";
 import { RelayedNearSignatures } from "./relayed-near-signatures";
@@ -3198,7 +3198,7 @@ export async function createApplicationServices({
     actions: () => ({
       agents: service,
       workflows: workflowRuntime,
-    jobs,
+      jobs,
       workflowStore,
       library: libraryFoldersService,
       dashboard: dashboardService,
@@ -3903,7 +3903,7 @@ export async function createApplicationServices({
   const jobs = new JobService({
     dbPath: join(app.getPath("userData"), "reactbot-jobs.db"),
     protectedRoots: [app.getPath("userData"), dirname(service.sharedRoot)],
-    defaultExecutionMode: "local_sandbox",
+    defaultExecutionMode: "openbot_live",
     liveExecutor: new OpenBotLiveStageExecutor(createOpenBotLiveBridge(service, agentFolders)),
   });
   jobs.recoverOnBoot();

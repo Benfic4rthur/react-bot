@@ -1,5 +1,10 @@
 import { type DownloadableProviderId, isDownloadableProvider } from "@openbot/contracts/ipc";
-import type { JobProviderAvailability, JobRoleAssignments, ReactBotUpdateState } from "@openbot/contracts/ipc-jobs";
+import type {
+  JobProviderAvailability,
+  JobRoleAssignments,
+  JobRoleModelConfigs,
+  ReactBotUpdateState,
+} from "@openbot/contracts/ipc-jobs";
 import {
   ArrowLeft,
   Bell,
@@ -53,6 +58,7 @@ interface ProvidersPanelProps {
   providers: ProviderQuotaSummary[];
   roleProviderAvailability: JobProviderAvailability[];
   defaultRoleAssignments: JobRoleAssignments;
+  defaultRoleModelConfigs: JobRoleModelConfigs;
   githubStatus: GitHubConnectorStatus;
   githubRepositories: GitHubConnectorRepository[];
   githubBusy: boolean;
@@ -69,6 +75,7 @@ interface ProvidersPanelProps {
   onSignOut: (provider: CoreProviderId) => void;
   onDownload: (provider: DownloadableProviderId) => void;
   onSaveDefaultRoles: (next: JobRoleAssignments) => void;
+  onSaveDefaultRoleModelConfigs: (next: JobRoleModelConfigs) => void;
   onConnectGitHub: () => void;
   onCancelGitHub: () => void;
   onDisconnectGitHub: () => void;
@@ -81,6 +88,7 @@ export function ProvidersPanel({
   providers,
   roleProviderAvailability,
   defaultRoleAssignments,
+  defaultRoleModelConfigs,
   githubStatus,
   githubRepositories,
   githubBusy,
@@ -97,6 +105,7 @@ export function ProvidersPanel({
   onSignOut,
   onDownload,
   onSaveDefaultRoles,
+  onSaveDefaultRoleModelConfigs,
   onConnectGitHub,
   onCancelGitHub,
   onDisconnectGitHub,
@@ -174,12 +183,14 @@ export function ProvidersPanel({
           <section className="rounded-2xl border border-white/[0.08] bg-[#16171a] p-5">
             <AgentRoleConfig
               title="Configuração dos agentes (padrão para novos trabalhos)"
-              subtitle="Escolha qual provedor desempenha cada papel por padrão. Trabalhos antigos mantêm a equipe salva no momento em que foram criados."
+              subtitle="Escolha provedor, modelo e nível de esforço padrão para cada papel. Você também pode sobrescrever por projeto ou dentro de cada trabalho."
               assignments={defaultRoleAssignments}
+              modelConfigs={defaultRoleModelConfigs}
               providers={roleProviderAvailability}
               disabled={busyProvider === "roles"}
               idPrefix="default-role-select"
               onChange={onSaveDefaultRoles}
+              onChangeModelConfigs={onSaveDefaultRoleModelConfigs}
             />
           </section>
 

@@ -3,16 +3,20 @@ import { mkdirSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
+  cloneRoleModelConfigs,
   DEFAULT_JOB_ROLE_ASSIGNMENTS,
+  DEFAULT_JOB_ROLE_MODEL_CONFIGS,
   type JobAgentRole,
   type JobApprovalRecord,
   type JobChangedFile,
   type JobExecutionMode,
   type JobGitHubPublishStatus,
+  type JobKind,
   type JobProjectSummary,
   type JobReviewFinding,
   type JobReviewReport,
   type JobRoleAssignments,
+  type JobRoleModelConfigs,
   type JobStageId,
   type JobStageRun,
   type JobStatus,
@@ -21,6 +25,7 @@ import {
   type JobTimelineEvent,
   type JobTimelineEventKind,
   normalizeRoleAssignments,
+  normalizeRoleModelConfigs,
 } from "@openbot/contracts/ipc-jobs";
 import { withTransaction } from "../database/sqlite-transaction";
 
@@ -30,6 +35,8 @@ interface ProjectRow {
   folder_path: string;
   github_repo_full_name: string | null;
   github_repo_private: number | null;
+  role_assignments_json: string | null;
+  role_model_configs_json: string | null;
   created_at: string;
   updated_at: string;
   job_count: number;
@@ -44,6 +51,7 @@ interface JobRow {
   project_name: string | null;
   project_path: string | null;
   title: string;
+  job_kind: JobKind | null;
   task_description: string;
   draft_task: string;
   draft_folder_path: string | null;
@@ -58,6 +66,7 @@ interface JobRow {
   max_revision_rounds: number;
   execution_mode: JobExecutionMode;
   role_assignments_json: string | null;
+  role_model_configs_json: string | null;
   openbot_session_map_json: string;
   created_at: string;
   updated_at: string;
@@ -161,8 +170,10 @@ export interface CreateJobRecordInput {
   githubRepoFullName?: string | null;
   githubRepoPrivate?: boolean | null;
   title: string;
+  jobKind?: JobKind;
   executionMode: JobExecutionMode;
   roleAssignments: JobRoleAssignments;
+  roleModelConfigs?: JobRoleModelConfigs;
   maxRevisionRounds: number;
   now: string;
 }
@@ -170,6 +181,7 @@ export interface CreateJobRecordInput {
 export type JobSessionMap = Record<string, string>;
 
 const DEFAULT_ROLES_SETTING_KEY = "default_role_assignments";
+const DEFAULT_ROLE_MODELS_SETTING_KEY = "default_role_model_configs";
 
 export class JobDatabase {
   readonly db: DatabaseSync;
@@ -319,12 +331,26 @@ export class JobDatabase {
     if (!projectColumns.some((col) => col.name === "github_repo_private")) {
       this.db.exec("ALTER TABLE projects ADD COLUMN github_repo_private INTEGER");
     }
+    if (!projectColumns.some((col) => col.name === "role_assignments_json")) {
+      this.db.exec("ALTER TABLE projects ADD COLUMN role_assignments_json TEXT");
+    }
+    if (!projectColumns.some((col) => col.name === "role_model_configs_json")) {
+      this.db.exec("ALTER TABLE projects ADD COLUMN role_model_configs_json TEXT");
+    }
 
     const jobColumns = this.db.prepare("PRAGMA table_info(jobs)").all() as Array<{ name: string }>;
     if (!jobColumns.some((col) => col.name === "role_assignments_json")) {
       this.db.exec(
         `ALTER TABLE jobs ADD COLUMN role_assignments_json TEXT NOT NULL DEFAULT '${JSON.stringify(DEFAULT_JOB_ROLE_ASSIGNMENTS)}'`,
       );
+    }
+    if (!jobColumns.some((col) => col.name === "role_model_configs_json")) {
+      this.db.exec(
+        `ALTER TABLE jobs ADD COLUMN role_model_configs_json TEXT NOT NULL DEFAULT '${JSON.stringify(DEFAULT_JOB_ROLE_MODEL_CONFIGS)}'`,
+      );
+    }
+    if (!jobColumns.some((col) => col.name === "job_kind")) {
+      this.db.exec("ALTER TABLE jobs ADD COLUMN job_kind TEXT NOT NULL DEFAULT 'task'");
     }
     if (!jobColumns.some((col) => col.name === "github_repo_full_name")) {
       this.db.exec("ALTER TABLE jobs ADD COLUMN github_repo_full_name TEXT");
@@ -351,9 +377,9 @@ export class JobDatabase {
   }
 
   getDefaultRoleAssignments(): JobRoleAssignments {
-    const row = this.db
-      .prepare("SELECT value_json FROM job_settings WHERE key = ?")
-      .get(DEFAULT_ROLES_SETTING_KEY) as { value_json: string } | undefined;
+    const row = this.db.prepare("SELECT value_json FROM job_settings WHERE key = ?").get(DEFAULT_ROLES_SETTING_KEY) as
+      | { value_json: string }
+      | undefined;
     if (!row) return { ...DEFAULT_JOB_ROLE_ASSIGNMENTS };
     try {
       return normalizeRoleAssignments(JSON.parse(row.value_json), DEFAULT_JOB_ROLE_ASSIGNMENTS);
@@ -374,10 +400,34 @@ export class JobDatabase {
     return normalized;
   }
 
+  getDefaultRoleModelConfigs(): JobRoleModelConfigs {
+    const row = this.db
+      .prepare("SELECT value_json FROM job_settings WHERE key = ?")
+      .get(DEFAULT_ROLE_MODELS_SETTING_KEY) as { value_json: string } | undefined;
+    if (!row) return cloneRoleModelConfigs(DEFAULT_JOB_ROLE_MODEL_CONFIGS);
+    try {
+      return normalizeRoleModelConfigs(JSON.parse(row.value_json), DEFAULT_JOB_ROLE_MODEL_CONFIGS);
+    } catch {
+      return cloneRoleModelConfigs(DEFAULT_JOB_ROLE_MODEL_CONFIGS);
+    }
+  }
+
+  setDefaultRoleModelConfigs(configs: JobRoleModelConfigs, updatedAt: string): JobRoleModelConfigs {
+    const normalized = normalizeRoleModelConfigs(configs, DEFAULT_JOB_ROLE_MODEL_CONFIGS);
+    this.db
+      .prepare(`
+        INSERT INTO job_settings(key, value_json, updated_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at
+      `)
+      .run(DEFAULT_ROLE_MODELS_SETTING_KEY, JSON.stringify(normalized), updatedAt);
+    return normalized;
+  }
+
   upsertProjectByFolder(folderPath: string, now: string): JobProjectSummary {
-    const existing = this.db
-      .prepare("SELECT id FROM projects WHERE folder_path = ?")
-      .get(folderPath) as { id: string } | undefined;
+    const existing = this.db.prepare("SELECT id FROM projects WHERE folder_path = ?").get(folderPath) as
+      | { id: string }
+      | undefined;
     if (existing) {
       this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(now, existing.id);
       const summary = this.getProjectById(existing.id);
@@ -406,6 +456,26 @@ export class JobDatabase {
     return this.getProjectById(projectId);
   }
 
+  setProjectAgentConfig(
+    projectId: string,
+    roleAssignments: JobRoleAssignments | null,
+    roleModelConfigs: JobRoleModelConfigs | null,
+    updatedAt: string,
+  ): JobProjectSummary | null {
+    const assignmentsJson = roleAssignments
+      ? JSON.stringify(normalizeRoleAssignments(roleAssignments, DEFAULT_JOB_ROLE_ASSIGNMENTS))
+      : null;
+    const modelConfigsJson = roleModelConfigs
+      ? JSON.stringify(normalizeRoleModelConfigs(roleModelConfigs, DEFAULT_JOB_ROLE_MODEL_CONFIGS))
+      : null;
+    this.db
+      .prepare(
+        "UPDATE projects SET role_assignments_json = ?, role_model_configs_json = ?, updated_at = ? WHERE id = ?",
+      )
+      .run(assignmentsJson, modelConfigsJson, updatedAt, projectId);
+    return this.getProjectById(projectId);
+  }
+
   getProjectById(projectId: string): JobProjectSummary | null {
     const row = this.db
       .prepare(`
@@ -415,11 +485,13 @@ export class JobDatabase {
           p.folder_path,
           p.github_repo_full_name,
           p.github_repo_private,
+          p.role_assignments_json,
+          p.role_model_configs_json,
           p.created_at,
           p.updated_at,
           COUNT(j.id) AS job_count,
-          SUM(CASE WHEN j.status IN ('awaiting_intake', 'awaiting_confirmation', 'running', 'paused_interrupted', 'awaiting_approval') THEN 1 ELSE 0 END) AS active_job_count,
-          SUM(CASE WHEN j.status = 'awaiting_approval' THEN 1 ELSE 0 END) AS awaiting_approval_count,
+          SUM(CASE WHEN j.status IN ('awaiting_intake', 'awaiting_confirmation', 'awaiting_plan_approval', 'running', 'paused_interrupted', 'awaiting_approval') THEN 1 ELSE 0 END) AS active_job_count,
+          SUM(CASE WHEN j.status IN ('awaiting_approval', 'awaiting_plan_approval') THEN 1 ELSE 0 END) AS awaiting_approval_count,
           MAX(j.updated_at) AS last_job_at
         FROM projects p
         LEFT JOIN jobs j ON j.project_id = p.id
@@ -439,11 +511,13 @@ export class JobDatabase {
           p.folder_path,
           p.github_repo_full_name,
           p.github_repo_private,
+          p.role_assignments_json,
+          p.role_model_configs_json,
           p.created_at,
           p.updated_at,
           COUNT(j.id) AS job_count,
-          SUM(CASE WHEN j.status IN ('awaiting_intake', 'awaiting_confirmation', 'running', 'paused_interrupted', 'awaiting_approval') THEN 1 ELSE 0 END) AS active_job_count,
-          SUM(CASE WHEN j.status = 'awaiting_approval' THEN 1 ELSE 0 END) AS awaiting_approval_count,
+          SUM(CASE WHEN j.status IN ('awaiting_intake', 'awaiting_confirmation', 'awaiting_plan_approval', 'running', 'paused_interrupted', 'awaiting_approval') THEN 1 ELSE 0 END) AS active_job_count,
+          SUM(CASE WHEN j.status IN ('awaiting_approval', 'awaiting_plan_approval') THEN 1 ELSE 0 END) AS awaiting_approval_count,
           MAX(j.updated_at) AS last_job_at
         FROM projects p
         LEFT JOIN jobs j ON j.project_id = p.id
@@ -462,25 +536,31 @@ export class JobDatabase {
           ? 1
           : 0
         : null;
+    const roleModelConfigs = input.roleModelConfigs
+      ? normalizeRoleModelConfigs(input.roleModelConfigs, DEFAULT_JOB_ROLE_MODEL_CONFIGS)
+      : cloneRoleModelConfigs(DEFAULT_JOB_ROLE_MODEL_CONFIGS);
+    const jobKind: JobKind = input.jobKind ?? "task";
     this.db
       .prepare(`
         INSERT INTO jobs(
-          id, project_id, title, task_description, draft_task, draft_folder_path,
+          id, project_id, title, job_kind, task_description, draft_task, draft_folder_path,
           github_repo_full_name, github_repo_private,
           status, current_stage, interrupted_stage, revision_round, max_revision_rounds,
-          execution_mode, role_assignments_json, openbot_session_map_json, created_at, updated_at
-        ) VALUES (?, ?, ?, '', '', ?, ?, ?, 'awaiting_intake', NULL, NULL, 1, ?, ?, ?, '{}', ?, ?)
+          execution_mode, role_assignments_json, role_model_configs_json, openbot_session_map_json, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, '', '', ?, ?, ?, 'awaiting_intake', NULL, NULL, 1, ?, ?, ?, ?, '{}', ?, ?)
       `)
       .run(
         id,
         input.projectId,
         input.title,
+        jobKind,
         input.draftFolderPath,
         input.githubRepoFullName ?? null,
         repoPrivateVal,
         input.maxRevisionRounds,
         input.executionMode,
         JSON.stringify(input.roleAssignments),
+        JSON.stringify(roleModelConfigs),
         input.now,
         input.now,
       );
@@ -519,9 +599,7 @@ export class JobDatabase {
       ${projectId ? "WHERE j.project_id = ?" : ""}
       ORDER BY j.updated_at DESC, j.created_at DESC
     `;
-    const rows = (
-      projectId ? this.db.prepare(sql).all(projectId) : this.db.prepare(sql).all()
-    ) as unknown as JobRow[];
+    const rows = (projectId ? this.db.prepare(sql).all(projectId) : this.db.prepare(sql).all()) as unknown as JobRow[];
     return rows.map(mapJobRow);
   }
 
@@ -548,6 +626,7 @@ export class JobDatabase {
     patch: {
       projectId?: string | null;
       title?: string;
+      jobKind?: JobKind;
       taskDescription?: string;
       draftTask?: string;
       draftFolderPath?: string | null;
@@ -561,6 +640,7 @@ export class JobDatabase {
       revisionRound?: number;
       executionMode?: JobExecutionMode;
       roleAssignments?: JobRoleAssignments;
+      roleModelConfigs?: JobRoleModelConfigs;
       confirmedAt?: string | null;
       completedAt?: string | null;
       updatedAt: string;
@@ -576,6 +656,10 @@ export class JobDatabase {
     if (patch.title !== undefined) {
       assignments.push("title = ?");
       values.push(patch.title);
+    }
+    if (patch.jobKind !== undefined) {
+      assignments.push("job_kind = ?");
+      values.push(patch.jobKind);
     }
     if (patch.taskDescription !== undefined) {
       assignments.push("task_description = ?");
@@ -629,6 +713,10 @@ export class JobDatabase {
       assignments.push("role_assignments_json = ?");
       values.push(JSON.stringify(patch.roleAssignments));
     }
+    if (patch.roleModelConfigs !== undefined) {
+      assignments.push("role_model_configs_json = ?");
+      values.push(JSON.stringify(patch.roleModelConfigs));
+    }
     if (patch.confirmedAt !== undefined) {
       assignments.push("confirmed_at = ?");
       values.push(patch.confirmedAt);
@@ -643,9 +731,9 @@ export class JobDatabase {
   }
 
   getSessionMap(jobId: string): JobSessionMap {
-    const row = this.db
-      .prepare("SELECT openbot_session_map_json FROM jobs WHERE id = ?")
-      .get(jobId) as { openbot_session_map_json: string } | undefined;
+    const row = this.db.prepare("SELECT openbot_session_map_json FROM jobs WHERE id = ?").get(jobId) as
+      | { openbot_session_map_json: string }
+      | undefined;
     if (!row) return {};
     return parseJsonObject<JobSessionMap>(row.openbot_session_map_json, {});
   }
@@ -1012,12 +1100,21 @@ export class JobDatabase {
 }
 
 function mapProjectRow(row: ProjectRow): JobProjectSummary {
+  const roleAssignments = row.role_assignments_json
+    ? normalizeRoleAssignments(parseJsonObject(row.role_assignments_json, {}), DEFAULT_JOB_ROLE_ASSIGNMENTS)
+    : null;
+  const roleModelConfigs = row.role_model_configs_json
+    ? normalizeRoleModelConfigs(parseJsonObject(row.role_model_configs_json, {}), DEFAULT_JOB_ROLE_MODEL_CONFIGS)
+    : null;
   return {
     id: row.id,
     name: row.name,
     folderPath: row.folder_path,
     githubRepoFullName: row.github_repo_full_name ?? null,
-    githubRepoPrivate: row.github_repo_private === null || row.github_repo_private === undefined ? null : row.github_repo_private === 1,
+    githubRepoPrivate:
+      row.github_repo_private === null || row.github_repo_private === undefined ? null : row.github_repo_private === 1,
+    roleAssignments,
+    roleModelConfigs,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     jobCount: Number(row.job_count ?? 0),
@@ -1031,6 +1128,9 @@ function mapJobRow(row: JobRow): JobSummary {
   const roleAssignments = row.role_assignments_json
     ? normalizeRoleAssignments(parseJsonObject(row.role_assignments_json, {}), DEFAULT_JOB_ROLE_ASSIGNMENTS)
     : { ...DEFAULT_JOB_ROLE_ASSIGNMENTS };
+  const roleModelConfigs = row.role_model_configs_json
+    ? normalizeRoleModelConfigs(parseJsonObject(row.role_model_configs_json, {}), DEFAULT_JOB_ROLE_MODEL_CONFIGS)
+    : cloneRoleModelConfigs(DEFAULT_JOB_ROLE_MODEL_CONFIGS);
 
   return {
     id: row.id,
@@ -1038,11 +1138,13 @@ function mapJobRow(row: JobRow): JobSummary {
     projectName: row.project_name,
     projectPath: row.project_path,
     title: row.title,
+    jobKind: row.job_kind === "maintenance" ? "maintenance" : "task",
     taskDescription: row.task_description,
     draftTask: row.draft_task,
     draftFolderPath: row.draft_folder_path,
     githubRepoFullName: row.github_repo_full_name ?? null,
-    githubRepoPrivate: row.github_repo_private === null || row.github_repo_private === undefined ? null : row.github_repo_private === 1,
+    githubRepoPrivate:
+      row.github_repo_private === null || row.github_repo_private === undefined ? null : row.github_repo_private === 1,
     githubPublishStatus: row.github_publish_status ?? null,
     githubPublishSummary: row.github_publish_summary ?? null,
     status: row.status,
@@ -1052,6 +1154,7 @@ function mapJobRow(row: JobRow): JobSummary {
     maxRevisionRounds: Number(row.max_revision_rounds),
     executionMode: row.execution_mode,
     roleAssignments,
+    roleModelConfigs,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     confirmedAt: row.confirmed_at,

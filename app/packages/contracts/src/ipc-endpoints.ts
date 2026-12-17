@@ -498,6 +498,7 @@ import type {
   InstanceTransferUploadProgress,
 } from "./ipc-instance-transfer";
 import type {
+  ApproveJobPlanInput,
   ConfirmJobStartInput,
   CreateJobInput,
   DecideJobApprovalInput,
@@ -506,6 +507,7 @@ import type {
   JobProviderAvailability,
   JobPushEvent,
   JobRoleAssignments,
+  JobRoleModelConfigs,
   JobSummary,
   JobWorkspaceOverview,
   ListJobsInput,
@@ -517,6 +519,8 @@ import type {
   SetJobFolderInput,
   SetJobGitHubRepoInput,
   SetJobRoleAssignmentsInput,
+  SetJobRoleModelConfigsInput,
+  SetProjectAgentConfigInput,
   SetProjectGitHubRepoInput,
 } from "./ipc-jobs";
 import type { LibraryFolderAction, LibraryFoldersSnapshot } from "./ipc-library-folders";
@@ -2523,12 +2527,19 @@ export const IPC_ENDPOINTS = {
     pickProjectFolder: request<PickJobFolderInput, PickJobFolderResult>()("jobs:pick-project-folder"),
     setJobFolder: request<SetJobFolderInput, JobDetail>()("jobs:set-job-folder"),
     confirmJobStart: request<ConfirmJobStartInput, JobDetail>()("jobs:confirm-job-start"),
+    approveJobPlan: request<ApproveJobPlanInput, JobDetail>()("jobs:approve-job-plan"),
     resumeJob: request<string, JobDetail>()("jobs:resume-job"),
     decideApproval: request<DecideJobApprovalInput, JobDetail>()("jobs:decide-approval"),
     setExecutionMode: request<SetJobExecutionModeInput, JobDetail>()("jobs:set-execution-mode"),
     getDefaultRoleAssignments: request<undefined, JobRoleAssignments>()("jobs:get-default-role-assignments"),
     setDefaultRoleAssignments: request<JobRoleAssignments, JobRoleAssignments>()("jobs:set-default-role-assignments"),
     setJobRoleAssignments: request<SetJobRoleAssignmentsInput, JobDetail>()("jobs:set-job-role-assignments"),
+    getDefaultRoleModelConfigs: request<undefined, JobRoleModelConfigs>()("jobs:get-default-role-model-configs"),
+    setDefaultRoleModelConfigs: request<JobRoleModelConfigs, JobRoleModelConfigs>()(
+      "jobs:set-default-role-model-configs",
+    ),
+    setJobRoleModelConfigs: request<SetJobRoleModelConfigsInput, JobDetail>()("jobs:set-job-role-model-configs"),
+    setProjectAgentConfig: request<SetProjectAgentConfigInput, JobProjectSummary>()("jobs:set-project-agent-config"),
     setProjectGitHubRepo: request<SetProjectGitHubRepoInput, JobProjectSummary>()("jobs:set-project-github-repo"),
     setJobGitHubRepo: request<SetJobGitHubRepoInput, JobDetail>()("jobs:set-job-github-repo"),
     getProviderAvailability: request<undefined, JobProviderAvailability[]>()("jobs:get-provider-availability"),

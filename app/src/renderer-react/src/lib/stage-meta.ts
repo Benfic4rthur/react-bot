@@ -1,8 +1,11 @@
 import { isAgentProvider } from "@openbot/contracts/agent-providers";
+import type { AgentReasoningEffort } from "@openbot/contracts/ipc";
 import {
   JOB_PROVIDER_DISPLAY_NAMES,
   type JobAgentRole,
+  type JobProviderAvailability,
   type JobRoleAssignments,
+  type JobRoleModelConfig,
   type JobStageId,
   type JobStatus,
   type JobWorkflowRole,
@@ -91,6 +94,11 @@ export const STATUS_META: Record<JobStatus, { label: string; badgeClass: string;
     label: "Aguardando confirmação",
     badgeClass: "bg-amber-500/12 text-amber-200 border-amber-400/25",
     dotClass: "bg-amber-400",
+  },
+  awaiting_plan_approval: {
+    label: "Aguardando aprovação do plano",
+    badgeClass: "bg-sky-500/15 text-sky-200 border-sky-400/30",
+    dotClass: "bg-sky-400",
   },
   running: {
     label: "Em execução",
@@ -211,4 +219,37 @@ export function stageLabel(stage: JobStageId | "intake" | null): string {
   if (!stage) return "Alinhamento";
   if (stage === "intake") return "Alinhamento inicial";
   return PIPELINE_STAGES.find((entry) => entry.id === stage)?.title ?? stage;
+}
+
+export const DEFAULT_EFFORT_OPTIONS: readonly AgentReasoningEffort[] = ["low", "medium", "high", "xhigh", "max"];
+
+const EFFORT_LABELS: Record<AgentReasoningEffort, string> = {
+  none: "Nenhum",
+  minimal: "Mínimo",
+  low: "Baixo",
+  medium: "Médio",
+  high: "Alto",
+  xhigh: "Extra alto",
+  max: "Máximo",
+  ultra: "Ultra",
+  persistent: "Persistente",
+};
+
+export function effortLabel(effort: AgentReasoningEffort | null | undefined): string {
+  if (!effort) return "Padrão";
+  return EFFORT_LABELS[effort] ?? effort;
+}
+
+export function formatRoleRuntimeSummary(
+  providerId: string,
+  config: JobRoleModelConfig | undefined,
+  providers: readonly JobProviderAvailability[],
+): string {
+  const provider = providers.find((entry) => entry.providerId === providerId);
+  const modelName = config?.model
+    ? (provider?.models?.find((model) => model.id === config.model)?.name ?? config.model)
+    : null;
+  const effort = config?.reasoningEffort ? effortLabel(config.reasoningEffort) : null;
+  const parts = [providerLabel(providerId), modelName, effort].filter(Boolean);
+  return parts.join(" · ");
 }

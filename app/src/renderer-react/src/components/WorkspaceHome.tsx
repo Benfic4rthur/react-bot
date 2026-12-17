@@ -1,6 +1,8 @@
 import type {
   JobProjectSummary,
+  JobProviderAvailability,
   JobRoleAssignments,
+  JobRoleModelConfigs,
   JobSummary,
   ReactBotUpdateState,
 } from "@openbot/contracts/ipc-jobs";
@@ -22,6 +24,7 @@ import {
   stageLabel,
 } from "../lib/stage-meta";
 import { AgentAvatar, QuotaRing } from "./AgentAvatar";
+import { AgentRoleConfig } from "./AgentRoleConfig";
 import { DeleteJobDialog } from "./DeleteJobDialog";
 import { GitHubRepoPicker } from "./GitHubRepoPicker";
 import { UpdateHeaderControl } from "./UpdateHeaderControl";
@@ -30,7 +33,9 @@ interface WorkspaceHomeProps {
   projects: JobProjectSummary[];
   jobs: JobSummary[];
   providers: ProviderQuotaSummary[];
+  roleProviderAvailability: JobProviderAvailability[];
   defaultRoleAssignments: JobRoleAssignments;
+  defaultRoleModelConfigs: JobRoleModelConfigs;
   githubStatus: GitHubConnectorStatus;
   githubRepositories: GitHubConnectorRepository[];
   githubBusy: boolean;
@@ -44,6 +49,11 @@ interface WorkspaceHomeProps {
   onOpenProviders: (focus?: CoreProviderId) => void;
   onInstallUpdate?: () => void;
   onSetProjectGitHubRepo: (projectId: string, repoFullName: string | null, repoPrivate: boolean | null) => void;
+  onSetProjectAgentConfig: (
+    projectId: string,
+    roleAssignments: JobRoleAssignments | null,
+    roleModelConfigs: JobRoleModelConfigs | null,
+  ) => void;
   onRefreshGitHubRepos: () => void;
   onRefresh: () => void;
 }
@@ -54,7 +64,9 @@ export function WorkspaceHome({
   projects,
   jobs,
   providers,
+  roleProviderAvailability,
   defaultRoleAssignments,
+  defaultRoleModelConfigs,
   githubStatus,
   githubRepositories,
   githubBusy,
@@ -68,6 +80,7 @@ export function WorkspaceHome({
   onOpenProviders,
   onInstallUpdate,
   onSetProjectGitHubRepo,
+  onSetProjectAgentConfig,
   onRefreshGitHubRepos,
   onRefresh,
 }: WorkspaceHomeProps) {
@@ -75,6 +88,7 @@ export function WorkspaceHome({
   const [filterTab, setFilterTab] = useState<JobFilterTab>("all");
   const [contextMenu, setContextMenu] = useState<{ job: JobSummary; x: number; y: number } | null>(null);
   const [pendingDeleteJob, setPendingDeleteJob] = useState<JobSummary | null>(null);
+  const [showProjectAgents, setShowProjectAgents] = useState(false);
 
   useEffect(() => {
     if (!contextMenu) return;
@@ -116,7 +130,8 @@ export function WorkspaceHome({
     if (filterTab === "active") {
       if (job.status === "approved" || job.status === "completed" || job.status === "cancelled") return false;
     }
-    if (filterTab === "approval" && job.status !== "awaiting_approval") return false;
+    if (filterTab === "approval" && job.status !== "awaiting_approval" && job.status !== "awaiting_plan_approval")
+      return false;
     if (normalizedQuery) {
       const hay =
         `${job.title} ${job.projectName ?? ""} ${job.projectPath ?? ""} ${job.lastEventPreview ?? ""}`.toLowerCase();
@@ -152,7 +167,8 @@ export function WorkspaceHome({
       (job.status === "approved" || job.status === "completed" || job.status === "cancelled")
     )
       return false;
-    if (filterTab === "approval" && job.status !== "awaiting_approval") return false;
+    if (filterTab === "approval" && job.status !== "awaiting_approval" && job.status !== "awaiting_plan_approval")
+      return false;
     if (normalizedQuery) {
       const hay =
         `${job.title} ${job.projectName ?? ""} ${job.projectPath ?? ""} ${job.lastEventPreview ?? ""}`.toLowerCase();
@@ -351,20 +367,35 @@ export function WorkspaceHome({
             {onInstallUpdate && <UpdateHeaderControl updateState={updateState} onInstallUpdate={onInstallUpdate} />}
 
             {selectedProject && (
-              <GitHubRepoPicker
-                value={selectedProject.githubRepoFullName}
-                valuePrivate={selectedProject.githubRepoPrivate}
-                githubStatus={githubStatus}
-                repositories={githubRepositories}
-                loadingRepos={githubBusy}
-                disabled={busy}
-                compact
-                onSelect={(repoFullName, repoPrivate) =>
-                  onSetProjectGitHubRepo(selectedProject.id, repoFullName, repoPrivate)
-                }
-                onRefreshRepos={onRefreshGitHubRepos}
-                onOpenGitHubSettings={() => onOpenProviders()}
-              />
+              <>
+                <GitHubRepoPicker
+                  value={selectedProject.githubRepoFullName}
+                  valuePrivate={selectedProject.githubRepoPrivate}
+                  githubStatus={githubStatus}
+                  repositories={githubRepositories}
+                  loadingRepos={githubBusy}
+                  disabled={busy}
+                  compact
+                  onSelect={(repoFullName, repoPrivate) =>
+                    onSetProjectGitHubRepo(selectedProject.id, repoFullName, repoPrivate)
+                  }
+                  onRefreshRepos={onRefreshGitHubRepos}
+                  onOpenGitHubSettings={() => onOpenProviders()}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowProjectAgents((current) => !current)}
+                  aria-pressed={showProjectAgents}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                    showProjectAgents || selectedProject.roleAssignments || selectedProject.roleModelConfigs
+                      ? "border-blue-400/30 bg-blue-500/12 text-blue-200 hover:bg-blue-500/20"
+                      : "border-white/[0.08] bg-[#18191d] text-zinc-300 hover:bg-[#202228]"
+                  }`}
+                >
+                  <Gauge className="h-3.5 w-3.5" />
+                  Agentes do projeto
+                </button>
+              </>
             )}
 
             <button
@@ -391,6 +422,44 @@ export function WorkspaceHome({
 
         <div className="flex-1 overflow-y-auto px-6 py-6">
           <div className="mx-auto max-w-5xl space-y-6">
+            {selectedProject && showProjectAgents && (
+              <section
+                aria-label={`Configuração de agentes de ${selectedProject.name}`}
+                className="rounded-2xl border border-white/[0.08] bg-[#16171b] p-5"
+              >
+                <AgentRoleConfig
+                  title={`Agentes, modelo e esforço · ${selectedProject.name}`}
+                  subtitle="Novos trabalhos criados neste projeto herdam esta configuração automaticamente."
+                  assignments={selectedProject.roleAssignments ?? defaultRoleAssignments}
+                  modelConfigs={selectedProject.roleModelConfigs ?? defaultRoleModelConfigs}
+                  providers={roleProviderAvailability}
+                  disabled={busy}
+                  compact
+                  idPrefix={`project-role-select-${selectedProject.id}`}
+                  hasProjectDefault={Boolean(selectedProject.roleAssignments || selectedProject.roleModelConfigs)}
+                  projectDefaultLabel={
+                    selectedProject.roleAssignments || selectedProject.roleModelConfigs
+                      ? "Configuração própria"
+                      : "Usando padrão global"
+                  }
+                  onChange={(nextRoles) =>
+                    onSetProjectAgentConfig(
+                      selectedProject.id,
+                      nextRoles,
+                      selectedProject.roleModelConfigs ?? defaultRoleModelConfigs,
+                    )
+                  }
+                  onChangeModelConfigs={(nextModels) =>
+                    onSetProjectAgentConfig(
+                      selectedProject.id,
+                      selectedProject.roleAssignments ?? defaultRoleAssignments,
+                      nextModels,
+                    )
+                  }
+                  onResetProjectDefault={() => onSetProjectAgentConfig(selectedProject.id, null, null)}
+                />
+              </section>
+            )}
             <section aria-label="Provedores e franquias" className="grid grid-cols-1 gap-3 md:grid-cols-3">
               {providers.map((provider) => {
                 const firstWin = provider.ringWindows[0] ?? null;

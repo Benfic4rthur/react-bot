@@ -5,12 +5,15 @@ import { promisify } from "node:util";
 import {
   type AgentProviderId,
   type AgentProviderStatus,
+  type AgentReasoningEffort,
   type JobAgentRole,
   type JobChangedFile,
+  type JobModelOption,
   type JobProviderAvailability,
   type JobReviewFinding,
   type JobReviewReport,
   type JobRoleAssignments,
+  type JobRoleModelConfigs,
   type JobSummary,
   type JobTestResult,
   type JobWorkflowRole,
@@ -30,6 +33,9 @@ export interface JobStageContext {
   providerId: AgentProviderId;
   providerLabel: string;
   roleAssignments: JobRoleAssignments;
+  roleModelConfigs: JobRoleModelConfigs;
+  model: string | null;
+  reasoningEffort: AgentReasoningEffort | null;
   planSummary: string;
   correctionNotes: string[];
   changedFiles: JobChangedFile[];
@@ -245,6 +251,7 @@ export class LocalSandboxStageExecutor implements JobStageExecutor {
         label: jobProviderDisplayName(providerId),
         available,
         reason: available ? null : `Provedor ${jobProviderDisplayName(providerId)} indisponível no ambiente atual.`,
+        models: [],
       };
     });
   }
@@ -472,10 +479,13 @@ export class LocalSandboxStageExecutor implements JobStageExecutor {
 
 export interface OpenBotLiveBridge {
   getProviderStatuses(): AgentProviderStatus[];
+  getAvailableModels?(): JobModelOption[];
   runIsolatedProviderTurn(input: {
     jobId: string;
     role: JobWorkflowRole;
     providerId: AgentProviderId;
+    model?: string | null;
+    reasoningEffort?: AgentReasoningEffort | null;
     projectName: string;
     projectPath: string;
     existingAgentId?: string;
@@ -493,6 +503,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
 
   getProviderAvailability(): JobProviderAvailability[] {
     const statuses = this.#bridge.getProviderStatuses();
+    const allModels = this.#bridge.getAvailableModels?.() ?? [];
     const orderedIds: AgentProviderId[] = ["codex", "claude", "antigravity"];
     for (const status of statuses) {
       if (!orderedIds.includes(status.id)) orderedIds.push(status.id);
@@ -502,14 +513,15 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
       const found = statuses.find((entry) => entry.id === providerId);
       const label = found?.displayName || jobProviderDisplayName(providerId);
       const role = providerRoleTag(providerId);
+      const models = allModels.filter((model) => model.provider === providerId);
       if (!found) {
-        return { role, providerId, label, available: false, reason: "Provedor não detectado no OpenBot." };
+        return { role, providerId, label, available: false, reason: "Provedor não detectado no OpenBot.", models };
       }
       if (found.off) {
-        return { role, providerId, label, available: false, reason: "Provedor desativado nas configurações." };
+        return { role, providerId, label, available: false, reason: "Provedor desativado nas configurações.", models };
       }
       if (found.state === "available") {
-        return { role, providerId, label, available: true, reason: null };
+        return { role, providerId, label, available: true, reason: null, models };
       }
       return {
         role,
@@ -517,6 +529,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         label,
         available: false,
         reason: found.message ?? `Estado atual: ${found.state}`,
+        models,
       };
     });
   }
@@ -527,6 +540,8 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
       jobId: ctx.job.id,
       role: ctx.stageRole,
       providerId: ctx.providerId,
+      model: ctx.model,
+      reasoningEffort: ctx.reasoningEffort,
       projectName: ctx.projectName,
       projectPath: ctx.projectPath,
       existingAgentId: ctx.sessionMap[mapKey],
@@ -557,8 +572,8 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         `Pasta local autorizada: ${ctx.projectPath}`,
         repoHint,
         `Tarefa confirmada pelo usuário: ${ctx.job.taskDescription}`,
-        `Investigue apenas a pasta acima (sem alterar arquivos ainda) e produza um plano objetivo de implementação e testes. Para pedidos de alteração, abra com uma frase curta resumindo o que o implementador deve fazer.`,
-        `Se o pedido for apenas uma pergunta, análise, explicação, acompanhamento ou cadastro para manutenção futura, comece com a linha exata "${NOTHING_TO_DO_MARKER}". Na linha seguinte, responda diretamente ao usuário em português, com os resultados da análise ou uma pergunta se faltar contexto. Não implemente nem sugira que já alterou arquivos. Só proponha implementação quando o usuário pedir alterações.`,
+        `Investigue apenas a pasta acima (sem alterar arquivos ainda). Converse com o usuário em português para alinhar o que precisa ser feito: se houver dúvida, ambiguidade ou mais de um caminho, faça perguntas objetivas e sugira opções. Quando o escopo estiver claro, apresente um plano objetivo de implementação e testes. A execução ficará pausada aguardando o usuário responder para ajustar o plano ou clicar em "Aprovar plano e enviar para implementação".`,
+        `Se o pedido for apenas uma pergunta, análise, explicação, checagem, acompanhamento ou cadastro para manutenção futura, comece com a linha exata "${NOTHING_TO_DO_MARKER}". Na linha seguinte, responda diretamente ao usuário em português, com os resultados da análise ou uma pergunta se faltar contexto. Não implemente nem sugira que já alterou arquivos.`,
       ]
         .filter(Boolean)
         .join("\n"),

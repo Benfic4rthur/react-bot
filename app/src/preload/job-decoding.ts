@@ -4,11 +4,13 @@ import {
   type JobProviderAvailability,
   type JobPushEvent,
   type JobRoleAssignments,
+  type JobRoleModelConfigs,
   type JobSummary,
   type JobWorkspaceOverview,
   type PickJobFolderResult,
-  type ReactBotUpdateState,
   parseJobRoleAssignments,
+  parseJobRoleModelConfigs,
+  type ReactBotUpdateState,
 } from "@openbot/contracts/ipc";
 import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 
@@ -19,6 +21,10 @@ function requireRecord(value: unknown, label: string): Record<string, unknown> {
 
 export function decodeJobRoleAssignments(value: unknown): JobRoleAssignments {
   return parseJobRoleAssignments(value);
+}
+
+export function decodeJobRoleModelConfigs(value: unknown): JobRoleModelConfigs {
+  return parseJobRoleModelConfigs(value);
 }
 
 export function decodeJobWorkspaceOverview(value: unknown): JobWorkspaceOverview {

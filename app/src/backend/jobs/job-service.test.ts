@@ -1,7 +1,11 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULT_JOB_ROLE_ASSIGNMENTS } from "@openbot/contracts/ipc-jobs";
+import {
+  cloneRoleModelConfigs,
+  DEFAULT_JOB_ROLE_ASSIGNMENTS,
+  DEFAULT_JOB_ROLE_MODEL_CONFIGS,
+} from "@openbot/contracts/ipc-jobs";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   isTrustedGitHubDownloadUrl,
@@ -59,9 +63,10 @@ afterEach(() => {
 });
 
 describe("JobService — isolamento, pausa inicial, retomada, agentes configuráveis e aprovação", () => {
-  it("passa o plano ao implementador e a revisão ao avaliador sem intervenção", async () => {
+  it("pausa para aprovação do plano, permite conversar e passa o plano ao implementador após aprovar", async () => {
     const env = createTempWorkspace();
     const turns: string[] = [];
+    const seenRuntime: Array<{ role: string; model?: string | null; reasoningEffort?: string | null }> = [];
     const replies = {
       plan: "Criar um relatório mensal em CSV.",
       implement: "Implementei a exportação mensal.",
@@ -76,8 +81,9 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
           version: null,
           message: null,
         })),
-      runIsolatedProviderTurn: async ({ providerId, role, prompt }) => {
+      runIsolatedProviderTurn: async ({ providerId, role, prompt, model, reasoningEffort }) => {
         turns.push(providerId);
+        seenRuntime.push({ role, model, reasoningEffort });
         if (role === "implement") expect(prompt).toContain(replies.plan);
         if (role === "evaluate") expect(prompt).toContain(replies.review);
         return { agentId: role, replyText: replies[role] };
@@ -85,12 +91,27 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
     });
     const service = new JobService({ dbPath: env.dbPath, liveExecutor });
     try {
-      const jobId = service.createJob({ executionMode: "openbot_live" }).job.id;
+      const models = cloneRoleModelConfigs(DEFAULT_JOB_ROLE_MODEL_CONFIGS);
+      models.plan = { model: "gpt-6.1-sol", reasoningEffort: "low" };
+      models.implement = { model: "claude-sonnet", reasoningEffort: "medium" };
+      const jobId = service.createJob({ executionMode: "openbot_live", roleModelConfigs: models }).job.id;
       await service.setJobFolder({ jobId, folderPath: env.glintFolder });
       await service.confirmJobStart({ jobId, taskDescription: "Implementar exportação mensal" });
       await service.waitForIdle(jobId);
-      expect(turns).toEqual(["codex", "claude", "antigravity", "codex"]);
+      expect(turns).toEqual(["codex"]);
+      expect(service.getJob(jobId).job.status).toBe("awaiting_plan_approval");
+
+      service.sendMessage({ jobId, text: "Inclua também a coluna de data" });
+      await service.waitForIdle(jobId);
+      expect(turns).toEqual(["codex", "codex"]);
+      expect(service.getJob(jobId).job.status).toBe("awaiting_plan_approval");
+
+      service.approveJobPlan({ jobId });
+      await service.waitForIdle(jobId);
+      expect(turns).toEqual(["codex", "codex", "claude", "antigravity", "codex"]);
       expect(service.getJob(jobId).job.status).toBe("awaiting_approval");
+      expect(seenRuntime[0]).toEqual({ role: "plan", model: "gpt-6.1-sol", reasoningEffort: "low" });
+      expect(seenRuntime[2]).toEqual({ role: "implement", model: "claude-sonnet", reasoningEffort: "medium" });
     } finally {
       await service.dispose();
     }
@@ -154,6 +175,9 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       expect(initial.approvals).toHaveLength(0);
       const reopened = service.sendMessage({ jobId, text: "Adicionar testes" });
       expect(reopened.job.completedAt).toBeNull();
+      await service.waitForIdle(jobId);
+      expect(service.getJob(jobId).job.status).toBe("awaiting_plan_approval");
+      service.approveJobPlan({ jobId });
       await service.waitForIdle(jobId);
       expect(service.getJob(jobId).job.status).toBe("awaiting_approval");
       service.decideApproval({ jobId, approved: true });
@@ -261,6 +285,9 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
 
       await service.confirmJobStart({ jobId: created.job.id });
       await service.waitForIdle(created.job.id);
+      expect(service.getJob(created.job.id).job.status).toBe("awaiting_plan_approval");
+      service.approveJobPlan({ jobId: created.job.id });
+      await service.waitForIdle(created.job.id);
 
       const afterConfirm = service.getJob(created.job.id);
       expect(afterConfirm.job.confirmedAt).not.toBeNull();
@@ -320,6 +347,8 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       taskDescription: "Trabalho pronto aguardando aprovação",
     });
     await instance1.waitForIdle(awaitingApprovalJob.job.id);
+    instance1.approveJobPlan({ jobId: awaitingApprovalJob.job.id });
+    await instance1.waitForIdle(awaitingApprovalJob.job.id);
     await instance1.dispose();
 
     const instanceMidRun = new JobService({
@@ -333,6 +362,8 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       jobId: midRunJob.job.id,
       taskDescription: "Trabalho interrompido durante a implementação",
     });
+    await instanceMidRun.waitForIdle(midRunJob.job.id);
+    instanceMidRun.approveJobPlan({ jobId: midRunJob.job.id });
     await implementStarted;
     await instanceMidRun.dispose();
 
@@ -404,6 +435,8 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
         jobId: created.job.id,
         taskDescription: "Implementar validação de importação com testes",
       });
+      await service.waitForIdle(created.job.id);
+      service.approveJobPlan({ jobId: created.job.id });
       await service.waitForIdle(created.job.id);
 
       const awaiting = service.getJob(created.job.id);
@@ -522,6 +555,9 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
 
       await service.confirmJobStart({ jobId: created.job.id });
       await service.waitForIdle(created.job.id);
+      expect(service.getJob(created.job.id).job.status).toBe("awaiting_plan_approval");
+      service.approveJobPlan({ jobId: created.job.id });
+      await service.waitForIdle(created.job.id);
 
       const done = service.getJob(created.job.id);
       expect(done.job.status).toBe("awaiting_approval");
@@ -580,6 +616,8 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
         jobId: inherited.job.id,
         taskDescription: "Implementar módulo e preparar envio ao GitHub",
       });
+      await service.waitForIdle(inherited.job.id);
+      service.approveJobPlan({ jobId: inherited.job.id });
       await service.waitForIdle(inherited.job.id);
 
       const approved = service.decideApproval({
@@ -676,5 +714,56 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
     expect(state.latestVersion).toBe("0.91.2");
     expect(state.assetKind).toBe("zip");
     updater.dispose();
+  });
+
+  it("cria projeto de manutenção sem tarefa inicial e salva modelo/esforço por projeto herdado por novos trabalhos", async () => {
+    const env = createTempWorkspace();
+    const service = new JobService({
+      dbPath: env.dbPath,
+      protectedRoots: [env.protectedDir],
+      sandboxExecutor: new LocalSandboxStageExecutor({ stepDelayMs: 5 }),
+    });
+
+    try {
+      const maint = service.createJob({ jobKind: "maintenance" });
+      await service.setJobFolder({ jobId: maint.job.id, folderPath: env.glintFolder });
+      const opened = await service.confirmJobStart({
+        jobId: maint.job.id,
+        jobKind: "maintenance",
+        title: "Manutenção Glint",
+      });
+      expect(opened.job.status).toBe("completed");
+      expect(opened.job.jobKind).toBe("maintenance");
+      expect(opened.job.title).toBe("Manutenção Glint");
+      expect(opened.stageRuns).toHaveLength(0);
+
+      const projectId = opened.job.projectId;
+      if (!projectId) throw new Error("Projeto não criado");
+
+      const glintModels = cloneRoleModelConfigs(DEFAULT_JOB_ROLE_MODEL_CONFIGS);
+      glintModels.plan = { model: "gpt-6.3-astra", reasoningEffort: "high" };
+      service.setProjectAgentConfig({
+        projectId,
+        roleAssignments: DEFAULT_JOB_ROLE_ASSIGNMENTS,
+        roleModelConfigs: glintModels,
+      });
+
+      const globalModels = cloneRoleModelConfigs(DEFAULT_JOB_ROLE_MODEL_CONFIGS);
+      globalModels.plan = { model: "gpt-6.1-sol", reasoningEffort: "low" };
+      service.setDefaultRoleModelConfigs(globalModels);
+
+      const inheritedGlint = service.createJob({ projectId });
+      expect(inheritedGlint.job.roleModelConfigs.plan).toEqual({ model: "gpt-6.3-astra", reasoningEffort: "high" });
+
+      const natContJob = service.createJob();
+      expect(natContJob.job.roleModelConfigs.plan).toEqual({ model: "gpt-6.1-sol", reasoningEffort: "low" });
+      expect(service.getJob(maint.job.id).job.roleModelConfigs.plan).toEqual({ model: null, reasoningEffort: null });
+
+      service.sendMessage({ jobId: maint.job.id, text: "Só acompanhar" });
+      await service.waitForIdle(maint.job.id);
+      expect(service.getJob(maint.job.id).job.status).toBe("completed");
+    } finally {
+      await service.dispose();
+    }
   });
 });

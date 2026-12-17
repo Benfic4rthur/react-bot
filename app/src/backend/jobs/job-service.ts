@@ -4,16 +4,20 @@ import { basename, parse, resolve } from "node:path";
 import { promisify } from "node:util";
 import { folderInside } from "@openbot/contracts/ipc";
 import {
+  type ApproveJobPlanInput,
   type ConfirmJobStartInput,
   type CreateJobInput,
+  cloneRoleModelConfigs,
   type DecideJobApprovalInput,
   JOB_WORKFLOW_ROLES,
   type JobDetail,
   type JobExecutionMode,
+  type JobKind,
   type JobProjectSummary,
   type JobProviderAvailability,
   type JobPushEvent,
   type JobRoleAssignments,
+  type JobRoleModelConfigs,
   type JobStageId,
   type JobSummary,
   type JobWorkflowRole,
@@ -21,11 +25,14 @@ import {
   jobProviderDisplayName,
   type ListJobsInput,
   normalizeRoleAssignments,
+  normalizeRoleModelConfigs,
   type SendJobMessageInput,
   type SetJobExecutionModeInput,
   type SetJobFolderInput,
   type SetJobGitHubRepoInput,
   type SetJobRoleAssignmentsInput,
+  type SetJobRoleModelConfigsInput,
+  type SetProjectAgentConfigInput,
   type SetProjectGitHubRepoInput,
 } from "@openbot/contracts/ipc-jobs";
 import { JobDatabase } from "./job-database";
@@ -95,7 +102,19 @@ export class JobService {
   }
 
   getProviderAvailability(mode?: JobExecutionMode): JobProviderAvailability[] {
-    if (mode) return this.#executorFor(mode).getProviderAvailability();
+    if (mode) {
+      const list = this.#executorFor(mode).getProviderAvailability();
+      if (mode === "local_sandbox" && this.#liveExecutor) {
+        const liveById = new Map(
+          this.#liveExecutor.getProviderAvailability().map((entry) => [entry.providerId, entry]),
+        );
+        return list.map((entry) => {
+          const liveModels = liveById.get(entry.providerId)?.models;
+          return liveModels && liveModels.length > 0 ? { ...entry, models: liveModels } : entry;
+        });
+      }
+      return list;
+    }
     if (this.#liveExecutor) return this.#liveExecutor.getProviderAvailability();
     return this.#sandboxExecutor.getProviderAvailability();
   }
@@ -105,9 +124,53 @@ export class JobService {
   }
 
   setDefaultRoleAssignments(assignments: JobRoleAssignments): JobRoleAssignments {
+    const previous = this.db.getDefaultRoleAssignments();
     const saved = this.db.setDefaultRoleAssignments(assignments, this.#now());
+    const currentModels = this.db.getDefaultRoleModelConfigs();
+    let modelsChanged = false;
+    const nextModels = cloneRoleModelConfigs(currentModels);
+    for (const role of JOB_WORKFLOW_ROLES) {
+      if (previous[role] !== saved[role] && nextModels[role].model !== null) {
+        nextModels[role] = { ...nextModels[role], model: null };
+        modelsChanged = true;
+      }
+    }
+    if (modelsChanged) {
+      this.db.setDefaultRoleModelConfigs(nextModels, this.#now());
+    }
     this.#emit({ type: "workspace-updated" });
     return saved;
+  }
+
+  getDefaultRoleModelConfigs(): JobRoleModelConfigs {
+    return this.db.getDefaultRoleModelConfigs();
+  }
+
+  setDefaultRoleModelConfigs(configs: JobRoleModelConfigs): JobRoleModelConfigs {
+    const saved = this.db.setDefaultRoleModelConfigs(configs, this.#now());
+    this.#emit({ type: "workspace-updated" });
+    return saved;
+  }
+
+  setProjectAgentConfig(input: SetProjectAgentConfigInput): JobProjectSummary {
+    const existing = this.db.getProjectById(input.projectId);
+    if (!existing) throw new Error(`Projeto não encontrado: ${input.projectId}`);
+    let nextModels = input.roleModelConfigs;
+    if (input.roleAssignments && input.roleModelConfigs) {
+      const prevRoles = existing.roleAssignments ?? this.db.getDefaultRoleAssignments();
+      const cleaned = cloneRoleModelConfigs(input.roleModelConfigs);
+      for (const role of JOB_WORKFLOW_ROLES) {
+        if (prevRoles[role] !== input.roleAssignments[role] && cleaned[role].model !== null) {
+          cleaned[role] = { ...cleaned[role], model: null };
+        }
+      }
+      nextModels = cleaned;
+    }
+    const now = this.#now();
+    const updated = this.db.setProjectAgentConfig(input.projectId, input.roleAssignments, nextModels, now);
+    if (!updated) throw new Error(`Projeto não encontrado: ${input.projectId}`);
+    this.#emit({ type: "workspace-updated" });
+    return updated;
   }
 
   #findUnavailableRoles(
@@ -173,6 +236,7 @@ export class JobService {
       jobs: this.db.listJobs(),
       providerStatus: this.getProviderAvailability(),
       defaultRoleAssignments: this.db.getDefaultRoleAssignments(),
+      defaultRoleModelConfigs: this.db.getDefaultRoleModelConfigs(),
     };
   }
 
@@ -199,6 +263,7 @@ export class JobService {
       approvals: this.db.listApprovals(jobId),
       providerStatus: this.getProviderAvailability(job.executionMode),
       defaultRoleAssignments: this.db.getDefaultRoleAssignments(),
+      defaultRoleModelConfigs: this.db.getDefaultRoleModelConfigs(),
     };
   }
 
@@ -209,8 +274,11 @@ export class JobService {
       throw new Error(`Projeto não encontrado: ${input.projectId}`);
     }
     const mode = input?.executionMode ?? this.#defaultExecutionMode;
-    const defaults = this.db.getDefaultRoleAssignments();
-    const roleAssignments = normalizeRoleAssignments(input?.roleAssignments, defaults);
+    const jobKind: JobKind = input?.jobKind ?? "task";
+    const baseRoles = project?.roleAssignments ?? this.db.getDefaultRoleAssignments();
+    const roleAssignments = normalizeRoleAssignments(input?.roleAssignments, baseRoles);
+    const baseModels = project?.roleModelConfigs ?? this.db.getDefaultRoleModelConfigs();
+    const roleModelConfigs = normalizeRoleModelConfigs(input?.roleModelConfigs, baseModels);
     const coordinatorId = roleAssignments.plan;
     const coordinatorLabel = jobProviderDisplayName(coordinatorId);
 
@@ -220,9 +288,17 @@ export class JobService {
         draftFolderPath: project?.folderPath ?? null,
         githubRepoFullName: project?.githubRepoFullName ?? null,
         githubRepoPrivate: project?.githubRepoPrivate ?? null,
-        title: project ? `Novo trabalho em ${project.name}` : "Novo trabalho",
+        title: project
+          ? jobKind === "maintenance"
+            ? `Manutenção · ${project.name}`
+            : `Novo trabalho em ${project.name}`
+          : jobKind === "maintenance"
+            ? "Novo projeto de manutenção"
+            : "Novo trabalho",
+        jobKind,
         executionMode: mode,
         roleAssignments,
+        roleModelConfigs,
         maxRevisionRounds: this.#maxRevisionRounds,
         now,
       });
@@ -276,30 +352,74 @@ export class JobService {
 
   setJobRoleAssignments(input: SetJobRoleAssignmentsInput): JobDetail {
     const job = this.#requireJob(input.jobId);
-    if (job.status !== "awaiting_intake" && job.status !== "awaiting_confirmation") {
-      throw new Error("A escolha dos agentes só pode ser alterada antes da confirmação de início do trabalho.");
+    if (job.status === "running") {
+      throw new Error("Não é possível alterar os agentes enquanto uma etapa está em andamento.");
     }
     const normalized = normalizeRoleAssignments(input.roleAssignments, job.roleAssignments);
+    const nextModels = cloneRoleModelConfigs(job.roleModelConfigs);
+    let modelsUpdated = false;
+    for (const role of JOB_WORKFLOW_ROLES) {
+      if (job.roleAssignments[role] !== normalized[role] && nextModels[role].model !== null) {
+        nextModels[role] = { ...nextModels[role], model: null };
+        modelsUpdated = true;
+      }
+    }
     const now = this.#now();
 
     this.db.transaction(() => {
       this.db.updateJob(job.id, {
         roleAssignments: normalized,
+        ...(modelsUpdated ? { roleModelConfigs: nextModels } : {}),
         updatedAt: now,
       });
+      if (input.saveAsProjectDefault && job.projectId) {
+        this.db.setProjectAgentConfig(job.projectId, normalized, nextModels, now);
+      }
       this.db.appendTimelineEvent({
         jobId: job.id,
         kind: "decision",
         actor: "user",
-        stage: "intake",
+        stage: job.currentStage ?? "intake",
         title: "Configuração dos agentes atualizada para este trabalho",
-        body: formatRoleAssignmentsSummary(normalized),
-        metadata: { roleAssignments: normalized },
+        body: formatRoleAssignmentsSummary(normalized, nextModels),
+        metadata: { roleAssignments: normalized, roleModelConfigs: nextModels },
         createdAt: now,
       });
     });
 
-    this.#emit({ type: "job-updated", jobId: job.id });
+    this.#emit({ type: input.saveAsProjectDefault ? "workspace-updated" : "job-updated", jobId: job.id });
+    return this.getJob(job.id);
+  }
+
+  setJobRoleModelConfigs(input: SetJobRoleModelConfigsInput): JobDetail {
+    const job = this.#requireJob(input.jobId);
+    if (job.status === "running") {
+      throw new Error("Não é possível alterar modelo ou esforço enquanto uma etapa está em andamento.");
+    }
+    const normalized = normalizeRoleModelConfigs(input.roleModelConfigs, job.roleModelConfigs);
+    const now = this.#now();
+
+    this.db.transaction(() => {
+      this.db.updateJob(job.id, {
+        roleModelConfigs: normalized,
+        updatedAt: now,
+      });
+      if (input.saveAsProjectDefault && job.projectId) {
+        this.db.setProjectAgentConfig(job.projectId, job.roleAssignments, normalized, now);
+      }
+      this.db.appendTimelineEvent({
+        jobId: job.id,
+        kind: "system_notice",
+        actor: "user",
+        stage: job.currentStage ?? "intake",
+        title: "Modelo e esforço atualizados para este trabalho",
+        body: formatRoleAssignmentsSummary(job.roleAssignments, normalized),
+        metadata: { executionMode: job.executionMode, roleModelConfigs: normalized },
+        createdAt: now,
+      });
+    });
+
+    this.#emit({ type: input.saveAsProjectDefault ? "workspace-updated" : "job-updated", jobId: job.id });
     return this.getJob(job.id);
   }
 
@@ -366,15 +486,31 @@ export class JobService {
       }
       const nextRepoFullName = job.githubRepoFullName ?? project.githubRepoFullName ?? detectedOrigin;
       const nextRepoPrivate = job.githubRepoFullName ? job.githubRepoPrivate : project.githubRepoPrivate;
+      const globalRoles = this.db.getDefaultRoleAssignments();
+      const globalModels = this.db.getDefaultRoleModelConfigs();
+      const nextRoleAssignments =
+        project.roleAssignments && areRoleAssignmentsEqual(job.roleAssignments, globalRoles)
+          ? project.roleAssignments
+          : job.roleAssignments;
+      const nextRoleModelConfigs =
+        project.roleModelConfigs && areRoleModelConfigsEqual(job.roleModelConfigs, globalModels)
+          ? project.roleModelConfigs
+          : job.roleModelConfigs;
       const hasTask = job.draftTask.trim().length > 0;
       const nextStatus = hasTask ? "awaiting_confirmation" : "awaiting_intake";
-      const nextTitle = hasTask ? deriveJobTitle(job.draftTask) : `Novo trabalho em ${project.name}`;
+      const nextTitle = hasTask
+        ? deriveJobTitle(job.draftTask)
+        : job.jobKind === "maintenance"
+          ? `Manutenção · ${project.name}`
+          : `Novo trabalho em ${project.name}`;
 
       this.db.updateJob(job.id, {
         projectId: project.id,
         draftFolderPath: project.folderPath,
         githubRepoFullName: nextRepoFullName,
         githubRepoPrivate: nextRepoPrivate,
+        roleAssignments: nextRoleAssignments,
+        roleModelConfigs: nextRoleModelConfigs,
         title: nextTitle,
         status: nextStatus,
         updatedAt: now,
@@ -425,6 +561,7 @@ export class JobService {
     const coordinatorLabel = jobProviderDisplayName(coordinatorId);
 
     let reopened = false;
+    let refiningPlan = false;
     this.db.transaction(() => {
       reopened = this.#reopenWithFollowUp(job, text, now);
       if (reopened) return;
@@ -432,11 +569,37 @@ export class JobService {
         jobId: job.id,
         kind: "user_message",
         actor: "user",
-        stage: job.currentStage ?? "intake",
+        stage: job.status === "awaiting_plan_approval" ? "gpt_plan" : (job.currentStage ?? "intake"),
         title: "Sua mensagem",
         body: text,
         createdAt: now,
       });
+
+      if (job.status === "awaiting_plan_approval") {
+        if (!job.projectPath || !job.confirmedAt) {
+          throw new Error("O trabalho ainda não possui pasta confirmada.");
+        }
+        const unavailable = this.#findUnavailableRoles(job.roleAssignments, job.executionMode);
+        if (unavailable.length > 0) {
+          const details = unavailable
+            .map((item) => `${WORKFLOW_ROLE_LABELS[item.role]}: ${item.label} (${item.reason})`)
+            .join("; ");
+          throw new Error(`Não é possível continuar porque há provedor(es) indisponível(is): ${details}.`);
+        }
+        const updatedTask = job.taskDescription.trim()
+          ? `${job.taskDescription.trim()}\n\nResposta do usuário no alinhamento:\n${text}`
+          : text;
+        this.db.updateJob(job.id, {
+          taskDescription: updatedTask,
+          draftTask: updatedTask,
+          status: "running",
+          currentStage: "gpt_plan",
+          interruptedStage: null,
+          updatedAt: now,
+        });
+        refiningPlan = true;
+        return;
+      }
 
       if (job.status === "awaiting_intake" || job.status === "awaiting_confirmation") {
         const combinedTask = job.draftTask.trim().length > 0 ? `${job.draftTask.trim()}\n${text}` : text;
@@ -483,7 +646,7 @@ export class JobService {
       }
     });
 
-    if (reopened) {
+    if (reopened || refiningPlan) {
       this.#emit({ type: "workspace-updated", jobId: job.id });
       this.#launchPipeline(job.id, "gpt_plan");
       return this.getJob(job.id);
@@ -528,8 +691,10 @@ export class JobService {
       throw new Error("Este trabalho já foi confirmado ou não está aguardando confirmação inicial.");
     }
 
+    const jobKind: JobKind = input.jobKind ?? job.jobKind;
     const finalTask = (input.taskDescription ?? job.draftTask).trim();
-    if (!finalTask) {
+    const isIdleMaintenance = jobKind === "maintenance" && finalTask.length === 0;
+    if (!finalTask && !isIdleMaintenance) {
       throw new Error("Descreva o que precisa ser feito antes de confirmar e iniciar o trabalho.");
     }
     const candidateFolder = (input.folderPath ?? job.draftFolderPath ?? "").trim();
@@ -539,19 +704,28 @@ export class JobService {
     const canonicalFolder = await this.validateProjectFolder(candidateFolder);
     const executionMode = input.executionMode ?? job.executionMode;
     const roleAssignments = normalizeRoleAssignments(input.roleAssignments ?? job.roleAssignments, job.roleAssignments);
+    const roleModelConfigs = normalizeRoleModelConfigs(
+      input.roleModelConfigs ?? job.roleModelConfigs,
+      job.roleModelConfigs,
+    );
 
-    const unavailable = this.#findUnavailableRoles(roleAssignments, executionMode);
-    if (unavailable.length > 0) {
-      const details = unavailable
-        .map((item) => `${WORKFLOW_ROLE_LABELS[item.role]}: ${item.label} (${item.reason})`)
-        .join("; ");
-      throw new Error(
-        `Não é possível iniciar porque há provedor(es) indisponível(is): ${details}. Escolha outro agente disponível ou conecte o provedor antes de iniciar.`,
-      );
+    if (!isIdleMaintenance) {
+      const unavailable = this.#findUnavailableRoles(roleAssignments, executionMode);
+      if (unavailable.length > 0) {
+        const details = unavailable
+          .map((item) => `${WORKFLOW_ROLE_LABELS[item.role]}: ${item.label} (${item.reason})`)
+          .join("; ");
+        throw new Error(
+          `Não é possível iniciar porque há provedor(es) indisponível(is): ${details}. Escolha outro agente disponível ou conecte o provedor antes de iniciar.`,
+        );
+      }
     }
 
     const detectedOrigin = await detectGitHubOriginRepo(canonicalFolder);
     const now = this.#now();
+    const customTitle = input.title?.trim() ?? "";
+    const coordinatorId = roleAssignments.plan;
+
     this.db.transaction(() => {
       let project = this.db.upsertProjectByFolder(canonicalFolder, now);
       const chosenRepo =
@@ -567,54 +741,141 @@ export class JobService {
       if (!project.githubRepoFullName && chosenRepo) {
         project = this.db.setProjectGitHubRepo(project.id, chosenRepo, chosenRepoPrivate, now) ?? project;
       }
+      if (input.saveAsProjectDefault) {
+        project = this.db.setProjectAgentConfig(project.id, roleAssignments, roleModelConfigs, now) ?? project;
+      }
+      const nextTitle = customTitle || (isIdleMaintenance ? `Manutenção · ${project.name}` : deriveJobTitle(finalTask));
+
       this.db.updateJob(job.id, {
         projectId: project.id,
-        title: deriveJobTitle(finalTask),
+        title: nextTitle,
+        jobKind,
         taskDescription: finalTask,
         draftTask: finalTask,
         draftFolderPath: project.folderPath,
         githubRepoFullName: chosenRepo,
         githubRepoPrivate: chosenRepo ? chosenRepoPrivate : null,
-        status: "running",
-        currentStage: "gpt_plan",
+        status: isIdleMaintenance ? "completed" : "running",
+        currentStage: isIdleMaintenance ? null : "gpt_plan",
         interruptedStage: null,
         executionMode,
         roleAssignments,
+        roleModelConfigs,
         confirmedAt: now,
+        completedAt: isIdleMaintenance ? now : null,
         updatedAt: now,
       });
 
+      if (isIdleMaintenance) {
+        this.db.appendTimelineEvent({
+          jobId: job.id,
+          kind: "system_notice",
+          actor: coordinatorId,
+          stage: "intake",
+          title: `Projeto de manutenção criado: ${nextTitle}`,
+          body: `Projeto de manutenção pronto e vinculado à pasta "${project.folderPath}". Nenhuma alteração será feita agora. Quando quiser tirar uma dúvida, analisar algo ou planejar uma mudança, é só enviar uma mensagem aqui.`,
+          metadata: {
+            projectId: project.id,
+            folderPath: project.folderPath,
+            jobKind,
+            maintenanceReady: true,
+            roleAssignments,
+            roleModelConfigs,
+          },
+          createdAt: now,
+        });
+      } else {
+        this.db.appendTimelineEvent({
+          jobId: job.id,
+          kind: "decision",
+          actor: "user",
+          stage: "intake",
+          title: "Tarefa, pasta e agentes confirmados para início",
+          body: [
+            `Confirmado iniciar o trabalho no projeto "${project.name}" (${project.folderPath}).`,
+            `Tarefa: ${finalTask}`,
+            `Agentes: ${formatRoleAssignmentsSummary(roleAssignments, roleModelConfigs)}`,
+            chosenRepo
+              ? `Repositório GitHub: ${chosenRepo}${chosenRepoPrivate === true ? " (privado)" : chosenRepoPrivate === false ? " (público)" : ""}`
+              : null,
+          ]
+            .filter(Boolean)
+            .join("\n"),
+          metadata: {
+            projectId: project.id,
+            folderPath: project.folderPath,
+            task: finalTask,
+            jobKind,
+            executionMode,
+            roleAssignments,
+            roleModelConfigs,
+            githubRepoFullName: chosenRepo,
+            githubRepoPrivate: chosenRepoPrivate,
+          },
+          createdAt: now,
+        });
+      }
+    });
+
+    this.#emit({ type: "workspace-updated", jobId: job.id });
+    if (!isIdleMaintenance) {
+      this.#launchPipeline(job.id, "gpt_plan");
+    }
+    return this.getJob(job.id);
+  }
+
+  approveJobPlan(input: ApproveJobPlanInput): JobDetail {
+    const job = this.#requireJob(input.jobId);
+    if (job.status !== "awaiting_plan_approval") {
+      throw new Error("Este trabalho não está aguardando aprovação do plano.");
+    }
+    if (!job.projectPath || !job.confirmedAt) {
+      throw new Error("O trabalho ainda não possui pasta confirmada.");
+    }
+    const unavailable = this.#findUnavailableRoles(job.roleAssignments, job.executionMode);
+    if (unavailable.length > 0) {
+      const details = unavailable
+        .map((item) => `${WORKFLOW_ROLE_LABELS[item.role]}: ${item.label} (${item.reason})`)
+        .join("; ");
+      throw new Error(`Não é possível iniciar a implementação porque há provedor(es) indisponível(is): ${details}.`);
+    }
+    const now = this.#now();
+    const note = input.note?.trim() || null;
+    const implementerLabel = jobProviderDisplayName(job.roleAssignments.implement);
+    const updatedTask =
+      note && job.taskDescription.trim()
+        ? `${job.taskDescription.trim()}\n\nObservação ao aprovar o plano:\n${note}`
+        : (note ?? job.taskDescription);
+
+    this.db.transaction(() => {
+      this.db.updateJob(job.id, {
+        taskDescription: updatedTask,
+        status: "running",
+        currentStage: "claude_implement",
+        interruptedStage: null,
+        updatedAt: now,
+      });
       this.db.appendTimelineEvent({
         jobId: job.id,
         kind: "decision",
         actor: "user",
-        stage: "intake",
-        title: "Tarefa, pasta e agentes confirmados para início",
-        body: [
-          `Confirmado iniciar o trabalho no projeto "${project.name}" (${project.folderPath}).`,
-          `Tarefa: ${finalTask}`,
-          `Agentes: ${formatRoleAssignmentsSummary(roleAssignments)}`,
-          chosenRepo
-            ? `Repositório GitHub: ${chosenRepo}${chosenRepoPrivate === true ? " (privado)" : chosenRepoPrivate === false ? " (público)" : ""}`
-            : null,
-        ]
-          .filter(Boolean)
-          .join("\n"),
+        stage: "gpt_plan",
+        title: `Plano aprovado — enviado para ${implementerLabel}`,
+        body: note
+          ? `Plano aprovado e enviado para implementação (${implementerLabel}). Observação: ${note}`
+          : `Plano aprovado. Enviando instruções para ${implementerLabel} iniciar a implementação e os testes.`,
         metadata: {
-          projectId: project.id,
-          folderPath: project.folderPath,
-          task: finalTask,
-          executionMode,
-          roleAssignments,
-          githubRepoFullName: chosenRepo,
-          githubRepoPrivate: chosenRepoPrivate,
+          planApproved: true,
+          note,
+          implementer: job.roleAssignments.implement,
+          roleModelConfigs: job.roleModelConfigs,
         },
         createdAt: now,
       });
     });
 
     this.#emit({ type: "workspace-updated", jobId: job.id });
-    this.#launchPipeline(job.id, "gpt_plan");
+    this.#launchPipeline(job.id, "claude_implement");
     return this.getJob(job.id);
   }
 
@@ -793,6 +1054,34 @@ export class JobService {
     this.#emit({ type: "workspace-updated", jobId });
   }
 
+  #pauseForPlanApproval(
+    jobId: string,
+    providerId: JobSummary["roleAssignments"]["plan"],
+    providerLabel: string,
+    planMarkdown: string,
+  ): void {
+    const now = this.#now();
+    this.db.transaction(() => {
+      this.db.updateJob(jobId, {
+        status: "awaiting_plan_approval",
+        currentStage: "gpt_plan",
+        interruptedStage: null,
+        updatedAt: now,
+      });
+      this.db.appendTimelineEvent({
+        jobId,
+        kind: "agent_message",
+        actor: providerId,
+        stage: "gpt_plan",
+        title: `Plano proposto por ${providerLabel}`,
+        body: planMarkdown,
+        metadata: { planProposal: true, providerId, providerLabel },
+        createdAt: now,
+      });
+    });
+    this.#emit({ type: "workspace-updated", jobId });
+  }
+
   async waitForIdle(jobId?: string): Promise<void> {
     if (jobId) {
       const entry = this.#activeRuns.get(jobId);
@@ -941,6 +1230,9 @@ export class JobService {
         providerId: publisherId,
         providerLabel: publisherLabel,
         roleAssignments: job.roleAssignments,
+        roleModelConfigs: job.roleModelConfigs,
+        model: job.roleModelConfigs.evaluate.model,
+        reasoningEffort: job.roleModelConfigs.evaluate.reasoningEffort,
         ...this.#requestContext(job),
         correctionNotes: [],
         sessionMap: this.db.getSessionMap(jobId),
@@ -1048,6 +1340,7 @@ export class JobService {
         const executor = this.#executorFor(job.executionMode);
         const makeContext = (stageRole: JobWorkflowRole): JobStageContext => {
           const providerId = job.roleAssignments[stageRole];
+          const modelConfig = job.roleModelConfigs[stageRole];
           return {
             job,
             projectName,
@@ -1057,6 +1350,9 @@ export class JobService {
             providerId,
             providerLabel: jobProviderDisplayName(providerId),
             roleAssignments: job.roleAssignments,
+            roleModelConfigs: job.roleModelConfigs,
+            model: modelConfig.model,
+            reasoningEffort: modelConfig.reasoningEffort,
             ...this.#requestContext(job, stage === "gpt_plan"),
             correctionNotes,
             sessionMap: this.db.getSessionMap(jobId),
@@ -1136,9 +1432,8 @@ export class JobService {
             this.#finishWithNothingToDo(jobId, ctx.providerId, ctx.providerLabel, result.planMarkdown);
             return;
           }
-          this.#emit({ type: "job-updated", jobId });
-          stage = "claude_implement";
-          continue;
+          this.#pauseForPlanApproval(jobId, ctx.providerId, ctx.providerLabel, result.planMarkdown);
+          return;
         }
 
         if (stage === "claude_implement") {
@@ -1478,8 +1773,36 @@ export function stageDisplayName(stage: JobStageId) {
   }
 }
 
-export function formatRoleAssignmentsSummary(assignments: JobRoleAssignments): string {
-  return `Coordenação=${jobProviderDisplayName(assignments.plan)} · Implementação=${jobProviderDisplayName(assignments.implement)} · Revisão=${jobProviderDisplayName(assignments.review)} · Avaliação=${jobProviderDisplayName(assignments.evaluate)}`;
+function formatRoleEntry(
+  roleLabel: string,
+  providerId: JobRoleAssignments[JobWorkflowRole],
+  config?: JobRoleModelConfigs[JobWorkflowRole],
+): string {
+  const extras = [config?.model, config?.reasoningEffort].filter(Boolean);
+  const name = jobProviderDisplayName(providerId);
+  return extras.length > 0 ? `${roleLabel}=${name} (${extras.join(" · ")})` : `${roleLabel}=${name}`;
+}
+
+export function formatRoleAssignmentsSummary(
+  assignments: JobRoleAssignments,
+  modelConfigs?: JobRoleModelConfigs,
+): string {
+  return [
+    formatRoleEntry("Coordenação", assignments.plan, modelConfigs?.plan),
+    formatRoleEntry("Implementação", assignments.implement, modelConfigs?.implement),
+    formatRoleEntry("Revisão", assignments.review, modelConfigs?.review),
+    formatRoleEntry("Avaliação", assignments.evaluate, modelConfigs?.evaluate),
+  ].join(" · ");
+}
+
+function areRoleAssignmentsEqual(a: JobRoleAssignments, b: JobRoleAssignments): boolean {
+  return JOB_WORKFLOW_ROLES.every((role) => a[role] === b[role]);
+}
+
+function areRoleModelConfigsEqual(a: JobRoleModelConfigs, b: JobRoleModelConfigs): boolean {
+  return JOB_WORKFLOW_ROLES.every(
+    (role) => a[role].model === b[role].model && a[role].reasoningEffort === b[role].reasoningEffort,
+  );
 }
 
 function deriveJobTitle(task: string): string {
