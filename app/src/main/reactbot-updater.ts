@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { createWriteStream, writeFileSync } from "node:fs";
+import { copyFileSync, createWriteStream, readFileSync, unlinkSync } from "node:fs";
 import { mkdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, win32 } from "node:path";
 import type { ReactBotUpdateState } from "@openbot/contracts/ipc-jobs";
 import { isDynamicRecord, isNumber, isString, isValueArray } from "@openbot/contracts/runtime-values";
 
@@ -107,13 +107,24 @@ export function isTrustedGitHubDownloadUrl(rawUrl: string, repo: string): boolea
   }
 }
 
+function machineInstallation(exePath: string): boolean {
+  const path = win32.normalize(exePath).toLowerCase();
+  return [
+    process.env.ProgramFiles,
+    process.env["ProgramFiles(x86)"],
+    process.env.ProgramW6432,
+    "C:\\Program Files",
+  ].some((root) => root && path.startsWith(win32.join(root, "/").toLowerCase()));
+}
+
 export function pickWindowsReleaseAsset(
   assets: readonly GitHubReleaseAsset[],
   repo: string,
+  exePath = "",
 ): { asset: GitHubReleaseAsset; kind: "zip" | "installer" } | null {
   const safeAssets = assets.filter((item) => isTrustedGitHubDownloadUrl(item.browser_download_url, repo));
   const zip = safeAssets.find((item) => /reactbot.*x64.*\.zip$/iu.test(item.name));
-  if (zip) return { asset: zip, kind: "zip" };
+  if (zip && !machineInstallation(exePath)) return { asset: zip, kind: "zip" };
   const installer = safeAssets.find((item) => /reactbot-setup.*x64.*\.exe$/iu.test(item.name));
   if (installer) return { asset: installer, kind: "installer" };
   return null;
@@ -179,10 +190,19 @@ export class ReactBotUpdater {
   start(): void {
     if (!this.#enabled) return;
     if (this.#startupTimer || this.#periodicTimer) return;
-    this.#startupTimer = setTimeout(() => {
-      this.#startupTimer = null;
-      void this.checkForUpdates().catch(() => undefined);
-    }, STARTUP_CHECK_DELAY_MS);
+    const failure = join(tmpdir(), "reactbot-updates", "install-error.txt");
+    try {
+      const message = readFileSync(failure, "utf8").trim();
+      this.#setState({ phase: "error", error: message });
+      unlinkSync(failure);
+    } catch {
+      // Most launches have no failed installation to report.
+    }
+    if (this.#state.phase !== "error")
+      this.#startupTimer = setTimeout(() => {
+        this.#startupTimer = null;
+        void this.checkForUpdates().catch(() => undefined);
+      }, STARTUP_CHECK_DELAY_MS);
     this.#periodicTimer = setInterval(() => {
       void this.checkForUpdates().catch(() => undefined);
     }, PERIODIC_CHECK_INTERVAL_MS);
@@ -267,15 +287,7 @@ export class ReactBotUpdater {
     if (!ready || this.#installInFlight || process.platform !== "win32" || !this.#isPackaged) return;
     this.#installInFlight = true;
     try {
-      this.#spawnWindowsUpdaterScript({
-        updateDir: ready.updateDir,
-        downloadedFilePath: ready.filePath,
-        assetKind: ready.assetKind,
-        installDir: dirname(this.#execPath),
-        exePath: this.#execPath,
-        parentPid: process.pid,
-        relaunch: false,
-      });
+      this.#launchUpdate(ready, false);
     } catch {
       this.#installInFlight = false;
     }
@@ -313,7 +325,12 @@ export class ReactBotUpdater {
         });
       }
 
-      const chosen = pickWindowsReleaseAsset(release.assets ?? [], this.#repo);
+      const chosen = pickWindowsReleaseAsset(release.assets ?? [], this.#repo, this.#execPath);
+      if (!chosen && machineInstallation(this.#execPath)) {
+        throw new Error(
+          "Esta instalação exige o instalador do ReactBot para Windows x64. Ele não está disponível nesta versão.",
+        );
+      }
       if (!chosen) {
         throw new Error(`A versão v${latestVersion} foi encontrada, mas não há pacote Windows (.zip ou .exe) anexado.`);
       }
@@ -389,6 +406,7 @@ export class ReactBotUpdater {
     const task = (async (): Promise<DownloadedUpdate | null> => {
       try {
         this.#setState({ phase: "downloading", downloadPercent: 0, error: null });
+        if (!/^\d+\.\d+\.\d+$/u.test(latestVersion)) throw new Error("Versão de atualização inválida.");
         const updateDir = join(tmpdir(), "reactbot-updates", `${latestVersion}-${Date.now()}`);
         await mkdir(updateDir, { recursive: true });
         const filePath = join(updateDir, assetName.replace(/[^A-Za-z0-9._-]/gu, "_"));
@@ -456,15 +474,7 @@ export class ReactBotUpdater {
     this.#installInFlight = true;
     try {
       this.#setState({ phase: "installing", downloadPercent: 100, error: null });
-      this.#spawnWindowsUpdaterScript({
-        updateDir: ready.updateDir,
-        downloadedFilePath: ready.filePath,
-        assetKind: ready.assetKind,
-        installDir: dirname(this.#execPath),
-        exePath: this.#execPath,
-        parentPid: process.pid,
-        relaunch: true,
-      });
+      this.#launchUpdate(ready, true);
 
       setTimeout(() => {
         this.#requestQuit();
@@ -529,68 +539,24 @@ export class ReactBotUpdater {
     }
   }
 
-  #spawnWindowsUpdaterScript(input: {
-    updateDir: string;
-    downloadedFilePath: string;
-    assetKind: "zip" | "installer";
-    installDir: string;
-    exePath: string;
-    parentPid: number;
-    relaunch: boolean;
-  }): void {
-    const scriptPath = join(input.updateDir, "apply-update.ps1");
-    const esc = (value: string) => value.replace(/'/gu, "''");
-    const lines =
-      input.assetKind === "zip"
-        ? [
-            "$ErrorActionPreference = 'Stop'",
-            `$parentPid = ${input.parentPid}`,
-            `for ($i = 0; $i -lt 60; $i++) { if (-not (Get-Process -Id $parentPid -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 500 }`,
-            "Get-Process -Name 'ReactBot' -ErrorAction SilentlyContinue | Stop-Process -Force",
-            "Start-Sleep -Milliseconds 600",
-            `$extractDir = '${esc(join(input.updateDir, "extracted"))}'`,
-            `Expand-Archive -Path '${esc(input.downloadedFilePath)}' -DestinationPath $extractDir -Force`,
-            `robocopy $extractDir '${esc(input.installDir)}' /E /NFL /NDL /NJH /NJS /NC /NS | Out-Null`,
-            ...(input.relaunch ? [`Start-Process -FilePath '${esc(input.exePath)}'`] : []),
-            "Start-Sleep -Seconds 2",
-            `Remove-Item -Path '${esc(input.updateDir)}' -Recurse -Force -ErrorAction SilentlyContinue`,
-          ]
-        : [
-            "$ErrorActionPreference = 'Stop'",
-            `$parentPid = ${input.parentPid}`,
-            `for ($i = 0; $i -lt 60; $i++) { if (-not (Get-Process -Id $parentPid -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 500 }`,
-            "Get-Process -Name 'ReactBot' -ErrorAction SilentlyContinue | Stop-Process -Force",
-            "Start-Sleep -Milliseconds 600",
-            `Start-Process -FilePath '${esc(input.downloadedFilePath)}' -ArgumentList '/S' -Wait`,
-            ...(input.relaunch ? [`Start-Process -FilePath '${esc(input.exePath)}'`] : []),
-            "Start-Sleep -Seconds 2",
-            `Remove-Item -Path '${esc(input.updateDir)}' -Recurse -Force -ErrorAction SilentlyContinue`,
-          ];
-
-    const logPath = join(dirname(input.updateDir), "last-update.log");
-    const scriptLines = [
-      `Start-Transcript -Path '${esc(logPath)}' -Force | Out-Null`,
-      ...lines,
-      "Stop-Transcript | Out-Null",
-    ];
-    writeFileSync(scriptPath, `${scriptLines.join("\r\n")}\r\n`, "utf8");
-    const commandLine = `powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${scriptPath}"`;
-    spawnSync(
-      "powershell.exe",
+  #launchUpdate(ready: DownloadedUpdate, relaunch: boolean): void {
+    const worker = join(ready.updateDir, "ReactBotUpdate.exe");
+    copyFileSync(join(dirname(this.#execPath), "resources", "ReactBotUpdate.exe"), worker);
+    const result = spawnSync(
+      worker,
       [
-        "-NoProfile",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-WindowStyle",
-        "Hidden",
-        "-Command",
-        `Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${esc(commandLine)}' } | Out-Null`,
+        "--launch",
+        String(process.pid),
+        this.#execPath,
+        ready.filePath,
+        ready.version,
+        machineInstallation(this.#execPath) ? "machine" : "user",
+        relaunch ? "restart" : "quit",
       ],
-      {
-        stdio: "ignore",
-        timeout: 15_000,
-        windowsHide: true,
-      },
+      { windowsHide: true, timeout: 15000, cwd: ready.updateDir },
     );
+    if (result.error || result.status !== 0) {
+      throw new Error("Falha ao iniciar o atualizador. O ReactBot continuará aberto.");
+    }
   }
 }

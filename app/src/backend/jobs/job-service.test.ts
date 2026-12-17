@@ -604,6 +604,19 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
     }
   });
 
+  it("exige o instalador em Arquivos de Programas e mantém o ZIP para instalações do usuário", () => {
+    const repo = "Benfic4rthur/react-bot";
+    const base = "https://github.com/Benfic4rthur/react-bot/releases/download/v0.91.5/";
+    const assets = ["ReactBot-Update-0.91.5-x64.zip", "ReactBot-Setup-0.91.5-x64.exe"].map((name) => ({
+      name,
+      browser_download_url: base + name,
+    }));
+    const machine = "C:/Program Files/ReactBot/ReactBot.exe";
+    expect(pickWindowsReleaseAsset(assets, repo, machine)?.kind).toBe("installer");
+    expect(pickWindowsReleaseAsset(assets.slice(0, 1), repo, machine)).toBeNull();
+    expect(pickWindowsReleaseAsset(assets, repo, "C:/Users/test/ReactBot.exe")?.kind).toBe("zip");
+  });
+
   it("detecta nova versão no GitHub Releases, prioriza pacote .zip seguro e recusa URLs externas", async () => {
     expect(isVersionNewer("v0.91.2", "0.91.1")).toBe(true);
     expect(isVersionNewer("0.91.1", "0.91.1")).toBe(false);

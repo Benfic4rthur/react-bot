@@ -6,6 +6,14 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.5] - 2026-12-17
+
+### Fixed
+
+- The Windows updater runs without a terminal. Installations in Program Files use
+  the installer with the Windows permission prompt. The updater verifies the installed
+  version and reports failures when ReactBot reopens.
+
 ## [0.91.4] - 2026-12-17
 
 ### Changed

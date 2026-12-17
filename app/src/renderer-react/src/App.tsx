@@ -196,7 +196,10 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
     void api
       .getUpdateState?.()
       .then((state) => {
-        if (active && state) setUpdateState(state);
+        if (active && state) {
+          setUpdateState(state);
+          if (state.phase === "error") setErrorMessage(state.error);
+        }
       })
       .catch(() => undefined);
     const unsubUpdate = api.onUpdateEvent?.((state) => {
@@ -367,6 +370,7 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
     if (!api?.downloadAndInstallUpdate) return;
     try {
       const next = await api.downloadAndInstallUpdate();
+      if (next.phase === "error") setErrorMessage(next.error);
       setUpdateState(next);
     } catch (error) {
       setErrorMessage(toErrorMessage(error));

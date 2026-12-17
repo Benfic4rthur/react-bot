@@ -7,7 +7,7 @@
 **A project-first multi-agent coding desktop app built with React 19 on top of OpenBot.**  
 **Um aplicativo desktop de programação organizado por projetos e trabalhos, com interface React 19 sobre o motor do OpenBot.**
 
-[![Download Windows Installer](https://img.shields.io/badge/Download-Windows%20x64%20(.exe)-2563eb?style=for-the-badge&logo=windows)](https://github.com/Benfic4rthur/react-bot/releases/latest/download/ReactBot-Setup-0.91.4-x64.exe)
+[![Download Windows Installer](https://img.shields.io/badge/Download-Windows%20x64%20(.exe)-2563eb?style=for-the-badge&logo=windows)](https://github.com/Benfic4rthur/react-bot/releases/latest/download/ReactBot-Setup-0.91.5-x64.exe)
 [![GitHub Release](https://img.shields.io/github/v/release/Benfic4rthur/react-bot?style=for-the-badge&color=10b981&label=Release)](https://github.com/Benfic4rthur/react-bot/releases/latest)
 [![React 19](https://img.shields.io/badge/UI-React%2019%20%2B%20Tailwind%20v4-38bdf8?style=for-the-badge&logo=react)](https://github.com/Benfic4rthur/react-bot)
 [![License](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-6366f1?style=for-the-badge)](LICENSE)
@@ -27,7 +27,7 @@
 > **No PowerShell, Bun, Node or terminal commands required for daily use.**  
 > **Não precisa de PowerShell, Bun, Node ou comandos no dia a dia.**
 
-1. Download **`ReactBot-Setup-0.91.4-x64.exe`** from [**GitHub Releases**](https://github.com/Benfic4rthur/react-bot/releases/latest) (or click the blue **Download Windows x64 (.exe)** button above).
+1. Download **`ReactBot-Setup-0.91.5-x64.exe`** from [**GitHub Releases**](https://github.com/Benfic4rthur/react-bot/releases/latest) (or click the blue **Download Windows x64 (.exe)** button above).
 2. Run the installer — it installs ReactBot into `%LOCALAPPDATA%\Programs\ReactBot`, creates **Desktop** and **Start Menu** shortcuts, and keeps a completely separate profile from official OpenBot.
 3. Open **ReactBot** from your Desktop or Taskbar. Closing the window (`X`) minimizes it to the Windows system tray; minimizing (`—`) keeps it in the taskbar; right-click the tray icon → **Sair do ReactBot** to exit completely.
 
@@ -80,7 +80,7 @@ Every job pauses before execution until you explicitly confirm the task descript
 - **Live dual-window quota monitoring:** Displays both **5h session** and **Weekly (7d)** quotas for GPT/Codex and Claude Code, plus **Antigravity** model group windows, with official provider logos inside concentric quota rings on the left rail.
 - **GitHub OAuth for public & private repositories:** Connect your GitHub account inside **Settings**, authorize public or private repos, link a repository per project or per job, and decide on Final Approval whether to keep changes local or let the agent autonomously pick the safest commit/branch/PR strategy (never destructive `--force` pushes).
 - **Customizable animated avatars & approval sound:** Customize the color, silhouette, and expression of GPT, Claude, Antigravity, and **your own Approval avatar** (mascot drawing, uploaded photo, or initials). Active agents animate while working, idle agents snooze with cartoon `z Z Z` and drool, and an optional periodic chime notifies you whenever a job is waiting for your approval.
-- **Automatic updates via GitHub Releases:** ReactBot checks `Benfic4rthur/react-bot` releases automatically (and on demand in **Settings**), notifies you with an in-app banner, downloads the Windows `.zip` update package with live progress, applies it in-place without unpinning your taskbar shortcut, and relaunches automatically.
+- **Automatic updates via GitHub Releases:** ReactBot checks for updates on startup and from **Settings**. The updater runs without a terminal and verifies the installed version. Installations in Program Files use the installer and may require Windows administrator approval. Other installations prefer the ZIP package.
 - **Fast workspace management:** All projects and drafts appear in the left sidebar; right-click any job card or sidebar item to open/configure or delete with smart confirmation guards.
 
 ### Build from source (Windows)
@@ -137,7 +137,7 @@ Todo trabalho fica pausado antes de iniciar até você confirmar a tarefa, a pas
 - **Franquias ao vivo (5h + Semanal):** Mostra simultaneamente as janelas de **5h** e **Semanal (7d)** do GPT/Codex e do Claude Code, além dos grupos de modelos do **Antigravity**, com os **logos oficiais dos provedores** nos anéis duplos do canto inferior esquerdo.
 - **GitHub com repositórios públicos e privados:** Faça login com sua conta do GitHub em **Configurações**, libere seus repositórios públicos ou privados, vincule por projeto ou por trabalho e escolha na aprovação final se quer manter local ou deixar o agente escolher a estratégia mais segura de commit/branch/PR (sem `--force`).
 - **Rostinhos animados, bots dormindo (`Zzz`), seu avatar e aviso sonoro:** Personalize cor, formato e expressão de cada agente e do **seu avatar na etapa de Aprovação** (desenho, foto própria ou inicial). O agente ativo anima enquanto trabalha, os bots em espera cochilam babando com `z Z Z` saindo da cabeça, e o **aviso sonoro periódico configurável** alerta quando chegar a sua vez de aprovar.
-- **Atualizações automáticas via GitHub Releases:** O ReactBot verifica automaticamente novas versões no GitHub (e sob demanda em **Configurações**), avisa por banner antes de baixar, mostra o progresso do download, atualiza in-place via `.zip` preservando seu ícone fixado na barra de tarefas e reinicia sozinho.
+- **Atualizações automáticas via GitHub Releases:** O ReactBot procura novas versões ao iniciar e em **Configurações**. O atualizador roda sem abrir o terminal e verifica a versão instalada. Em Arquivos de Programas, ele usa o instalador e o Windows pode pedir autorização de administrador. Nas demais pastas, ele dá preferência ao ZIP.
 - **Gestão rápida na barra lateral e menu de botão direito:** Trabalhos e rascunhos aparecem direto na barra lateral, com botão de **Configurações** acessível também dentro de cada trabalho e exclusão via botão direito com confirmação inteligente.
 
 ### Compilar a partir do código-fonte (Windows)

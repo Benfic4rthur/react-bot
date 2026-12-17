@@ -40,6 +40,8 @@ asarUnpack:
   - node_modules/@koromix/koffi-*/**/*
   - node_modules/@lydell/node-pty*/**/*
 extraResources:
+  - from: out-react/ReactBotUpdate.exe
+    to: ReactBotUpdate.exe
   - from: resources/managed-skills
     to: managed-skills
   - from: resources/plugin-catalog
