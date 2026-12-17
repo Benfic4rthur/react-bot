@@ -4,9 +4,8 @@ import { Download, LogIn, LogOut, Power, RefreshCw } from "lucide-react";
 import {
   type CoreProviderId,
   type ProviderQuotaSummary,
-  formatResetCountdown,
-  formatWindowDuration,
   providerStateLabel,
+  quotaToneColor,
 } from "../lib/providers-api";
 import { AgentAvatar, QuotaRing } from "./AgentAvatar";
 import { AgentRoleConfig } from "./AgentRoleConfig";
@@ -108,11 +107,21 @@ export function ProvidersPanel({
                       </div>
 
                       <QuotaRing
-                        percentRemaining={provider.remainingPercent}
-                        color={provider.accentHex}
+                        percentRemaining={provider.ringWindows[0]?.remainingPercent ?? provider.remainingPercent}
+                        secondaryPercentRemaining={provider.ringWindows[1]?.remainingPercent ?? null}
+                        color={
+                          provider.ringWindows[0]
+                            ? quotaToneColor(provider.ringWindows[0].remainingPercent, provider.accentHex)
+                            : provider.accentHex
+                        }
+                        secondaryColor={
+                          provider.ringWindows[1]
+                            ? quotaToneColor(provider.ringWindows[1].remainingPercent, provider.accentHex)
+                            : provider.accentHex
+                        }
                         available={provider.available}
-                        size={42}
-                        strokeWidth={3.5}
+                        size={44}
+                        strokeWidth={3.25}
                         label={provider.remainingPercent !== null ? `${provider.remainingPercent}%` : "—"}
                       />
                     </div>
@@ -152,52 +161,34 @@ export function ProvidersPanel({
                         <span className="text-zinc-500">
                           {provider.remainingPercent !== null
                             ? `${provider.remainingPercent}% livre`
-                            : provider.available
-                              ? "Sem leitura de cota"
-                              : "Conecte para ler"}
+                            : provider.state === "checking" || provider.state === "not-started"
+                              ? "Verificando..."
+                              : provider.available
+                                ? "Sem leitura de cota"
+                                : "Conecte para ler"}
                         </span>
                       </div>
 
-                      {provider.primary && (
-                        <QuotaBar
-                          label={formatWindowDuration(provider.primary.windowDurationMins)}
-                          usedPercent={provider.primary.usedPercent}
-                          resetText={formatResetCountdown(provider.primary.resetsAt)}
-                          color={provider.accentHex}
-                        />
-                      )}
-
-                      {provider.secondary && (
-                        <QuotaBar
-                          label={formatWindowDuration(provider.secondary.windowDurationMins)}
-                          usedPercent={provider.secondary.usedPercent}
-                          resetText={formatResetCountdown(provider.secondary.resetsAt)}
-                          color={provider.accentHex}
-                        />
-                      )}
-
-                      {provider.groups.length > 0 && (
-                        <div className="space-y-2 border-t border-white/[0.06] pt-2.5">
-                          {provider.groups.slice(0, 4).map((group) => (
+                      {provider.windows.length > 0 ? (
+                        <div className="space-y-2.5">
+                          {provider.windows.map((win) => (
                             <QuotaBar
-                              key={group.name}
-                              label={group.name}
-                              usedPercent={group.primary?.usedPercent ?? group.secondary?.usedPercent ?? 0}
-                              resetText={formatResetCountdown(
-                                group.primary?.resetsAt ?? group.secondary?.resetsAt ?? null,
-                              )}
-                              color={provider.accentHex}
+                              key={win.key}
+                              label={win.label}
+                              remainingPercent={win.remainingPercent}
+                              resetText={win.resetText}
+                              color={quotaToneColor(win.remainingPercent, provider.accentHex)}
                             />
                           ))}
                         </div>
-                      )}
-
-                      {!provider.primary && !provider.secondary && provider.groups.length === 0 && (
+                      ) : (
                         <p className="text-xs leading-relaxed text-zinc-500">
                           {provider.message ??
-                            (provider.available
-                              ? "Provedor ativo. Clique em Atualizar franquias após o primeiro uso para ler a janela."
-                              : "Conecte sua conta para liberar a execução real e consultar a franquia disponível.")}
+                            (provider.state === "checking" || provider.state === "not-started"
+                              ? "Inicializando provedor e consultando a franquia disponível..."
+                              : provider.available
+                                ? "Provedor conectado. Clique em Atualizar franquias para consultar as janelas."
+                                : "Conecte sua conta para liberar a execução real e consultar a franquia disponível.")}
                         </p>
                       )}
                     </div>
@@ -218,12 +209,21 @@ export function ProvidersPanel({
                       {!provider.available && provider.state !== "not-installed" && (
                         <button
                           type="button"
-                          disabled={isBusy}
+                          disabled={isBusy || provider.state === "checking" || provider.state === "not-started"}
                           onClick={() => onConnect(provider.id)}
                           className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#f3f4f6] px-3 py-2 text-xs font-medium text-[#111214] transition hover:bg-white disabled:opacity-50"
                         >
-                          <LogIn className="h-3.5 w-3.5" />
-                          Conectar conta
+                          {provider.state === "checking" || provider.state === "not-started" ? (
+                            <>
+                              <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                              Verificando...
+                            </>
+                          ) : (
+                            <>
+                              <LogIn className="h-3.5 w-3.5" />
+                              Conectar conta
+                            </>
+                          )}
                         </button>
                       )}
 
@@ -262,16 +262,16 @@ export function ProvidersPanel({
 
 function QuotaBar({
   label,
-  usedPercent,
+  remainingPercent,
   resetText,
   color,
 }: {
   label: string;
-  usedPercent: number;
+  remainingPercent: number;
   resetText: string;
   color: string;
 }) {
-  const remaining = Math.max(0, Math.min(100, Math.round(100 - usedPercent)));
+  const remaining = Math.max(0, Math.min(100, Math.round(remainingPercent)));
   return (
     <div>
       <div className="flex items-center justify-between gap-2 text-[11px]">

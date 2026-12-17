@@ -12,6 +12,17 @@ import type {
 
 export type CoreProviderId = "codex" | "claude" | "antigravity";
 
+export interface ProviderQuotaWindow {
+  key: string;
+  label: string;
+  shortLabel: string;
+  usedPercent: number;
+  remainingPercent: number;
+  windowDurationMins: number | null;
+  resetsAt: number | null;
+  resetText: string;
+}
+
 export interface ProviderQuotaSummary {
   id: CoreProviderId;
   role: "gpt" | "claude" | "antigravity";
@@ -29,8 +40,17 @@ export interface ProviderQuotaSummary {
   secondary: AccountUsageWindow | null;
   tertiary: AccountUsageWindow | null;
   groups: AccountUsageGroup[];
+  windows: ProviderQuotaWindow[];
+  ringWindows: ProviderQuotaWindow[];
   readFailed: boolean;
   remainingPercent: number | null;
+}
+
+export interface ProvidersLiveUpdate {
+  status?: AgentStatus;
+  usage?: AccountUsage;
+  reloadUsage?: boolean;
+  reloadStatus?: boolean;
 }
 
 export interface ProvidersBridgeApi {
@@ -41,15 +61,17 @@ export interface ProvidersBridgeApi {
   setProviderOn(provider: CoreProviderId, on: boolean): Promise<AgentStatus | null>;
   signOutProvider(provider: CoreProviderId): Promise<AgentStatus | null>;
   downloadRuntime(provider: DownloadableProviderId): Promise<ProviderRuntimeSnapshot | null>;
-  subscribe(listener: () => void): () => void;
+  subscribe(listener: (update: ProvidersLiveUpdate) => void): () => void;
 }
 
 interface OpenBotExtendedWindow {
   openbot?: {
     agent?: {
       getStatus?: () => Promise<AgentStatus>;
-      getUsage?: () => Promise<AccountUsage>;
-      onEvent?: (listener: (event: { type?: string }) => void) => () => void;
+      getUsage?: (accountId?: string) => Promise<AccountUsage>;
+      onEvent?: (
+        listener: (event: { type?: string; status?: AgentStatus; usage?: AccountUsage }) => void,
+      ) => () => void;
     };
     connectProvider?: (provider: AgentProviderId) => Promise<AgentStatus>;
     setProviderOn?: (input: { provider: AgentProviderId; on: boolean }) => Promise<AgentStatus>;
@@ -141,24 +163,45 @@ export function resolveDesktopProvidersApi(): ProvidersBridgeApi {
       if (agentOnEvent) {
         unsubs.push(
           agentOnEvent((event) => {
-            if (
-              event.type === "status-changed" ||
-              event.type === "usage-changed" ||
-              event.type === "provider-accounts-reloaded"
+            if (event.type === "status") {
+              listener({ status: event.status, reloadUsage: true });
+            } else if (event.type === "usage-changed") {
+              listener({ usage: event.usage });
+            } else if (
+              event.type === "provider-accounts-changed" ||
+              event.type === "usage-credits-changed"
             ) {
-              listener();
+              listener({ reloadStatus: true, reloadUsage: true });
             }
           }),
         );
       }
       const rtOnEvent = host.openbot?.providerRuntimes?.onEvent;
       if (rtOnEvent) {
-        unsubs.push(rtOnEvent(listener));
+        unsubs.push(rtOnEvent(() => listener({ reloadStatus: true, reloadUsage: true })));
       }
       return () => {
         for (const unsub of unsubs) unsub();
       };
     },
+  };
+}
+
+export function mergeAccountUsage(current: AccountUsage | null, incoming: AccountUsage): AccountUsage {
+  if (!current) return incoming;
+  const merged = [...current.limits];
+  for (const limit of incoming.limits) {
+    const idx = merged.findIndex((item) => item.id === limit.id && item.accountId === limit.accountId);
+    if (idx >= 0) {
+      merged[idx] = limit;
+    } else {
+      merged.push(limit);
+    }
+  }
+  return {
+    ...current,
+    ...incoming,
+    limits: merged,
   };
 }
 
@@ -172,21 +215,15 @@ export function buildProviderQuotaSummaries(
   return CORE_PROVIDERS.map((meta) => {
     const found = providerList.find((entry) => entry.id === meta.id);
     const limit = pickLimitForProvider(limits, meta.id);
-    const primary = limit?.primary ?? limit?.groups?.[0]?.primary ?? null;
-    const secondary = limit?.secondary ?? limit?.groups?.[0]?.secondary ?? null;
+    const primary = limit?.primary ?? null;
+    const secondary = limit?.secondary ?? null;
     const tertiary = limit?.tertiary ?? null;
     const groups = limit?.groups ?? [];
 
-    const usedCandidates: number[] = [];
-    if (primary) usedCandidates.push(primary.usedPercent);
-    if (secondary) usedCandidates.push(secondary.usedPercent);
-    for (const group of groups) {
-      if (group.primary) usedCandidates.push(group.primary.usedPercent);
-    }
-
-    const maxUsed = usedCandidates.length > 0 ? Math.max(...usedCandidates) : null;
+    const windows = buildDisplayWindows(limit);
+    const ringWindows = buildRingWindows(windows);
     const remainingPercent =
-      maxUsed === null ? null : Math.max(0, Math.min(100, Math.round(100 - maxUsed)));
+      windows.length > 0 ? Math.min(...windows.map((window) => window.remainingPercent)) : null;
 
     return {
       id: meta.id,
@@ -205,15 +242,80 @@ export function buildProviderQuotaSummaries(
       secondary,
       tertiary,
       groups,
+      windows,
+      ringWindows,
       readFailed: Boolean(limit?.readFailed),
       remainingPercent,
     };
   });
 }
 
+function toDisplayWindow(
+  key: string,
+  window: AccountUsageWindow,
+  overrideLabel?: { label: string; shortLabel: string },
+): ProviderQuotaWindow {
+  const used = Math.max(0, Math.min(100, window.usedPercent));
+  const remaining = Math.max(0, Math.min(100, Math.round(100 - used)));
+  const durationLabel = formatWindowDuration(window.windowDurationMins);
+  const shortDuration = formatShortWindowDuration(window.windowDurationMins);
+  return {
+    key,
+    label: overrideLabel?.label ?? durationLabel,
+    shortLabel: overrideLabel?.shortLabel ?? shortDuration,
+    usedPercent: used,
+    remainingPercent: remaining,
+    windowDurationMins: window.windowDurationMins,
+    resetsAt: window.resetsAt,
+    resetText: formatResetCountdown(window.resetsAt),
+  };
+}
+
+function buildDisplayWindows(limit: AccountUsageLimit | null): ProviderQuotaWindow[] {
+  if (!limit) return [];
+  const list: ProviderQuotaWindow[] = [];
+
+  if (limit.groups && limit.groups.length > 0) {
+    for (const group of limit.groups) {
+      if (group.primary) {
+        const suffix = group.secondary ? ` · ${formatShortWindowDuration(group.primary.windowDurationMins)}` : "";
+        list.push(
+          toDisplayWindow(`group:${group.name}:primary`, group.primary, {
+            label: `${group.name}${suffix}`,
+            shortLabel: group.name,
+          }),
+        );
+      }
+      if (group.secondary) {
+        list.push(
+          toDisplayWindow(`group:${group.name}:secondary`, group.secondary, {
+            label: `${group.name} · ${formatShortWindowDuration(group.secondary.windowDurationMins)}`,
+            shortLabel: `${group.name} (${formatShortWindowDuration(group.secondary.windowDurationMins)})`,
+          }),
+        );
+      }
+    }
+    return list;
+  }
+
+  if (limit.primary) list.push(toDisplayWindow("primary", limit.primary));
+  if (limit.secondary) list.push(toDisplayWindow("secondary", limit.secondary));
+  if (limit.tertiary) list.push(toDisplayWindow("tertiary", limit.tertiary));
+  return list;
+}
+
+function buildRingWindows(windows: readonly ProviderQuotaWindow[]): ProviderQuotaWindow[] {
+  if (windows.length <= 2) return [...windows];
+  return [...windows]
+    .sort((left, right) => left.remainingPercent - right.remainingPercent)
+    .slice(0, 2);
+}
+
 function pickLimitForProvider(limits: readonly AccountUsageLimit[], providerId: CoreProviderId): AccountUsageLimit | null {
-  const direct = limits.find((entry) => entry.id === providerId || entry.id.startsWith(`${providerId}:`));
+  const direct = limits.find((entry) => entry.id === providerId && !entry.accountId);
   if (direct) return direct;
+  const byId = limits.find((entry) => entry.id === providerId || entry.id.startsWith(`${providerId}:`));
+  if (byId) return byId;
   if (providerId === "codex") {
     return limits.find((entry) => entry.id.toLowerCase().includes("codex") || entry.id.toLowerCase().includes("gpt")) ?? null;
   }
@@ -224,9 +326,19 @@ export function formatWindowDuration(minutes: number | null): string {
   if (!minutes || minutes <= 0) return "Janela atual";
   if (minutes < 60) return `${minutes} min`;
   const hours = Math.round(minutes / 60);
+  if (hours === 5) return "Sessão (5h)";
   if (hours < 24) return `Janela ${hours}h`;
   const days = Math.round(hours / 24);
   return days === 7 ? "Semanal (7d)" : `${days} dias`;
+}
+
+export function formatShortWindowDuration(minutes: number | null): string {
+  if (!minutes || minutes <= 0) return "Atual";
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  const days = Math.round(hours / 24);
+  return days === 7 ? "Semanal" : `${days}d`;
 }
 
 export function formatResetCountdown(resetsAt: number | null): string {
@@ -235,13 +347,19 @@ export function formatResetCountdown(resetsAt: number | null): string {
   const diffMs = ms - Date.now();
   if (diffMs <= 0) return "renovando";
   const totalMinutes = Math.ceil(diffMs / 60_000);
-  if (totalMinutes < 60) return `renova em ${totalMinutes}m`;
+  if (totalMinutes < 60) return `em ${totalMinutes}m`;
   const hours = Math.floor(totalMinutes / 60);
   const mins = totalMinutes % 60;
-  if (hours < 24) return mins > 0 ? `renova em ${hours}h ${mins}m` : `renova em ${hours}h`;
+  if (hours < 24) return mins > 0 ? `em ${hours}h ${mins}m` : `em ${hours}h`;
   const days = Math.floor(hours / 24);
   const remHours = hours % 24;
-  return remHours > 0 ? `renova em ${days}d ${remHours}h` : `renova em ${days}d`;
+  return remHours > 0 ? `em ${days}d ${remHours}h` : `em ${days}d`;
+}
+
+export function quotaToneColor(remainingPercent: number, fallbackHex: string): string {
+  if (remainingPercent <= 5) return "#f43f5e";
+  if (remainingPercent <= 20) return "#f59e0b";
+  return fallbackHex;
 }
 
 export function providerStateLabel(summary: ProviderQuotaSummary): string {

@@ -1,14 +1,14 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentProviderId } from "@openbot/contracts/ipc";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { AccountUsage, AgentProviderId, AgentStatus } from "@openbot/contracts/ipc";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { LocalSandboxStageExecutor } from "../../backend/jobs/job-executor";
 import { JobService } from "../../backend/jobs/job-service";
 import { App } from "./App";
 import type { JobsApi } from "./lib/jobs-api";
-import type { ProvidersBridgeApi } from "./lib/providers-api";
+import type { ProvidersBridgeApi, ProvidersLiveUpdate } from "./lib/providers-api";
 
 const tempDirs: string[] = [];
 
@@ -187,6 +187,136 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
         expect(screen.queryByTestId("unavailable-provider-warning")).not.toBeInTheDocument();
         expect(screen.getByTestId("confirm-start-button")).toBeEnabled();
       });
+    } finally {
+      await service.dispose();
+    }
+  });
+
+  it("exibe franquias de 5h e semanal no GPT e Claude e atualiza Antigravity ao vivo quando sai de Verificando", async () => {
+    const { api, service } = createTestApi([]);
+    const listeners = new Set<(update: ProvidersLiveUpdate) => void>();
+    const future5h = Date.now() + 2 * 60 * 60 * 1000;
+    const future7d = Date.now() + 3 * 24 * 60 * 60 * 1000;
+
+    let currentStatus: AgentStatus = {
+      phase: "starting",
+      providers: [
+        { id: "codex", state: "available", version: "0.1.0" },
+        { id: "claude", state: "available", version: "1.0.0" },
+        { id: "antigravity", state: "checking" },
+      ],
+    };
+    let currentUsage: AccountUsage = {
+      limits: [
+        {
+          id: "codex",
+          primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: future5h },
+          secondary: { usedPercent: 32, windowDurationMins: 10080, resetsAt: future7d },
+          tertiary: null,
+        },
+        {
+          id: "claude",
+          primary: { usedPercent: 25, windowDurationMins: 300, resetsAt: future5h },
+          secondary: { usedPercent: 53, windowDurationMins: 10080, resetsAt: future7d },
+          tertiary: null,
+        },
+      ],
+      credits: null,
+    };
+
+    let usageCalls = 0;
+    const liveProvidersApi: ProvidersBridgeApi = {
+      getStatus: async () => currentStatus,
+      getUsage: async () => {
+        usageCalls += 1;
+        return currentUsage;
+      },
+      refreshProviders: async () => currentStatus,
+      connectProvider: async () => currentStatus,
+      setProviderOn: async () => currentStatus,
+      signOutProvider: async () => currentStatus,
+      downloadRuntime: async () => null,
+      subscribe(listener) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+
+    try {
+      render(<App api={api} providersApi={liveProvidersApi} />);
+
+      const gptCard = await screen.findByTestId("home-provider-card-codex");
+      const claudeCard = await screen.findByTestId("home-provider-card-claude");
+      const agCard = await screen.findByTestId("home-provider-card-antigravity");
+
+      await waitFor(() => {
+        expect(gptCard).toHaveTextContent("5h");
+        expect(gptCard).toHaveTextContent("0%");
+        expect(gptCard).toHaveTextContent("Semanal");
+        expect(gptCard).toHaveTextContent("68%");
+
+        expect(claudeCard).toHaveTextContent("5h");
+        expect(claudeCard).toHaveTextContent("75%");
+        expect(claudeCard).toHaveTextContent("Semanal");
+        expect(claudeCard).toHaveTextContent("47%");
+
+        expect(agCard).toHaveTextContent("Verificando");
+      });
+
+      currentStatus = {
+        phase: "ready",
+        providers: [
+          { id: "codex", state: "available", version: "0.1.0" },
+          { id: "claude", state: "available", version: "1.0.0" },
+          { id: "antigravity", state: "available", version: "1.6.0" },
+        ],
+      };
+      const antigravityLimit = {
+        id: "antigravity",
+        primary: null,
+        secondary: null,
+        tertiary: null,
+        groups: [
+          {
+            name: "Gemini",
+            primary: { usedPercent: 10, windowDurationMins: 300, resetsAt: future5h },
+            secondary: null,
+          },
+          {
+            name: "Claude / GPT",
+            primary: { usedPercent: 40, windowDurationMins: 300, resetsAt: future5h },
+            secondary: null,
+          },
+        ],
+      };
+      currentUsage = {
+        limits: [...currentUsage.limits, antigravityLimit],
+        credits: null,
+      };
+
+      await act(async () => {
+        for (const listener of listeners) {
+          listener({ status: currentStatus, reloadUsage: true });
+        }
+      });
+
+      const callsAfterStatus = usageCalls;
+      await act(async () => {
+        for (const listener of listeners) {
+          listener({ usage: { limits: [antigravityLimit], credits: null } });
+        }
+      });
+
+      await waitFor(() => {
+        expect(agCard).not.toHaveTextContent("Verificando");
+        expect(agCard).toHaveTextContent("Gemini");
+        expect(agCard).toHaveTextContent("90%");
+        expect(agCard).toHaveTextContent("Claude / GPT");
+        expect(agCard).toHaveTextContent("60%");
+        expect(gptCard).toHaveTextContent("Semanal");
+        expect(claudeCard).toHaveTextContent("Semanal");
+      });
+      expect(usageCalls).toBe(callsAfterStatus);
     } finally {
       await service.dispose();
     }

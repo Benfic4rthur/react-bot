@@ -106,7 +106,9 @@ export function AgentAvatar({ role, size = 28, className = "" }: AgentAvatarProp
 
 interface QuotaRingProps {
   percentRemaining: number | null;
+  secondaryPercentRemaining?: number | null;
   color: string;
+  secondaryColor?: string;
   available: boolean;
   size?: number;
   strokeWidth?: number;
@@ -115,16 +117,27 @@ interface QuotaRingProps {
 
 export function QuotaRing({
   percentRemaining,
+  secondaryPercentRemaining = null,
   color,
+  secondaryColor,
   available,
   size = 28,
   strokeWidth = 3,
   label,
 }: QuotaRingProps) {
-  const radius = (size - strokeWidth) / 2;
-  const circumference = 2 * Math.PI * radius;
-  const pct = percentRemaining !== null ? Math.max(0, Math.min(100, percentRemaining)) : available ? 100 : 0;
-  const dashOffset = circumference * (1 - pct / 100);
+  const outerRadius = (size - strokeWidth) / 2;
+  const outerCirc = 2 * Math.PI * outerRadius;
+  const hasSecondary = secondaryPercentRemaining !== null;
+  const outerPct = hasSecondary
+    ? Math.max(0, Math.min(100, secondaryPercentRemaining))
+    : percentRemaining !== null
+      ? Math.max(0, Math.min(100, percentRemaining))
+      : available
+        ? 100
+        : 0;
+  const innerRadius = Math.max(4, outerRadius - strokeWidth - 2);
+  const innerCirc = 2 * Math.PI * innerRadius;
+  const innerPct = percentRemaining !== null ? Math.max(0, Math.min(100, percentRemaining)) : 0;
 
   return (
     <div className="relative inline-flex items-center justify-center" style={{ width: size, height: size }}>
@@ -132,22 +145,49 @@ export function QuotaRing({
         <circle
           cx={size / 2}
           cy={size / 2}
-          r={radius}
+          r={outerRadius}
           fill="none"
           stroke="rgba(255,255,255,0.12)"
           strokeWidth={strokeWidth}
         />
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          fill="none"
-          stroke={available ? color : "rgba(255,255,255,0.22)"}
-          strokeWidth={strokeWidth}
-          strokeDasharray={circumference}
-          strokeDashoffset={dashOffset}
-          strokeLinecap="round"
-        />
+        {outerPct > 0 && (
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={outerRadius}
+            fill="none"
+            stroke={available ? (hasSecondary ? (secondaryColor ?? color) : color) : "rgba(255,255,255,0.22)"}
+            strokeWidth={strokeWidth}
+            strokeDasharray={outerCirc}
+            strokeDashoffset={outerCirc * (1 - outerPct / 100)}
+            strokeLinecap="round"
+          />
+        )}
+        {hasSecondary && (
+          <>
+            <circle
+              cx={size / 2}
+              cy={size / 2}
+              r={innerRadius}
+              fill="none"
+              stroke="rgba(255,255,255,0.1)"
+              strokeWidth={Math.max(2, strokeWidth - 0.5)}
+            />
+            {innerPct > 0 && (
+              <circle
+                cx={size / 2}
+                cy={size / 2}
+                r={innerRadius}
+                fill="none"
+                stroke={available ? color : "rgba(255,255,255,0.22)"}
+                strokeWidth={Math.max(2, strokeWidth - 0.5)}
+                strokeDasharray={innerCirc}
+                strokeDashoffset={innerCirc * (1 - innerPct / 100)}
+                strokeLinecap="round"
+              />
+            )}
+          </>
+        )}
       </svg>
       {label && (
         <span className="absolute text-[9px] font-semibold tracking-tight text-zinc-200">{label}</span>

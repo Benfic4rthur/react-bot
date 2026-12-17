@@ -1,4 +1,4 @@
-import type { DownloadableProviderId } from "@openbot/contracts/ipc";
+import type { AccountUsage, AgentStatus, DownloadableProviderId } from "@openbot/contracts/ipc";
 import {
   DEFAULT_JOB_ROLE_ASSIGNMENTS,
   type JobDetail,
@@ -7,17 +7,19 @@ import {
   type JobWorkspaceOverview,
 } from "@openbot/contracts/ipc-jobs";
 import { AlertCircle, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppRail } from "./components/AppRail";
 import { JobWorkspacePage } from "./components/JobWorkspacePage";
 import { ProvidersPanel } from "./components/ProvidersPanel";
 import { WorkspaceHome } from "./components/WorkspaceHome";
 import { type JobsApi, resolveDesktopJobsApi } from "./lib/jobs-api";
 import {
+  CORE_PROVIDERS,
   type CoreProviderId,
   type ProviderQuotaSummary,
   type ProvidersBridgeApi,
   buildProviderQuotaSummaries,
+  mergeAccountUsage,
   resolveDesktopProvidersApi,
 } from "./lib/providers-api";
 
@@ -49,6 +51,19 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi }: Ap
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const latestStatusRef = useRef<AgentStatus | null>(null);
+  const latestUsageRef = useRef<AccountUsage | null>(null);
+  const connectedKeyRef = useRef<string>("");
+  const usageInFlightRef = useRef(false);
+  const providersInFlightRef = useRef(false);
+  const lastAutoUsageAtRef = useRef(0);
+
+  const applyProviderSnapshots = useCallback((status: AgentStatus | null, usage: AccountUsage | null) => {
+    latestStatusRef.current = status;
+    latestUsageRef.current = usage;
+    setProviders(buildProviderQuotaSummaries(status, usage));
+  }, []);
+
   const loadWorkspace = useCallback(async () => {
     if (!api) return;
     try {
@@ -59,13 +74,40 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi }: Ap
     }
   }, [api]);
 
+  const loadUsageOnly = useCallback(
+    async (force = false) => {
+      if (usageInFlightRef.current) return;
+      const now = Date.now();
+      if (!force && now - lastAutoUsageAtRef.current < 2_000) return;
+      usageInFlightRef.current = true;
+      lastAutoUsageAtRef.current = now;
+      try {
+        const usage = await providersApi.getUsage();
+        if (usage !== null) {
+          applyProviderSnapshots(latestStatusRef.current, mergeAccountUsage(latestUsageRef.current, usage));
+        }
+      } catch {
+      } finally {
+        usageInFlightRef.current = false;
+      }
+    },
+    [providersApi, applyProviderSnapshots],
+  );
+
   const loadProviders = useCallback(async () => {
+    if (providersInFlightRef.current) return;
+    providersInFlightRef.current = true;
     try {
       const [status, usage] = await Promise.all([providersApi.getStatus(), providersApi.getUsage()]);
-      setProviders(buildProviderQuotaSummaries(status, usage));
+      const nextStatus = status ?? latestStatusRef.current;
+      const nextUsage = usage ? mergeAccountUsage(latestUsageRef.current, usage) : latestUsageRef.current;
+      connectedKeyRef.current = connectedProvidersKey(nextStatus);
+      applyProviderSnapshots(nextStatus, nextUsage);
     } catch {
+    } finally {
+      providersInFlightRef.current = false;
     }
-  }, [providersApi]);
+  }, [providersApi, applyProviderSnapshots]);
 
   const loadJob = useCallback(
     async (jobId: string) => {
@@ -104,17 +146,67 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi }: Ap
   }, [api, activeJobId, loadWorkspace, loadJob]);
 
   useEffect(() => {
-    const unsub = providersApi.subscribe(() => {
-      void loadProviders();
+    let settleTicks = 0;
+    const unsub = providersApi.subscribe((update) => {
+      let nextStatus = latestStatusRef.current;
+      let nextUsage = latestUsageRef.current;
+      let needsUsageFetch = false;
+      let needsWorkspaceRefresh = false;
+
+      if (update.status) {
+        nextStatus = update.status;
+        const nextConnectedKey = connectedProvidersKey(nextStatus);
+        if (nextConnectedKey !== connectedKeyRef.current) {
+          connectedKeyRef.current = nextConnectedKey;
+          needsUsageFetch = true;
+          needsWorkspaceRefresh = true;
+        }
+      }
+      if (update.usage) {
+        nextUsage = mergeAccountUsage(nextUsage, update.usage);
+      }
+      if (update.status || update.usage) {
+        applyProviderSnapshots(nextStatus, nextUsage);
+      }
+      if (update.reloadStatus) {
+        void loadProviders();
+        void loadWorkspace();
+        return;
+      }
+      if (needsWorkspaceRefresh) {
+        void loadWorkspace();
+      }
+      if (needsUsageFetch) {
+        void loadUsageOnly(true);
+      } else if (update.reloadUsage && hasMissingUsageForAvailable(nextStatus, nextUsage)) {
+        void loadUsageOnly(false);
+      }
     });
-    const timer = setInterval(() => {
+
+    const settleTimer = setInterval(() => {
+      settleTicks += 1;
+      if (settleTicks > 30) {
+        clearInterval(settleTimer);
+        return;
+      }
+      if (isAnyCoreProviderChecking(latestStatusRef.current)) {
+        void loadProviders();
+        void loadWorkspace();
+      } else {
+        clearInterval(settleTimer);
+      }
+    }, 1500);
+
+    const periodicTimer = setInterval(() => {
       void loadProviders();
     }, 60_000);
+
     return () => {
       unsub();
-      clearInterval(timer);
+      clearInterval(settleTimer);
+      clearInterval(periodicTimer);
     };
-  }, [providersApi, loadProviders]);
+  }, [providersApi, loadProviders, loadUsageOnly, loadWorkspace, applyProviderSnapshots]);
 
   async function runAction<T>(work: () => Promise<T>, onDone?: (result: T) => void): Promise<void> {
     setBusy(true);
@@ -364,6 +456,36 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi }: Ap
       </div>
     </div>
   );
+}
+
+function connectedProvidersKey(status: AgentStatus | null): string {
+  if (!status?.providers) return "";
+  return status.providers
+    .filter((item) => item.state === "available" && item.connectionState !== "connecting" && !item.off)
+    .map((item) => item.id)
+    .sort()
+    .join(",");
+}
+
+function isAnyCoreProviderChecking(status: AgentStatus | null): boolean {
+  if (!status) return true;
+  if (status.phase === "starting" || status.phase === "restarting") return true;
+  const list = status.providers ?? [];
+  return CORE_PROVIDERS.some((core) => {
+    const found = list.find((entry) => entry.id === core.id);
+    if (!found) return true;
+    return found.state === "checking" || found.state === "not-started" || found.connectionState === "connecting";
+  });
+}
+
+function hasMissingUsageForAvailable(status: AgentStatus | null, usage: AccountUsage | null): boolean {
+  if (!status?.providers) return false;
+  const limits = usage?.limits ?? [];
+  return CORE_PROVIDERS.some((core) => {
+    const found = status.providers?.find((entry) => entry.id === core.id);
+    if (!found || found.off || found.state !== "available") return false;
+    return !limits.some((limit) => limit.id === core.id || limit.id.startsWith(`${core.id}:`));
+  });
 }
 
 function toErrorMessage(error: unknown): string {

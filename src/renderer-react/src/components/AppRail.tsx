@@ -1,6 +1,5 @@
 import { FolderKanban, Gauge, Plus } from "lucide-react";
-import type { CoreProviderId, ProviderQuotaSummary } from "../lib/providers-api";
-import { providerStateLabel } from "../lib/providers-api";
+import { type CoreProviderId, type ProviderQuotaSummary, providerStateLabel, quotaToneColor } from "../lib/providers-api";
 import { AgentAvatar, QuotaRing } from "./AgentAvatar";
 
 interface AppRailProps {
@@ -77,25 +76,34 @@ export function AppRail({
       <div className="flex flex-col items-center gap-2.5 pb-1" data-testid="rail-quota-rings">
         {providers.map((provider) => {
           const shortCode = provider.role === "gpt" ? "G" : provider.role === "claude" ? "C" : "A";
-          const pctText =
-            provider.remainingPercent !== null
-              ? `${provider.remainingPercent}% disponível`
+          const firstWin = provider.ringWindows[0] ?? null;
+          const secondWin = provider.ringWindows[1] ?? null;
+          const tooltipLines =
+            provider.windows.length > 0
+              ? provider.windows
+                  .slice(0, 3)
+                  .map((win) => `${win.shortLabel}: ${win.remainingPercent}% livre${win.resetText ? ` (${win.resetText})` : ""}`)
+                  .join(" · ")
               : providerStateLabel(provider);
           return (
             <button
               key={provider.id}
               type="button"
               onClick={() => onOpenProviders(provider.id)}
-              title={`${provider.name} · ${pctText}`}
+              title={`${provider.name} · ${tooltipLines}`}
               data-testid={`quota-ring-${provider.id}`}
-              className="group relative flex h-9 w-9 items-center justify-center rounded-xl transition hover:bg-white/[0.07]"
+              className="group relative flex h-10 w-10 items-center justify-center rounded-xl transition hover:bg-white/[0.07]"
             >
               <QuotaRing
-                percentRemaining={provider.remainingPercent}
-                color={provider.accentHex}
+                percentRemaining={firstWin ? firstWin.remainingPercent : provider.remainingPercent}
+                secondaryPercentRemaining={secondWin ? secondWin.remainingPercent : null}
+                color={firstWin ? quotaToneColor(firstWin.remainingPercent, provider.accentHex) : provider.accentHex}
+                secondaryColor={
+                  secondWin ? quotaToneColor(secondWin.remainingPercent, provider.accentHex) : provider.accentHex
+                }
                 available={provider.available}
-                size={28}
-                strokeWidth={2.75}
+                size={32}
+                strokeWidth={2.5}
                 label={shortCode}
               />
             </button>

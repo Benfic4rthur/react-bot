@@ -14,8 +14,8 @@ import { useState } from "react";
 import {
   type CoreProviderId,
   type ProviderQuotaSummary,
-  formatResetCountdown,
   providerStateLabel,
+  quotaToneColor,
 } from "../lib/providers-api";
 import {
   PIPELINE_STAGES,
@@ -272,37 +272,77 @@ export function WorkspaceHome({
           <div className="mx-auto max-w-5xl space-y-6">
             <section aria-label="Provedores e franquias" className="grid grid-cols-1 gap-3 md:grid-cols-3">
               {providers.map((provider) => {
-                const resetText = formatResetCountdown(
-                  provider.primary?.resetsAt ?? provider.secondary?.resetsAt ?? null,
-                );
+                const firstWin = provider.ringWindows[0] ?? null;
+                const secondWin = provider.ringWindows[1] ?? null;
                 return (
                   <button
                     key={provider.id}
                     type="button"
                     onClick={() => onOpenProviders(provider.id)}
-                    className="flex items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-[#16171b] px-4 py-3.5 text-left transition hover:border-white/[0.15] hover:bg-[#1a1c21]"
+                    data-testid={`home-provider-card-${provider.id}`}
+                    className="flex flex-col rounded-2xl border border-white/[0.07] bg-[#16171b] p-4 text-left transition hover:border-white/[0.15] hover:bg-[#1a1c21]"
                   >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <AgentAvatar role={provider.id} size={36} />
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-medium text-zinc-100">{provider.name}</div>
-                        <div className="truncate text-xs text-zinc-400">
-                          {provider.available
-                            ? provider.remainingPercent !== null
-                              ? `${provider.remainingPercent}% livre${resetText ? ` · ${resetText}` : ""}`
-                              : "Conectado · ver franquia"
-                            : providerStateLabel(provider)}
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <AgentAvatar role={provider.id} size={34} />
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-medium text-zinc-100">{provider.name}</div>
+                          <div className="truncate text-[11px] text-zinc-400">
+                            {provider.available
+                              ? provider.windows.length > 0
+                                ? `${provider.windows.length} janela(s) ativa(s)`
+                                : "Conectado · ver detalhes"
+                              : providerStateLabel(provider)}
+                          </div>
                         </div>
                       </div>
+                      <QuotaRing
+                        percentRemaining={firstWin ? firstWin.remainingPercent : provider.remainingPercent}
+                        secondaryPercentRemaining={secondWin ? secondWin.remainingPercent : null}
+                        color={
+                          firstWin ? quotaToneColor(firstWin.remainingPercent, provider.accentHex) : provider.accentHex
+                        }
+                        secondaryColor={
+                          secondWin
+                            ? quotaToneColor(secondWin.remainingPercent, provider.accentHex)
+                            : provider.accentHex
+                        }
+                        available={provider.available}
+                        size={38}
+                        strokeWidth={2.75}
+                        label={provider.remainingPercent !== null ? `${provider.remainingPercent}%` : "—"}
+                      />
                     </div>
-                    <QuotaRing
-                      percentRemaining={provider.remainingPercent}
-                      color={provider.accentHex}
-                      available={provider.available}
-                      size={36}
-                      strokeWidth={3}
-                      label={provider.remainingPercent !== null ? `${provider.remainingPercent}%` : "—"}
-                    />
+
+                    {provider.windows.length > 0 ? (
+                      <div className="mt-3 space-y-2 border-t border-white/[0.06] pt-2.5">
+                        {provider.windows.slice(0, 3).map((win) => (
+                          <div key={win.key}>
+                            <div className="flex items-center justify-between gap-2 text-[11px]">
+                              <span className="truncate text-zinc-300">{win.shortLabel}</span>
+                              <span className="shrink-0 font-mono text-zinc-400">
+                                {win.remainingPercent}%{win.resetText ? ` · ${win.resetText}` : ""}
+                              </span>
+                            </div>
+                            <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                              <div
+                                className="h-full rounded-full transition-all"
+                                style={{
+                                  width: `${win.remainingPercent}%`,
+                                  backgroundColor: quotaToneColor(win.remainingPercent, provider.accentHex),
+                                }}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="mt-3 border-t border-white/[0.06] pt-2.5 text-[11px] text-zinc-500">
+                        {provider.available
+                          ? "Clique para consultar ou atualizar franquias."
+                          : provider.message ?? "Clique para conectar ou verificar este provedor."}
+                      </p>
+                    )}
                   </button>
                 );
               })}

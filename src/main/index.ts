@@ -655,7 +655,7 @@ const windows = createMainWindowController({
   server: serverMode !== null || hostedServer !== null,
   stopsFirstRenderer: forcedRendererStop === "first-load",
   isQuitting: () => isQuitting,
-  keepRunningInBackground: () => services?.appBehavior.keepRunningInBackground ?? false,
+  keepRunningInBackground: () => isReactBotApp() || (services?.appBehavior.keepRunningInBackground ?? false),
   getServices: () => services,
   getTranslate: () => services?.language.translate ?? translateFor(resolveLocale("system", app.getLocale())),
   getLayoutDirection: () => localeDirection(services?.language.locale ?? resolveLocale("system", app.getLocale())),
