@@ -79,7 +79,8 @@ Every job pauses before execution until you explicitly confirm the task descript
 
 - **Live dual-window quota monitoring:** Displays both **5h session** and **Weekly (7d)** quotas for GPT/Codex and Claude Code, plus **Antigravity** model group windows, with official provider logos inside concentric quota rings on the left rail.
 - **GitHub OAuth for public & private repositories:** Connect your GitHub account inside **Settings**, authorize public or private repos, link a repository per project or per job, and decide on Final Approval whether to keep changes local or let the agent autonomously pick the safest commit/branch/PR strategy (never destructive `--force` pushes).
-- **Customizable animated avatars & approval sound:** Customize the color, silhouette, and expression of GPT, Claude, Antigravity, and **your own Approval avatar** (mascot drawing, uploaded photo, or initials). Active agents animate while working, and an optional periodic chime notifies you whenever a job is waiting for your approval.
+- **Customizable animated avatars & approval sound:** Customize the color, silhouette, and expression of GPT, Claude, Antigravity, and **your own Approval avatar** (mascot drawing, uploaded photo, or initials). Active agents animate while working, idle agents snooze with cartoon `z Z Z` and drool, and an optional periodic chime notifies you whenever a job is waiting for your approval.
+- **Automatic updates via GitHub Releases:** ReactBot checks `Benfic4rthur/react-bot` releases automatically (and on demand in **Settings**), notifies you with an in-app banner, downloads the Windows `.zip` update package with live progress, applies it in-place without unpinning your taskbar shortcut, and relaunches automatically.
 - **Fast workspace management:** All projects and drafts appear in the left sidebar; right-click any job card or sidebar item to open/configure or delete with smart confirmation guards.
 
 ### Build from source (Windows)
@@ -97,7 +98,7 @@ bun run react:test
 # Run in development mode
 bun run react:dev
 
-# Build and package the Windows NSIS installer (dist-reactbot/ReactBot-Setup-<version>-x64.exe)
+# Build and package the Windows NSIS installer (.exe) and in-place updater (.zip) in dist-reactbot/
 bun run react:package:win
 ```
 
@@ -135,7 +136,8 @@ Todo trabalho fica pausado antes de iniciar até você confirmar a tarefa, a pas
 
 - **Franquias ao vivo (5h + Semanal):** Mostra simultaneamente as janelas de **5h** e **Semanal (7d)** do GPT/Codex e do Claude Code, além dos grupos de modelos do **Antigravity**, com os **logos oficiais dos provedores** nos anéis duplos do canto inferior esquerdo.
 - **GitHub com repositórios públicos e privados:** Faça login com sua conta do GitHub em **Configurações**, libere seus repositórios públicos ou privados, vincule por projeto ou por trabalho e escolha na aprovação final se quer manter local ou deixar o agente escolher a estratégia mais segura de commit/branch/PR (sem `--force`).
-- **Rostinhos animados, seu avatar e aviso sonoro:** Personalize cor, formato e expressão de cada agente e do **seu avatar na etapa de Aprovação** (desenho, foto própria ou inicial). O agente ativo anima enquanto trabalha e o **aviso sonoro periódico configurável** alerta quando chegar a sua vez de aprovar.
+- **Rostinhos animados, bots dormindo (`Zzz`), seu avatar e aviso sonoro:** Personalize cor, formato e expressão de cada agente e do **seu avatar na etapa de Aprovação** (desenho, foto própria ou inicial). O agente ativo anima enquanto trabalha, os bots em espera cochilam babando com `z Z Z` saindo da cabeça, e o **aviso sonoro periódico configurável** alerta quando chegar a sua vez de aprovar.
+- **Atualizações automáticas via GitHub Releases:** O ReactBot verifica automaticamente novas versões no GitHub (e sob demanda em **Configurações**), avisa por banner antes de baixar, mostra o progresso do download, atualiza in-place via `.zip` preservando seu ícone fixado na barra de tarefas e reinicia sozinho.
 - **Gestão rápida na barra lateral e menu de botão direito:** Trabalhos e rascunhos aparecem direto na barra lateral, com botão de **Configurações** acessível também dentro de cada trabalho e exclusão via botão direito com confirmação inteligente.
 
 ### Compilar a partir do código-fonte (Windows)
@@ -153,7 +155,7 @@ bun run react:test
 # Rodar em desenvolvimento
 bun run react:dev
 
-# Gerar o instalador Windows NSIS (dist-reactbot/ReactBot-Setup-<versão>-x64.exe)
+# Gerar o instalador Windows (.exe) e o pacote de atualização in-place (.zip) em dist-reactbot/
 bun run react:package:win
 ```
 
