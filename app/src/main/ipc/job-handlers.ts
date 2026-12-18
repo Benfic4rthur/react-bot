@@ -62,6 +62,7 @@ export function jobIpcHandlers({ jobs, updater, getMainWindow }: JobIpcDependenc
       setJobFolder: payloadHandler(parseSetJobFolderInput, (input) => jobs.setJobFolder(input)),
       confirmJobStart: payloadHandler(parseConfirmJobStartInput, (input) => jobs.confirmJobStart(input)),
       approveJobPlan: payloadHandler(parseApproveJobPlanInput, (input) => jobs.approveJobPlan(input)),
+      dismissJobPlan: payloadHandler(parseJobId, (jobId) => jobs.dismissJobPlan(jobId)),
       resumeJob: payloadHandler(parseJobId, (jobId) => jobs.resumeJob(jobId)),
       decideApproval: payloadHandler(parseDecideJobApprovalInput, (input) => jobs.decideApproval(input)),
       setExecutionMode: payloadHandler(parseSetJobExecutionModeInput, (input) => jobs.setExecutionMode(input)),

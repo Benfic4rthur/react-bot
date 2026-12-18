@@ -879,6 +879,35 @@ export class JobService {
     return this.getJob(job.id);
   }
 
+  dismissJobPlan(jobId: string): JobDetail {
+    const job = this.#requireJob(jobId);
+    if (job.status !== "awaiting_plan_approval") {
+      throw new Error("Este trabalho não está aguardando aprovação do plano.");
+    }
+    const now = this.#now();
+    this.db.transaction(() => {
+      this.db.updateJob(job.id, {
+        status: "completed",
+        currentStage: null,
+        interruptedStage: null,
+        completedAt: now,
+        updatedAt: now,
+      });
+      this.db.appendTimelineEvent({
+        jobId: job.id,
+        kind: "decision",
+        actor: "user",
+        stage: "gpt_plan",
+        title: "Plano dispensado",
+        body: "Nenhuma alteração será feita agora. Você pode continuar conversando ou pedir uma nova tarefa quando quiser.",
+        metadata: { planDismissed: true },
+        createdAt: now,
+      });
+    });
+    this.#emit({ type: "workspace-updated", jobId: job.id });
+    return this.getJob(job.id);
+  }
+
   resumeJob(jobId: string): JobDetail {
     const job = this.#requireJob(jobId);
     if (job.status !== "paused_interrupted" && job.status !== "failed") {

@@ -215,9 +215,9 @@ export function buildProviderQuotaSummaries(
     const primary = limit?.primary ?? null;
     const secondary = limit?.secondary ?? null;
     const tertiary = limit?.tertiary ?? null;
-    const groups = limit?.groups ?? [];
+    const groups = (limit?.groups ?? []).filter((group) => !isHiddenProviderGroup(meta.id, group));
 
-    const windows = buildDisplayWindows(limit);
+    const windows = buildDisplayWindows(limit, groups);
     const ringWindows = buildRingWindows(windows, meta.id);
     const remainingSource = ringWindows.length > 0 ? ringWindows : windows;
     const remainingPercent =
@@ -269,26 +269,42 @@ function toDisplayWindow(
   };
 }
 
-function buildDisplayWindows(limit: AccountUsageLimit | null): ProviderQuotaWindow[] {
+function isHiddenProviderGroup(providerId: CoreProviderId, group: AccountUsageGroup): boolean {
+  if (providerId !== "antigravity") return false;
+  if (/gemini/iu.test(group.name)) return false;
+  if (/claude|gpt/iu.test(group.name)) return true;
+  return (
+    Array.isArray(group.models) &&
+    group.models.length > 0 &&
+    group.models.every((model) => /claude|gpt/iu.test(model) && !/gemini/iu.test(model))
+  );
+}
+
+function buildDisplayWindows(
+  limit: AccountUsageLimit | null,
+  visibleGroups: readonly AccountUsageGroup[],
+): ProviderQuotaWindow[] {
   if (!limit) return [];
   const list: ProviderQuotaWindow[] = [];
 
   if (limit.groups && limit.groups.length > 0) {
-    for (const group of limit.groups) {
+    for (const group of visibleGroups) {
       if (group.primary) {
-        const suffix = group.secondary ? ` · ${formatShortWindowDuration(group.primary.windowDurationMins)}` : "";
+        const shortDuration = formatShortWindowDuration(group.primary.windowDurationMins);
+        const suffix = group.secondary ? ` · ${shortDuration}` : "";
         list.push(
           toDisplayWindow(`group:${group.name}:primary`, group.primary, {
             label: `${group.name}${suffix}`,
-            shortLabel: group.name,
+            shortLabel: group.secondary ? `${group.name} (${shortDuration})` : group.name,
           }),
         );
       }
       if (group.secondary) {
+        const shortDuration = formatShortWindowDuration(group.secondary.windowDurationMins);
         list.push(
           toDisplayWindow(`group:${group.name}:secondary`, group.secondary, {
-            label: `${group.name} · ${formatShortWindowDuration(group.secondary.windowDurationMins)}`,
-            shortLabel: `${group.name} (${formatShortWindowDuration(group.secondary.windowDurationMins)})`,
+            label: `${group.name} · ${shortDuration}`,
+            shortLabel: `${group.name} (${shortDuration})`,
           }),
         );
       }

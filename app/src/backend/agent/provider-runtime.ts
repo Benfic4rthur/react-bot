@@ -58,6 +58,7 @@ import {
   reportsMissingProcessorFeature,
   unsupportedKernelReason,
 } from "./../agent-client";
+import { clearAntigravityUsageCache } from "./../antigravity-usage";
 import { CodexAppServerClient } from "./../app-server-client";
 import {
   type AgentCliInfo,
@@ -1833,6 +1834,9 @@ export class ProviderRuntime implements ProviderPort {
     if (!options.automatic) {
       this.#startFailures.clear();
       forgetWindowsLookups();
+      clearAntigravityUsageCache();
+      for (const gate of this.#usageGates.values()) gate.reset();
+      for (const entry of this.#releasedUsage.values()) entry.gate.reset();
     }
     if (
       options.automatic &&

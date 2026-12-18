@@ -18,6 +18,7 @@ import {
   type JobStageExecutor,
   LocalSandboxStageExecutor,
   OpenBotLiveStageExecutor,
+  parseNothingToDoReply,
   startsWithNothingToDoMarker,
 } from "./job-executor";
 import { JobService } from "./job-service";
@@ -764,6 +765,53 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       service.sendMessage({ jobId: maint.job.id, text: "Só acompanhar" });
       await service.waitForIdle(maint.job.id);
       expect(service.getJob(maint.job.id).job.status).toBe("completed");
+    } finally {
+      await service.dispose();
+    }
+  });
+
+  it("interpreta NADA A FAZER após texto introdutório, em negrito ou inline e ignora dentro de bloco de código", () => {
+    const withPreamble = parseNothingToDoReply(
+      "Vou conferir a versão registrada.\n\nNADA A FAZER\nA última versão local é a v0.3.227.",
+    );
+    expect(withPreamble).toEqual({
+      nothingToDo: true,
+      body: "A última versão local é a v0.3.227.",
+    });
+
+    const bold = parseNothingToDoReply("**NADA A FAZER**\nTudo certo.");
+    expect(bold).toEqual({ nothingToDo: true, body: "Tudo certo." });
+
+    const inline = parseNothingToDoReply("NADA A FAZER: Apenas leitura concluída.");
+    expect(inline).toEqual({ nothingToDo: true, body: "Apenas leitura concluída." });
+
+    const insideFence = parseNothingToDoReply("```text\nNADA A FAZER\n```\nPlano real de edição.");
+    expect(insideFence.nothingToDo).toBe(false);
+    expect(startsWithNothingToDoMarker("```text\nNADA A FAZER\n```")).toBe(false);
+  });
+
+  it("permite dispensar um plano pendente com dismissJobPlan sem iniciar implementação", async () => {
+    const { dbPath, protectedDir, glintFolder } = createTempWorkspace();
+    const service = new JobService({
+      dbPath,
+      protectedRoots: [protectedDir],
+      sandboxExecutor: new LocalSandboxStageExecutor({ stepDelayMs: 5 }),
+    });
+    try {
+      const created = service.createJob();
+      await service.confirmJobStart({
+        jobId: created.job.id,
+        folderPath: glintFolder,
+        taskDescription: "Ajustar README se necessário",
+      });
+      await service.waitForIdle(created.job.id);
+      expect(service.getJob(created.job.id).job.status).toBe("awaiting_plan_approval");
+
+      const dismissed = service.dismissJobPlan(created.job.id);
+      expect(dismissed.job.status).toBe("completed");
+      expect(dismissed.job.currentStage).toBeNull();
+      expect(dismissed.stageRuns.some((run) => run.stage === "claude_implement")).toBe(false);
+      expect(dismissed.timeline.some((evt) => evt.metadata.planDismissed === true)).toBe(true);
     } finally {
       await service.dispose();
     }

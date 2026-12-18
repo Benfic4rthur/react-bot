@@ -2053,6 +2053,7 @@ const openbotApi: OpenBotDesktopApi = {
     setJobFolder: decodeJobDetail,
     confirmJobStart: decodeJobDetail,
     approveJobPlan: decodeJobDetail,
+    dismissJobPlan: decodeJobDetail,
     resumeJob: decodeJobDetail,
     decideApproval: decodeJobDetail,
     setExecutionMode: decodeJobDetail,

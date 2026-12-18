@@ -6,6 +6,25 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.10] - 2026-12-18
+
+### Added
+
+- Added a **Reenviar** button on the user message that failed (for example, when a provider ran out of quota), so the message can be sent again without copy and paste.
+- Added a **Não fazer nada agora** button next to **Aprovar plano** to close a plan without implementing it.
+
+### Changed
+
+- A question or check that needs no change now gets an answer only: the job does not ask to approve a plan or start the implementation.
+- The **Detalhes** panel opens or stays closed as you left it last time.
+- The agents, models and effort block in **Detalhes** is now collapsible.
+- The Antigravity quota shows only the Gemini windows, reads the usage every 30 seconds, and the ring tooltips are clearer.
+
+### Fixed
+
+- Detected `NADA A FAZER` when the agent writes other text before it, and used only the agent's final answer.
+- Fixed the job page staying on "Em execução" when a stage failed right after the start.
+
 ## [0.91.9] - 2026-12-17
 
 ### Fixed

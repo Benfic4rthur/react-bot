@@ -32,6 +32,7 @@ function createFakeEnvironment(options?: {
   emitUsageChanged?: AccountUsage;
   holdOnSend?: boolean;
   failOnlyOnSendIndex?: number;
+  assistantReplies?: Array<{ text: string; itemType?: string }>;
 }) {
   const emitter = new EventEmitter();
   const callOrder: string[] = [];
@@ -278,12 +279,18 @@ function createFakeEnvironment(options?: {
         }
         const effectiveStatus = shouldFailThisSend ? (options?.turnStatus ?? "completed") : "completed";
         if (effectiveStatus === "completed") {
-          list.push({
-            id: assistantId,
-            author: "assistant",
-            text: "NADA A FAZER\nVersão validada com sucesso: 1.4.2.",
-            createdAt: new Date().toISOString(),
-          } as ConversationSnapshot["messages"][number]);
+          const repliesToPush = options?.assistantReplies ?? [
+            { text: "NADA A FAZER\nVersão validada com sucesso: 1.4.2." },
+          ];
+          repliesToPush.forEach((reply, idx) => {
+            list.push({
+              id: `${assistantId}_${idx}`,
+              author: "assistant",
+              text: reply.text,
+              ...(reply.itemType ? { itemType: reply.itemType } : {}),
+              createdAt: new Date().toISOString(),
+            } as ConversationSnapshot["messages"][number]);
+          });
         } else if (options?.requeueOnTurnEnd) {
           queuedByAgent.set(input.agentId, [...(queuedByAgent.get(input.agentId) ?? []), deliveryId]);
           emitter.emit("event", {
@@ -805,5 +812,25 @@ describe("createOpenBotLiveBridge", () => {
       { model: "claude-opus-5-5", effort: "medium" },
       { model: "gemini-4-neon", effort: "medium" },
     ]);
+  });
+
+  it("ignores intermediate commentary messages when a final_answer message is present", async () => {
+    const { service, folders } = createFakeEnvironment({
+      assistantReplies: [
+        { text: "Vou conferir a versão registrada nos arquivos.", itemType: "commentary" },
+        { text: "NADA A FAZER\nA última versão local é v0.3.227.", itemType: "final_answer" },
+      ],
+    });
+    const bridge = createOpenBotLiveBridge(service, folders);
+    const result = await bridge.runIsolatedProviderTurn({
+      jobId: "job_commentary_1",
+      role: "plan",
+      providerId: "codex",
+      projectName: "SampleApp",
+      projectPath: "C:\\temp\\sample-app",
+      prompt: "Qual a última versão?",
+      signal: new AbortController().signal,
+    });
+    expect(result.replyText).toBe("NADA A FAZER\nA última versão local é v0.3.227.");
   });
 });

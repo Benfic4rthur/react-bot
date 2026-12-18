@@ -2528,6 +2528,7 @@ export const IPC_ENDPOINTS = {
     setJobFolder: request<SetJobFolderInput, JobDetail>()("jobs:set-job-folder"),
     confirmJobStart: request<ConfirmJobStartInput, JobDetail>()("jobs:confirm-job-start"),
     approveJobPlan: request<ApproveJobPlanInput, JobDetail>()("jobs:approve-job-plan"),
+    dismissJobPlan: request<string, JobDetail>()("jobs:dismiss-job-plan"),
     resumeJob: request<string, JobDetail>()("jobs:resume-job"),
     decideApproval: request<DecideJobApprovalInput, JobDetail>()("jobs:decide-approval"),
     setExecutionMode: request<SetJobExecutionModeInput, JobDetail>()("jobs:set-execution-mode"),

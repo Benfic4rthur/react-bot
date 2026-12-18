@@ -66,7 +66,13 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
   const [busyProvider, setBusyProvider] = useState<CoreProviderId | "refresh" | "roles" | null>(null);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
-  const [activeJob, setActiveJob] = useState<JobDetail | null>(null);
+  const [activeJob, setActiveJobState] = useState<JobDetail | null>(null);
+  const setActiveJob = useCallback((next: JobDetail | null | ((prev: JobDetail | null) => JobDetail | null)) => {
+    setActiveJobState((prev) => {
+      const value = typeof next === "function" ? next(prev) : next;
+      return value && prev && isOlderJobDetail(value, prev) ? prev : value;
+    });
+  }, []);
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [updateState, setUpdateState] = useState<ReactBotUpdateState | null>(null);
@@ -166,7 +172,7 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
         setErrorMessage(toErrorMessage(error));
       }
     },
-    [api],
+    [api, setActiveJob],
   );
 
   useEffect(() => {
@@ -192,7 +198,7 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
       return;
     }
     void loadJob(activeJobId);
-  }, [activeJobId, loadJob]);
+  }, [activeJobId, loadJob, setActiveJob]);
 
   useEffect(() => {
     if (!api) return;
@@ -222,8 +228,11 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
       if (activeJobId && (!event.jobId || event.jobId === activeJobId)) {
         void loadJob(activeJobId);
       }
+      if (event.type === "workspace-updated" && document.visibilityState === "visible") {
+        void loadUsageOnly(false);
+      }
     });
-  }, [api, activeJobId, loadWorkspace, loadJob]);
+  }, [api, activeJobId, loadWorkspace, loadJob, loadUsageOnly]);
 
   useEffect(() => {
     const awaitingIds = workspace.jobs
@@ -298,13 +307,28 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
     }, 1500);
 
     const periodicTimer = setInterval(() => {
-      void loadProviders();
-    }, 60_000);
+      if (document.visibilityState === "visible") {
+        void loadProviders();
+      }
+    }, 30_000);
+
+    const onWindowFocus = () => {
+      void loadUsageOnly(false);
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void loadUsageOnly(false);
+      }
+    };
+    window.addEventListener("focus", onWindowFocus);
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     return () => {
       unsub();
       clearInterval(settleTimer);
       clearInterval(periodicTimer);
+      window.removeEventListener("focus", onWindowFocus);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [providersApi, loadProviders, loadUsageOnly, loadWorkspace, applyProviderSnapshots]);
 
@@ -429,6 +453,7 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
           void loadWorkspace();
         }}
         onCreateJob={() => handleCreateJob(selectedProjectId ?? undefined)}
+        onHoverProviderRing={() => void loadUsageOnly(false)}
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -685,6 +710,15 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
                   },
                 )
               }
+              onDismissPlan={() =>
+                void runAction(
+                  () => api.dismissJobPlan(activeJob.job.id),
+                  (detail) => {
+                    setActiveJob(detail);
+                    void loadWorkspace();
+                  },
+                )
+              }
               onResume={() =>
                 void runAction(
                   () => api.resumeJob(activeJob.job.id),
@@ -838,4 +872,10 @@ function hasMissingUsageForAvailable(status: AgentStatus | null, usage: AccountU
 function toErrorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   return String(error);
+}
+
+function isOlderJobDetail(next: JobDetail, current: JobDetail): boolean {
+  if (next.job.id !== current.job.id) return false;
+  if (next.job.updatedAt !== current.job.updatedAt) return next.job.updatedAt < current.job.updatedAt;
+  return next.timeline.length < current.timeline.length;
 }

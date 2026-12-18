@@ -573,15 +573,14 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         repoHint,
         `Tarefa confirmada pelo usuário: ${ctx.job.taskDescription}`,
         `Investigue apenas a pasta acima (sem alterar arquivos ainda). Converse com o usuário em português para alinhar o que precisa ser feito: se houver dúvida, ambiguidade ou mais de um caminho, faça perguntas objetivas e sugira opções. Quando o escopo estiver claro, apresente um plano objetivo de implementação e testes. A execução ficará pausada aguardando o usuário responder para ajustar o plano ou clicar em "Aprovar plano e enviar para implementação".`,
-        `Se o pedido for apenas uma pergunta, análise, explicação, checagem, acompanhamento ou cadastro para manutenção futura, comece com a linha exata "${NOTHING_TO_DO_MARKER}". Na linha seguinte, responda diretamente ao usuário em português, com os resultados da análise ou uma pergunta se faltar contexto. Não implemente nem sugira que já alterou arquivos.`,
+        `Se o pedido for apenas uma pergunta, análise, explicação, checagem, acompanhamento ou cadastro para manutenção futura, comece a sua mensagem final com a linha exata "${NOTHING_TO_DO_MARKER}" e, na linha seguinte, responda diretamente ao usuário em português com os resultados (ou uma pergunta se faltar contexto). Não implemente, não sugira que já alterou arquivos e não proponha plano nem peça aprovação para ajustes extras que o usuário não pediu (se notar algo desatualizado, apenas mencione como observação).`,
       ]
         .filter(Boolean)
         .join("\n"),
     );
-    const nothingToDo = startsWithNothingToDoMarker(reply);
-    const planMarkdown = nothingToDo
-      ? reply.trimStart().slice(NOTHING_TO_DO_MARKER.length).trim() || "Nenhuma alteração solicitada."
-      : reply;
+    const parsed = parseNothingToDoReply(reply);
+    const nothingToDo = parsed.nothingToDo;
+    const planMarkdown = parsed.body;
     return {
       summary: firstLine(planMarkdown, `Plano gerado por ${ctx.providerLabel} para ${ctx.projectName}.`),
       planMarkdown,
@@ -768,6 +767,50 @@ function firstLine(text: string, fallback: string): string {
 
 export const NOTHING_TO_DO_MARKER = "NADA A FAZER";
 
+const STANDALONE_NOTHING_TO_DO_LINE = /^[\s*`'"_#-]*NADA A FAZER[\s*`'"_.:!-]*$/iu;
+const INLINE_NOTHING_TO_DO_PREFIX = /^[\s*`'"_]*NADA A FAZER[\s*`'"_]*[:—–-]\s*(.+)$/iu;
+
+export function parseNothingToDoReply(reply: string): { nothingToDo: boolean; body: string } {
+  const lines = reply.split(/\r?\n/u);
+  let inFence = false;
+  let firstNonEmptyIndex = -1;
+  for (let index = 0; index < lines.length; index += 1) {
+    const raw = lines[index] ?? "";
+    const trimmed = raw.trim();
+    if (trimmed.startsWith("```")) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    if (trimmed.length > 0 && firstNonEmptyIndex === -1) firstNonEmptyIndex = index;
+    if (STANDALONE_NOTHING_TO_DO_LINE.test(trimmed)) {
+      const after = lines
+        .slice(index + 1)
+        .join("\n")
+        .trim();
+      const before = lines.slice(0, index).join("\n").trim();
+      return {
+        nothingToDo: true,
+        body: after || before || "Nenhuma alteração solicitada.",
+      };
+    }
+    if (index === firstNonEmptyIndex) {
+      const inline = INLINE_NOTHING_TO_DO_PREFIX.exec(trimmed);
+      if (inline?.[1]) {
+        const rest = lines
+          .slice(index + 1)
+          .join("\n")
+          .trim();
+        return {
+          nothingToDo: true,
+          body: rest ? `${inline[1].trim()}\n${rest}` : inline[1].trim(),
+        };
+      }
+    }
+  }
+  return { nothingToDo: false, body: reply };
+}
+
 export function startsWithNothingToDoMarker(reply: string): boolean {
-  return reply.trimStart().split(/\r?\n/, 1)[0]?.trim().toUpperCase() === NOTHING_TO_DO_MARKER;
+  return parseNothingToDoReply(reply).nothingToDo;
 }

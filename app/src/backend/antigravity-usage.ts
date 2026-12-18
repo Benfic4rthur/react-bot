@@ -23,7 +23,7 @@ const logger = createOpenBotLogger("antigravity-usage");
 
 const NO_USAGE: AccountRateLimitsReadResult = { rateLimits: null, rateLimitsByLimitId: null };
 const USAGE_RUN_TIMEOUT_MS = 25_000;
-const KEPT_READING_MS = 60_000;
+const KEPT_READING_MS = 15_000;
 const MAX_OUTPUT_BYTES = 512 * 1024;
 const FIVE_HOUR_WINDOW_MINS = 300;
 const WEEKLY_WINDOW_MINS = 10_080;
@@ -112,6 +112,10 @@ interface Family {
 
 const keptReadings = new Map<string, { readonly at: number; readonly groups: readonly QuotaGroup[] }>();
 const executablesThatPrompt = new Set<string>();
+
+export function clearAntigravityUsageCache(): void {
+  keptReadings.clear();
+}
 
 export const readAntigravityUsage = Effect.fn("AntigravityUsage.read")(function* (options: {
   readonly executable: string;

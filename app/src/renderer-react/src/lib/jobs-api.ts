@@ -37,6 +37,7 @@ export interface JobsApi {
   setJobFolder(input: SetJobFolderInput): Promise<JobDetail>;
   confirmJobStart(input: ConfirmJobStartInput): Promise<JobDetail>;
   approveJobPlan(input: ApproveJobPlanInput): Promise<JobDetail>;
+  dismissJobPlan(jobId: string): Promise<JobDetail>;
   resumeJob(jobId: string): Promise<JobDetail>;
   decideApproval(input: DecideJobApprovalInput): Promise<JobDetail>;
   setExecutionMode(input: SetJobExecutionModeInput): Promise<JobDetail>;

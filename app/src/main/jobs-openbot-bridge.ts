@@ -9,10 +9,13 @@ import {
   type AgentProviderStatus,
   type AgentReasoningEffort,
   type AgentRuntimeSnapshot,
+  CONVERSATION_PLAN_ITEM_TYPE,
+  CONVERSATION_SUBAGENTS_ITEM_TYPE,
   DEFAULT_JOB_REASONING_EFFORT,
   type JobModelOption,
   jobProviderDisplayName,
   pickLatestProviderModel,
+  ROUTINE_QUIET_ANSWER_ITEM_TYPE,
   usageQuotaForModel,
 } from "@openbot/contracts/ipc";
 import type { CauseCode } from "@openbot/telemetry";
@@ -339,6 +342,32 @@ async function cleanupFailedTurn(
   if (deleteCreatedAgent) {
     await runCauseEffect(service.deleteAgent(agentId)).catch(() => undefined);
   }
+}
+
+const NON_ANSWER_ITEM_TYPES = new Set<string>([
+  "commentary",
+  "question_prompt",
+  "agent_attachment",
+  CONVERSATION_PLAN_ITEM_TYPE,
+  CONVERSATION_SUBAGENTS_ITEM_TYPE,
+  ROUTINE_QUIET_ANSWER_ITEM_TYPE,
+]);
+
+function extractAssistantReply(
+  messages: ReadonlyArray<{ id: string; author: string; text: string; itemType?: string | null }>,
+  seenMessageIds: ReadonlySet<string>,
+): string {
+  const fresh = messages.filter(
+    (message) => !seenMessageIds.has(message.id) && message.author === "assistant" && message.text.trim().length > 0,
+  );
+  if (fresh.length === 0) return "";
+  const finalAnswers = fresh.filter((message) => message.itemType === "final_answer");
+  if (finalAnswers.length > 0) {
+    return finalAnswers.map((message) => message.text.trim()).join("\n\n");
+  }
+  const substantive = fresh.filter((message) => !message.itemType || !NON_ANSWER_ITEM_TYPES.has(message.itemType));
+  const chosen = substantive.length > 0 ? substantive : fresh;
+  return chosen.map((message) => message.text.trim()).join("\n\n");
 }
 
 interface TurnOutcome {
@@ -690,14 +719,11 @@ export function createOpenBotLiveBridge(service: AgentService, folders: AgentFol
       }
 
       const updatedSnapshot = await runCauseEffect(service.readConversation(agentId));
-      const replies = updatedSnapshot.messages
-        .filter((message) => !seenMessageIds.has(message.id) && message.author === "assistant")
-        .map((message) => message.text.trim())
-        .filter((text) => text.length > 0);
+      const replyText = extractAssistantReply(updatedSnapshot.messages, seenMessageIds);
 
       return {
         agentId,
-        replyText: replies.join("\n\n") || `Etapa concluída por ${label}.`,
+        replyText: replyText || `Etapa concluída por ${label}.`,
       };
     },
   };

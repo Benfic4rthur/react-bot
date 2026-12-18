@@ -11,7 +11,7 @@ import {
 } from "@openbot/contracts/ipc";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { LocalSandboxStageExecutor } from "../../backend/jobs/job-executor";
+import { type JobStageExecutor, LocalSandboxStageExecutor } from "../../backend/jobs/job-executor";
 import { JobService } from "../../backend/jobs/job-service";
 import { App } from "./App";
 import type { GitHubBridgeApi } from "./lib/github-api";
@@ -58,6 +58,7 @@ function createTestApi(
     setJobFolder: async (input) => service.setJobFolder(input),
     confirmJobStart: async (input) => service.confirmJobStart(input),
     approveJobPlan: async (input) => service.approveJobPlan(input),
+    dismissJobPlan: async (jobId) => service.dismissJobPlan(jobId),
     resumeJob: async (jobId) => service.resumeJob(jobId),
     decideApproval: async (input) => service.decideApproval(input),
     setExecutionMode: async (input) => service.setExecutionMode(input),
@@ -152,6 +153,7 @@ function intakeHeading() {
 
 afterEach(() => {
   cleanup();
+  window.localStorage.clear();
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
     if (dir) rmSync(dir, { recursive: true, force: true });
@@ -427,11 +429,16 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
         expect(agCard).not.toHaveTextContent("Verificando");
         expect(agCard).toHaveTextContent("Gemini");
         expect(agCard).toHaveTextContent("90%");
-        expect(agCard).toHaveTextContent("Claude / GPT");
-        expect(agCard).toHaveTextContent("60%");
+        expect(agCard).not.toHaveTextContent("Claude / GPT");
+        expect(agCard).not.toHaveTextContent("60%");
         expect(gptCard).toHaveTextContent("Semanal");
         expect(claudeCard).toHaveTextContent("Semanal");
       });
+      const nav = screen.getByRole("navigation", { name: "Navegação principal" });
+      const agTooltip = within(nav).getByRole("tooltip", { name: /Antigravity/i, hidden: true });
+      expect(agTooltip).toHaveTextContent("Gemini");
+      expect(agTooltip).toHaveTextContent("90% livre");
+      expect(agTooltip).not.toHaveTextContent("Claude / GPT");
       expect(usageCalls).toBe(callsAfterStatus);
     } finally {
       await service.dispose();
@@ -614,11 +621,123 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
         expect(screen.getByText(/Projeto de manutenção pronto/)).toBeInTheDocument();
       });
 
+      const agentsToggle = screen.getByRole("button", { name: /Agentes, modelo e esforço/i });
+      expect(agentsToggle).toHaveAttribute("aria-expanded", "false");
+      expect(screen.queryByLabelText("Esforço de Coordenação e planejamento")).not.toBeInTheDocument();
+
+      fireEvent.click(agentsToggle);
+      expect(agentsToggle).toHaveAttribute("aria-expanded", "true");
       const effortSelect = screen.getByLabelText("Esforço de Coordenação e planejamento");
       expect(effortSelect).toHaveValue("medium");
       fireEvent.change(effortSelect, { target: { value: "low" } });
       await waitFor(() => {
         expect(effortSelect).toHaveValue("low");
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: "Ocultar detalhes" }));
+      expect(screen.queryByRole("complementary", { name: "Detalhes do trabalho" })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Projetos" }));
+      const card = await screen.findByRole("heading", { name: "Manutenção sample-maint" });
+      fireEvent.click(card);
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: "Detalhes" })).toHaveAttribute("aria-pressed", "false");
+      });
+      expect(screen.queryByRole("complementary", { name: "Detalhes do trabalho" })).not.toBeInTheDocument();
+    } finally {
+      await service.dispose();
+    }
+  });
+
+  it("permite dispensar plano com Não fazer nada agora e mostra Reenviar apenas na mensagem que falhou", async () => {
+    const sample = createSampleFolder("sample-resend");
+    const root = mkdtempSync(join(tmpdir(), "reactbot-ui-resend-"));
+    tempDirs.push(root);
+    let shouldFail = true;
+    const baseExecutor = new LocalSandboxStageExecutor({ stepDelayMs: 5 });
+    const failingExecutor: JobStageExecutor = {
+      getProviderAvailability: () => baseExecutor.getProviderAvailability(),
+      runGptPlan: async (ctx) => {
+        if (shouldFail) {
+          shouldFail = false;
+          throw new Error(
+            "Sem franquia disponível em GPT (Codex) no momento (janela de 5h esgotada; renova em 10 min).",
+          );
+        }
+        return baseExecutor.runGptPlan(ctx);
+      },
+      runClaudeImplement: (ctx) => baseExecutor.runClaudeImplement(ctx),
+      runAntigravityReview: (ctx) => baseExecutor.runAntigravityReview(ctx),
+      runGptEvaluate: (ctx) => baseExecutor.runGptEvaluate(ctx),
+      runGitHubPublish: (ctx) => baseExecutor.runGitHubPublish(ctx),
+    };
+    const service = new JobService({
+      dbPath: join(root, "data", "reactbot-jobs.db"),
+      protectedRoots: [join(root, "data")],
+      sandboxExecutor: failingExecutor,
+    });
+    const base = createTestApi([sample]);
+    await base.service.dispose();
+    const api: JobsApi = {
+      ...base.api,
+      getWorkspace: async () => service.getWorkspace(),
+      listJobs: async (input) => service.listJobs(input),
+      getJob: async (jobId) => service.getJob(jobId),
+      createJob: async (input) => service.createJob(input),
+      sendMessage: async (input) => service.sendMessage(input),
+      pickProjectFolder: async ({ jobId }) => {
+        const detail = await service.setJobFolder({ jobId, folderPath: sample });
+        return { outcome: "selected", folderPath: detail.job.draftFolderPath, detail };
+      },
+      setJobFolder: async (input) => service.setJobFolder(input),
+      confirmJobStart: async (input) => service.confirmJobStart(input),
+      approveJobPlan: async (input) => service.approveJobPlan(input),
+      dismissJobPlan: async (jobId) => service.dismissJobPlan(jobId),
+      resumeJob: async (jobId) => service.resumeJob(jobId),
+      decideApproval: async (input) => service.decideApproval(input),
+      setExecutionMode: async (input) => service.setExecutionMode(input),
+      getDefaultRoleAssignments: async () => service.getDefaultRoleAssignments(),
+      setDefaultRoleAssignments: async (assignments) => service.setDefaultRoleAssignments(assignments),
+      setJobRoleAssignments: async (input) => service.setJobRoleAssignments(input),
+      getDefaultRoleModelConfigs: async () => service.getDefaultRoleModelConfigs(),
+      setDefaultRoleModelConfigs: async (configs) => service.setDefaultRoleModelConfigs(configs),
+      setJobRoleModelConfigs: async (input) => service.setJobRoleModelConfigs(input),
+      setProjectAgentConfig: async (input) => service.setProjectAgentConfig(input),
+      setProjectGitHubRepo: async (input) => service.setProjectGitHubRepo(input),
+      setJobGitHubRepo: async (input) => service.setJobGitHubRepo(input),
+      getProviderAvailability: async () => service.getProviderAvailability(),
+      deleteJob: async (jobId) => service.deleteJob(jobId),
+      onEvent: (listener) => service.subscribe(listener),
+    };
+
+    try {
+      render(<App api={api} providersApi={base.providersApi} githubApi={base.githubApi} />);
+      fireEvent.click(await findNewJobButton());
+      await intakeHeading();
+
+      fireEvent.change(taskInput(), { target: { value: "Ajustar README se precisar" } });
+      fireEvent.click(pickFolderButton());
+      expect((await selectedFolderText("sample-resend")).length).toBeGreaterThan(0);
+      await waitFor(() => {
+        expect(confirmStartButton()).toBeEnabled();
+      });
+      fireEvent.click(confirmStartButton());
+
+      await waitFor(() => {
+        expect(screen.getByText(/Sem franquia disponível em GPT/)).toBeInTheDocument();
+      });
+      const resendBtn = screen.getByRole("button", { name: "Reenviar mensagem" });
+      expect(resendBtn).toBeEnabled();
+
+      fireEvent.click(resendBtn);
+      await waitFor(() => {
+        expect(screen.getByText("Plano pronto para sua revisão")).toBeInTheDocument();
+      });
+      expect(screen.queryByRole("button", { name: "Reenviar mensagem" })).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Não fazer nada agora" }));
+      await waitFor(() => {
+        expect(screen.queryByText("Plano pronto para sua revisão")).not.toBeInTheDocument();
+        expect(screen.getByText(/Nenhuma alteração será feita agora/)).toBeInTheDocument();
       });
     } finally {
       await service.dispose();

@@ -14,6 +14,7 @@ import {
   ArrowUp,
   Check,
   CheckCircle2,
+  ChevronDown,
   FileCode2,
   FolderOpen,
   Globe,
@@ -29,6 +30,7 @@ import {
   Trash2,
   Upload,
   Wrench,
+  X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { GitHubConnectorRepository, GitHubConnectorStatus } from "../lib/github-api";
@@ -78,6 +80,7 @@ interface JobWorkspacePageProps {
     githubRepoPrivate?: boolean | null;
   }) => void;
   onApprovePlan: () => void;
+  onDismissPlan: () => void;
   onResume: () => void;
   onDecideApproval: (input: {
     approved: boolean;
@@ -90,6 +93,24 @@ interface JobWorkspacePageProps {
   onOpenProviders: () => void;
   onInstallUpdate?: () => void;
   onDeleteJob: () => void;
+}
+
+const DETAILS_PANEL_STORAGE_KEY = "reactbot.detailsPanelOpen";
+const DETAILS_AGENTS_STORAGE_KEY = "reactbot.detailsAgentsOpen";
+
+function readStoredBoolean(key: string, fallback: boolean): boolean {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === "true") return true;
+    if (raw === "false") return false;
+  } catch {}
+  return fallback;
+}
+
+function writeStoredBoolean(key: string, value: boolean): void {
+  try {
+    window.localStorage.setItem(key, value ? "true" : "false");
+  } catch {}
 }
 
 const FILTER_OPTIONS: ReadonlyArray<{ id: TimelineFilter; label: string }> = [
@@ -120,6 +141,7 @@ export function JobWorkspacePage({
   onRefreshGitHubRepos,
   onConfirmStart,
   onApprovePlan,
+  onDismissPlan,
   onResume,
   onDecideApproval,
   onChangeMode,
@@ -136,7 +158,26 @@ export function JobWorkspacePage({
   const [approvalNote, setApprovalNote] = useState("");
   const [filter, setFilter] = useState<TimelineFilter>("conversation");
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const [showDetails, setShowDetails] = useState(true);
+  const [showDetails, setShowDetails] = useState(() => readStoredBoolean(DETAILS_PANEL_STORAGE_KEY, true));
+  const [showDetailsAgents, setShowDetailsAgents] = useState(() =>
+    readStoredBoolean(DETAILS_AGENTS_STORAGE_KEY, false),
+  );
+
+  function toggleDetails() {
+    setShowDetails((current) => {
+      const next = !current;
+      writeStoredBoolean(DETAILS_PANEL_STORAGE_KEY, next);
+      return next;
+    });
+  }
+
+  function toggleDetailsAgents() {
+    setShowDetailsAgents((current) => {
+      const next = !current;
+      writeStoredBoolean(DETAILS_AGENTS_STORAGE_KEY, next);
+      return next;
+    });
+  }
 
   useEffect(() => {
     setDraftTaskInput(job.draftTask || job.taskDescription);
@@ -300,7 +341,7 @@ export function JobWorkspacePage({
 
           <button
             type="button"
-            onClick={() => setShowDetails((current) => !current)}
+            onClick={toggleDetails}
             aria-pressed={showDetails}
             className="hidden items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#191a1e] px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-[#23262c] md:inline-flex"
           >
@@ -674,27 +715,70 @@ export function JobWorkspacePage({
 
               {conversation ? (
                 <section aria-label="Conversa" className="space-y-5">
-                  {timeline.map((event, index) => {
-                    if (
-                      event.kind === "stage_completed" &&
-                      (timeline[index + 1]?.metadata.nothingToDo || timeline[index + 1]?.metadata.planProposal)
-                    )
-                      return null;
-                    const message = conversationText(event, pendingApproval?.id, isPreStart);
-                    if (!message) return <StageReceipt key={event.id} event={event} />;
-                    const mine = event.actor === "user";
-                    return (
-                      <div key={event.id} className={mine ? "flex justify-end" : "flex items-start gap-3"}>
-                        {!mine && <AgentAvatar agent={event.actor} size={24} />}
-                        <div className={mine ? "max-w-[85%] rounded-2xl bg-[#25272c] px-4 py-3" : "min-w-0 flex-1"}>
-                          {!mine && (
-                            <p className="mb-1 text-xs font-medium text-zinc-400">{providerLabel(event.actor)}</p>
-                          )}
-                          <p className="whitespace-pre-wrap break-words text-sm leading-6 text-zinc-100">{message}</p>
-                        </div>
-                      </div>
+                  {(() => {
+                    const resendableIds = findResendableUserEventIds(
+                      timeline,
+                      pendingApproval?.id,
+                      isPreStart,
+                      job.status === "running",
                     );
-                  })}
+                    return timeline.map((event, index) => {
+                      if (
+                        event.kind === "stage_completed" &&
+                        (timeline[index + 1]?.metadata.nothingToDo || timeline[index + 1]?.metadata.planProposal)
+                      )
+                        return null;
+                      const message = conversationText(event, pendingApproval?.id, isPreStart);
+                      if (!message) return <StageReceipt key={event.id} event={event} />;
+                      const mine = event.actor === "user";
+                      const canResend = mine && resendableIds.has(event.id);
+                      if (mine) {
+                        return (
+                          <div key={event.id} className="flex justify-end">
+                            <div className="flex max-w-[85%] flex-col items-end">
+                              <div className="w-full rounded-2xl bg-[#25272c] px-4 py-3">
+                                <p className="whitespace-pre-wrap break-words text-sm leading-6 text-zinc-100">
+                                  {message}
+                                </p>
+                              </div>
+                              {canResend && (
+                                <button
+                                  type="button"
+                                  disabled={busy || publishing || (isInterrupted && unavailableRoles.length > 0)}
+                                  onClick={() => {
+                                    if (isInterrupted) {
+                                      onResume();
+                                    } else {
+                                      onSendMessage(message, () => undefined);
+                                    }
+                                  }}
+                                  aria-label="Reenviar mensagem"
+                                  title={
+                                    isInterrupted && unavailableRoles.length > 0
+                                      ? "Troque o provedor indisponível nos detalhes antes de reenviar"
+                                      : "Reenviar esta mensagem"
+                                  }
+                                  className="mt-1.5 inline-flex items-center gap-1 rounded-lg border border-white/[0.1] bg-[#1a1c20] px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-white/[0.2] hover:bg-[#23262c] hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                  <RotateCcw className="h-3 w-3" />
+                                  Reenviar
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      }
+                      return (
+                        <div key={event.id} className="flex items-start gap-3">
+                          <AgentAvatar agent={event.actor} size={24} />
+                          <div className="min-w-0 flex-1">
+                            <p className="mb-1 text-xs font-medium text-zinc-400">{providerLabel(event.actor)}</p>
+                            <p className="whitespace-pre-wrap break-words text-sm leading-6 text-zinc-100">{message}</p>
+                          </div>
+                        </div>
+                      );
+                    });
+                  })()}
                 </section>
               ) : (
                 <div className="space-y-3">
@@ -720,15 +804,26 @@ export function JobWorkspacePage({
                       <strong className="font-medium text-zinc-100">{implementerRuntime}</strong>.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={onApprovePlan}
-                    disabled={busy || unavailableRoles.length > 0}
-                    className="inline-flex items-center gap-2 rounded-xl bg-sky-300 px-4 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-sky-200 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <Play className="h-3.5 w-3.5" />
-                    Aprovar plano e enviar para implementação
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={onDismissPlan}
+                      disabled={busy}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.14] bg-[#1d1f24] px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:bg-[#262930] disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      Não fazer nada agora
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onApprovePlan}
+                      disabled={busy || unavailableRoles.length > 0}
+                      className="inline-flex items-center gap-2 rounded-xl bg-sky-300 px-4 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-sky-200 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <Play className="h-3.5 w-3.5" />
+                      Aprovar plano e enviar para implementação
+                    </button>
+                  </div>
                 </section>
               )}
 
@@ -1015,27 +1110,83 @@ export function JobWorkspacePage({
                   </p>
                 </>
               ) : (
-                <AgentRoleConfig
-                  title="Agentes, modelo e esforço"
-                  subtitle="Troque a qualquer momento enquanto nenhuma etapa estiver rodando."
-                  assignments={job.roleAssignments}
-                  modelConfigs={job.roleModelConfigs}
-                  providers={providerStatus}
-                  disabled={busy || job.status === "running"}
-                  compact
-                  layout="stack"
-                  idPrefix="details-role-select"
-                  hasProjectDefault={Boolean(detail.project?.roleAssignments || detail.project?.roleModelConfigs)}
-                  projectDefaultLabel={
-                    detail.project?.roleAssignments || detail.project?.roleModelConfigs
-                      ? "Padrão do projeto"
-                      : undefined
-                  }
-                  onChange={onChangeRoles}
-                  onChangeModelConfigs={onChangeRoleModelConfigs}
-                  onSaveAsProjectDefault={job.projectId ? onSaveProjectAgentConfig : undefined}
-                  onResetProjectDefault={job.projectId ? onResetProjectAgentConfig : undefined}
-                />
+                <div>
+                  <button
+                    type="button"
+                    onClick={toggleDetailsAgents}
+                    aria-expanded={showDetailsAgents}
+                    aria-controls="details-agents-panel"
+                    className="flex w-full items-start justify-between gap-2 text-left"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-xs font-medium text-zinc-200">Agentes, modelo e esforço</span>
+                        {(detail.project?.roleAssignments || detail.project?.roleModelConfigs) && (
+                          <span className="rounded-full border border-white/[0.1] bg-white/[0.05] px-2 py-0.5 text-[10px] font-medium text-zinc-300">
+                            Padrão do projeto
+                          </span>
+                        )}
+                        {!showDetailsAgents && unavailableRoles.length > 0 && (
+                          <span className="rounded-full border border-rose-500/35 bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-medium text-rose-200">
+                            {unavailableRoles.length} indisponível
+                          </span>
+                        )}
+                      </div>
+                      {!showDetailsAgents && (
+                        <div className="mt-2 flex items-center gap-2">
+                          <div className="flex -space-x-1">
+                            {[
+                              ...new Set([
+                                job.roleAssignments.plan,
+                                job.roleAssignments.implement,
+                                job.roleAssignments.review,
+                                job.roleAssignments.evaluate,
+                              ]),
+                            ].map((agentId) => (
+                              <AgentAvatar key={agentId} agent={agentId} size={18} />
+                            ))}
+                          </div>
+                          <span className="truncate text-[11px] text-zinc-400">
+                            {[
+                              ...new Set([
+                                providerLabel(job.roleAssignments.plan),
+                                providerLabel(job.roleAssignments.implement),
+                                providerLabel(job.roleAssignments.review),
+                                providerLabel(job.roleAssignments.evaluate),
+                              ]),
+                            ].join(" · ")}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                    <ChevronDown
+                      className={`mt-0.5 h-4 w-4 shrink-0 text-zinc-400 transition-transform duration-150 ${
+                        showDetailsAgents ? "rotate-180" : ""
+                      }`}
+                    />
+                  </button>
+                  {showDetailsAgents && (
+                    <div id="details-agents-panel" className="mt-3 border-t border-white/[0.07] pt-3">
+                      <AgentRoleConfig
+                        hideTitle
+                        title="Agentes, modelo e esforço"
+                        subtitle="Troque a qualquer momento enquanto nenhuma etapa estiver rodando."
+                        assignments={job.roleAssignments}
+                        modelConfigs={job.roleModelConfigs}
+                        providers={providerStatus}
+                        disabled={busy || job.status === "running"}
+                        compact
+                        layout="stack"
+                        idPrefix="details-role-select"
+                        hasProjectDefault={Boolean(detail.project?.roleAssignments || detail.project?.roleModelConfigs)}
+                        onChange={onChangeRoles}
+                        onChangeModelConfigs={onChangeRoleModelConfigs}
+                        onSaveAsProjectDefault={job.projectId ? onSaveProjectAgentConfig : undefined}
+                        onResetProjectDefault={job.projectId ? onResetProjectAgentConfig : undefined}
+                      />
+                    </div>
+                  )}
+                </div>
               )}
             </section>
 
@@ -1145,7 +1296,7 @@ function conversationText(event: JobDetail["timeline"][number], pendingId: strin
   const { kind, metadata, body, stage } = event;
   if (kind === "user_message" && (preStart || stage !== "intake")) return body;
   if (kind === "agent_message" && (metadata.planProposal || metadata.maintenanceReady)) return body;
-  if (kind === "decision" && metadata.planApproved) return body;
+  if (kind === "decision" && (metadata.planApproved || metadata.planDismissed)) return body;
   if (kind === "decision" && stage === "intake") {
     if (typeof metadata.task === "string") return metadata.task;
     // Older jobs stored the confirmed request only inside the formatted event.
@@ -1161,6 +1312,48 @@ function conversationText(event: JobDetail["timeline"][number], pendingId: strin
   if (kind === "system_notice" && !metadata.executionMode) return body;
   if (metadata.githubPublish) return body;
   return null;
+}
+
+function isFailureTimelineEvent(event: JobDetail["timeline"][number]): boolean {
+  if (event.kind === "stage_interrupted") return true;
+  if (event.kind !== "system_notice") return false;
+  return Boolean(event.metadata.error || event.metadata.failedStage || event.metadata.quotaExhausted);
+}
+
+function findResendableUserEventIds(
+  timeline: JobDetail["timeline"],
+  pendingId: string | undefined,
+  preStart: boolean,
+  isRunning: boolean,
+): Set<string> {
+  const result = new Set<string>();
+  if (isRunning) return result;
+  const visible: Array<JobDetail["timeline"][number]> = [];
+  for (let index = 0; index < timeline.length; index += 1) {
+    const event = timeline[index];
+    if (!event) continue;
+    if (
+      event.kind === "stage_completed" &&
+      (timeline[index + 1]?.metadata.nothingToDo || timeline[index + 1]?.metadata.planProposal)
+    ) {
+      continue;
+    }
+    const text = conversationText(event, pendingId, preStart);
+    if (text) visible.push(event);
+  }
+  for (let index = 0; index < visible.length; index += 1) {
+    const event = visible[index];
+    if (!event) continue;
+    const isUserPrompt =
+      event.actor === "user" &&
+      (event.kind === "user_message" || (event.kind === "decision" && event.stage === "intake"));
+    if (!isUserPrompt) continue;
+    const trailing = visible.slice(index + 1);
+    if (trailing.length > 0 && trailing.every((later) => isFailureTimelineEvent(later))) {
+      result.add(event.id);
+    }
+  }
+  return result;
 }
 
 function matchesFilter(kind: JobTimelineEventKind, filter: TimelineFilter): boolean {

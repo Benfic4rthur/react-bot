@@ -20,6 +20,7 @@ import { AgentAvatar } from "./AgentAvatar";
 interface AgentRoleConfigProps {
   title?: string;
   subtitle?: string;
+  hideTitle?: boolean;
   assignments: JobRoleAssignments;
   modelConfigs?: JobRoleModelConfigs;
   providers: readonly JobProviderAvailability[];
@@ -38,6 +39,7 @@ interface AgentRoleConfigProps {
 export function AgentRoleConfig({
   title = "Configuração dos agentes",
   subtitle,
+  hideTitle = false,
   assignments,
   modelConfigs,
   providers,
@@ -99,19 +101,25 @@ export function AgentRoleConfig({
   return (
     <div className={compact ? "space-y-3" : "space-y-4"}>
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className={compact ? "text-xs font-medium text-zinc-200" : "text-sm font-medium text-zinc-100"}>
-              {title}
-            </h3>
-            {projectDefaultLabel && (
-              <span className="rounded-full border border-white/[0.1] bg-white/[0.05] px-2 py-0.5 text-[10px] font-medium text-zinc-300">
-                {projectDefaultLabel}
-              </span>
+        {(!hideTitle || subtitle) && (
+          <div className="min-w-0">
+            {!hideTitle && (
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className={compact ? "text-xs font-medium text-zinc-200" : "text-sm font-medium text-zinc-100"}>
+                  {title}
+                </h3>
+                {projectDefaultLabel && (
+                  <span className="rounded-full border border-white/[0.1] bg-white/[0.05] px-2 py-0.5 text-[10px] font-medium text-zinc-300">
+                    {projectDefaultLabel}
+                  </span>
+                )}
+              </div>
+            )}
+            {subtitle && (
+              <p className={hideTitle ? "text-xs text-zinc-400" : "mt-0.5 text-xs text-zinc-400"}>{subtitle}</p>
             )}
           </div>
-          {subtitle && <p className="mt-0.5 text-xs text-zinc-400">{subtitle}</p>}
-        </div>
+        )}
         <div className="flex flex-wrap items-center gap-1.5">
           {onSaveAsProjectDefault && (
             <button
