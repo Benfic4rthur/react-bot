@@ -43,7 +43,7 @@
 <br />
 
 **Job Conversation — Clean Layout, Drawn Flowcharts, Built-in Preview, Read Aloud, Voice Dictation & Attachments**  
-<img src="app/assets/reactbot-job-preview.png" alt="ReactBot job conversation with the local site open in the preview panel next to the chat" width="100%" />
+<img src="app/assets/reactbot-job-preview.png" alt="ReactBot job conversation in the clean layout: one-line stages, single mode toggle, a drawn flowchart and the local site open in the preview panel" width="100%" />
 
 <br />
 
