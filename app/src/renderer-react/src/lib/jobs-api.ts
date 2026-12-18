@@ -33,6 +33,7 @@ import type {
   SynthesizedReaderSpeech,
   SynthesizeReaderInput,
 } from "@openbot/contracts/ipc-jobs";
+import type { OpenBotVoiceWindow } from "./dictation";
 import type { OpenBotGitHubWindow } from "./github-api";
 import type { OpenBotProvidersWindow } from "./providers-api";
 
@@ -81,7 +82,8 @@ export interface JobsApi {
 declare global {
   interface Window {
     openbot?: { jobs?: JobsApi } & NonNullable<OpenBotProvidersWindow["openbot"]> &
-      NonNullable<OpenBotGitHubWindow["openbot"]>;
+      NonNullable<OpenBotGitHubWindow["openbot"]> &
+      NonNullable<OpenBotVoiceWindow["openbot"]>;
   }
 }
 

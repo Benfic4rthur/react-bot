@@ -20,6 +20,8 @@ import {
   Clock,
   FileCode2,
   FolderOpen,
+  Loader2,
+  Mic,
   PanelRight,
   Paperclip,
   PauseCircle,
@@ -28,6 +30,7 @@ import {
   RotateCcw,
   Settings,
   ShieldCheck,
+  Square,
   Terminal,
   Trash2,
   Upload,
@@ -35,6 +38,7 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useDictation } from "../lib/dictation";
 import type { GitHubConnectorRepository, GitHubConnectorStatus } from "../lib/github-api";
 import { resolveDesktopJobsApi } from "../lib/jobs-api";
 import { useReaderPlayer } from "../lib/reader-player";
@@ -203,6 +207,12 @@ export function JobWorkspacePage({
     if (!busy) setSendingAttachments(null);
   }, [busy]);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
+  const dictationBase = useRef("");
+  const dictation = useDictation((text) => setComposerText(dictationBase.current + text));
+  const toggleDictation = () => {
+    if (dictation.phase === "idle") dictationBase.current = composerText.trim() ? `${composerText.trimEnd()} ` : "";
+    dictation.toggle();
+  };
   const [draftTaskInput, setDraftTaskInput] = useState(job.draftTask || job.taskDescription);
   const [jobKind, setJobKind] = useState<JobKind>(job.jobKind);
   const [maintenanceTitle, setMaintenanceTitle] = useState("");
@@ -1158,6 +1168,28 @@ export function JobWorkspacePage({
                   }
                   className="max-h-40 min-h-12 min-w-0 flex-1 resize-y bg-transparent px-1 text-sm leading-6 text-zinc-100 placeholder:text-zinc-400 focus:outline-none"
                 />
+                {dictation.available && (
+                  <button
+                    type="button"
+                    onClick={toggleDictation}
+                    disabled={busy || publishing || dictation.phase === "preparing" || dictation.phase === "finishing"}
+                    aria-label={dictation.phase === "recording" ? "Parar ditado" : "Ditar por voz"}
+                    title={
+                      dictation.phase === "recording"
+                        ? "Parar o ditado"
+                        : "Ditar por voz: fale e o texto aparece aqui. Roda no seu computador, sem internet."
+                    }
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition disabled:opacity-50 ${dictation.phase === "recording" ? "bg-red-500/20 text-red-300 hover:bg-red-500/30" : "text-zinc-300 hover:bg-white/[0.08] hover:text-white"}`}
+                  >
+                    {dictation.phase === "preparing" || dictation.phase === "finishing" ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : dictation.phase === "recording" ? (
+                      <Square className="h-3.5 w-3.5 fill-current" />
+                    ) : (
+                      <Mic className="h-4 w-4" />
+                    )}
+                  </button>
+                )}
                 <input
                   ref={attachmentInputRef}
                   type="file"
@@ -1203,6 +1235,24 @@ export function JobWorkspacePage({
                 </button>
               </div>
             </form>
+            {dictation.phase === "preparing" && (
+              <p role="status" className="mx-auto mt-1.5 max-w-3xl px-1 text-xs text-sky-200">
+                {dictation.progress === null
+                  ? "Preparando o ditado…"
+                  : `Baixando o modelo de ditado (só na primeira vez, 670 MB): ${Math.round(dictation.progress)}%`}
+              </p>
+            )}
+            {dictation.phase === "recording" && (
+              <p role="status" className="mx-auto mt-1.5 flex max-w-3xl items-center gap-1.5 px-1 text-xs text-red-200">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-red-400" />
+                Ouvindo… o texto aparece na caixa enquanto você fala. Clique no quadrado para terminar.
+              </p>
+            )}
+            {dictation.error && (
+              <p role="alert" className="mx-auto mt-1.5 max-w-3xl px-1 text-xs text-red-300">
+                {dictation.error}
+              </p>
+            )}
             {attachmentDraft.error && (
               <p role="alert" className="mx-auto mt-1.5 max-w-3xl px-1 text-xs text-red-300">
                 {attachmentDraft.error}

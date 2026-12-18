@@ -6,6 +6,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.91.33",
+    date: "18/12/2026",
+    items: [
+      "Ditado por voz: clique no microfone ao lado do clipe, fale, e o texto aparece na caixa enquanto você fala.",
+      "O ditado roda no seu computador, sem internet. Na primeira vez ele baixa o modelo de voz (670 MB).",
+    ],
+  },
+  {
     version: "0.91.32",
     date: "18/12/2026",
     items: ['Nova seção "Novidades" aqui nas Configurações, com o que mudou em cada versão.'],

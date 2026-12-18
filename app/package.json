@@ -2,7 +2,7 @@
   "name": "openbot",
   "productName": "OpenBot",
   "desktopName": "openbot.desktop",
-  "version": "0.91.32",
+  "version": "0.91.33",
   "description": "A local-first multi-agent desktop workspace for Codex, Claude, and Grok.",
   "author": {
     "name": "Norbert Bodziony",
@@ -107,7 +107,7 @@
     "dev": "bun scripts/dev-services.ts app",
     "react:dev": "bun scripts/run-reactbot.ts dev",
     "react:build": "electron-vite build --config electron.vite.react.config.ts",
-    "react:package:win": "bun run react:build && node scripts/build-reactbot-updater.mjs && electron-builder --win --x64 --config electron-builder.reactbot.yml --publish never",
+    "react:package:win": "bun run voice:prepare-runtime && bun run react:build && node scripts/build-reactbot-updater.mjs && electron-builder --win --x64 --config electron-builder.reactbot.yml --publish never",
     "react:start": "bun scripts/run-reactbot.ts start",
     "react:test": "vitest run --config vitest.react.config.ts",
     "typecheck:react": "bun scripts/type-checker.ts --noEmit -p tsconfig.react.json",

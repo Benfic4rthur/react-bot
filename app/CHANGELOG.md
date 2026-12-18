@@ -6,6 +6,13 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.33] - 2026-12-18
+
+### Added
+
+- Ditado por voz na caixa de texto do trabalho: clique no microfone, fale, e o texto aparece na caixa enquanto você fala. Clique no quadrado para terminar; a transcrição final substitui a prévia. Usa o Parakeet TDT 0.6B v3 no próprio computador, sem internet, com pontuação e acentos em português. Na primeira vez baixa o modelo (670 MB), com o progresso embaixo da caixa.
+- O instalador agora inclui o componente local de reconhecimento de voz (sherpa-onnx, 25 MB).
+
 ## [0.91.32] - 2026-12-18
 
 ### Added

@@ -1,0 +1,199 @@
+import type {
+  VoiceModelId,
+  VoiceModelStatus,
+  VoiceSettings,
+  VoiceSettingsState,
+  VoiceTranscriptionResult,
+} from "@openbot/contracts/ipc";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+const DICTATION_MODEL: VoiceModelId = "parakeet-tdt-0.6b-v3";
+const SAMPLE_RATE = 16_000;
+const LIVE_INTERVAL_MS = 1_000;
+const MINIMUM_LIVE_SAMPLES = SAMPLE_RATE / 2;
+const MAXIMUM_SECONDS = 180;
+
+export interface DictationVoiceApi {
+  getModelStatus(): Promise<VoiceModelStatus>;
+  downloadModel(input: { modelId: VoiceModelId }): Promise<VoiceModelStatus>;
+  getSettings(): Promise<VoiceSettingsState>;
+  setSettings(settings: VoiceSettings): Promise<VoiceSettings>;
+  transcribe(input: { audio: Uint8Array }): Promise<VoiceTranscriptionResult>;
+  onModelStatus(listener: (status: VoiceModelStatus) => void): () => void;
+}
+
+export interface OpenBotVoiceWindow {
+  openbot?: { voice?: DictationVoiceApi };
+}
+
+export type DictationPhase = "idle" | "preparing" | "recording" | "finishing";
+
+interface Recording {
+  stream: MediaStream;
+  context: AudioContext;
+  chunks: Float32Array[];
+  timer: number;
+  pending: Promise<void>;
+  stopped: boolean;
+}
+
+export function useDictation(onText: (text: string) => void) {
+  const [phase, setPhase] = useState<DictationPhase>("idle");
+  const [progress, setProgress] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const recording = useRef<Recording | null>(null);
+  const textRef = useRef(onText);
+  textRef.current = onText;
+  const host: OpenBotVoiceWindow = window;
+  const voice = host.openbot?.voice;
+
+  const stop = useCallback(async () => {
+    const current = recording.current;
+    if (!current || current.stopped || !voice) return;
+    current.stopped = true;
+    window.clearInterval(current.timer);
+    setPhase("finishing");
+    for (const track of current.stream.getTracks()) track.stop();
+    await current.context.close().catch(() => undefined);
+    await current.pending;
+    const audio = toWav(current.chunks);
+    try {
+      if (sampleCount(current.chunks) > 0) {
+        const result = await voice.transcribe({ audio });
+        if (result.text.trim()) textRef.current(result.text.trim());
+      }
+    } catch (failure) {
+      setError(friendlyError(failure));
+    } finally {
+      recording.current = null;
+      setPhase("idle");
+    }
+  }, [voice]);
+
+  const start = useCallback(async () => {
+    if (!voice || recording.current) return;
+    setError(null);
+    try {
+      setPhase("preparing");
+      const settings = await voice.getSettings();
+      if (settings.modelId !== DICTATION_MODEL) {
+        await voice.setSettings({
+          modelId: DICTATION_MODEL,
+          language: settings.language,
+          preferredLanguages: settings.preferredLanguages,
+        });
+      }
+      const status = await voice.getModelStatus();
+      if (status.phase !== "ready") {
+        const unsubscribe = voice.onModelStatus((next) => {
+          if (next.modelId === DICTATION_MODEL) setProgress(next.progress);
+        });
+        const done = await voice.downloadModel({ modelId: DICTATION_MODEL }).finally(unsubscribe);
+        setProgress(null);
+        if (done.phase !== "ready") throw new Error(done.message ?? "Não foi possível preparar o ditado.");
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+      });
+      const context = new AudioContext({ sampleRate: SAMPLE_RATE });
+      const source = context.createMediaStreamSource(stream);
+      const processor = context.createScriptProcessor(4096, 1, 1);
+      const chunks: Float32Array[] = [];
+      processor.onaudioprocess = (event) => {
+        chunks.push(new Float32Array(event.inputBuffer.getChannelData(0)));
+      };
+      source.connect(processor);
+      processor.connect(context.destination);
+      const state: Recording = { stream, context, chunks, timer: 0, pending: Promise.resolve(), stopped: false };
+      let busy = false;
+      state.timer = window.setInterval(() => {
+        const samples = sampleCount(chunks);
+        if (samples >= MAXIMUM_SECONDS * SAMPLE_RATE) {
+          void stop();
+          return;
+        }
+        if (busy || samples < MINIMUM_LIVE_SAMPLES) return;
+        busy = true;
+        state.pending = voice
+          .transcribe({ audio: toWav(chunks) })
+          .then((result) => {
+            if (!state.stopped && result.text.trim()) textRef.current(result.text.trim());
+          })
+          .catch(() => undefined)
+          .finally(() => {
+            busy = false;
+          });
+      }, LIVE_INTERVAL_MS);
+      recording.current = state;
+      setPhase("recording");
+    } catch (failure) {
+      setProgress(null);
+      setPhase("idle");
+      setError(friendlyError(failure));
+    }
+  }, [voice, stop]);
+
+  useEffect(
+    () => () => {
+      const current = recording.current;
+      if (!current) return;
+      current.stopped = true;
+      window.clearInterval(current.timer);
+      for (const track of current.stream.getTracks()) track.stop();
+      void current.context.close().catch(() => undefined);
+    },
+    [],
+  );
+
+  return {
+    available: Boolean(voice),
+    phase,
+    progress,
+    error,
+    toggle: () => (phase === "recording" ? void stop() : phase === "idle" ? void start() : undefined),
+  };
+}
+
+function sampleCount(chunks: readonly Float32Array[]): number {
+  return chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+}
+
+function toWav(chunks: readonly Float32Array[]): Uint8Array {
+  const samples = sampleCount(chunks);
+  const wav = new Uint8Array(44 + samples * 2);
+  const view = new DataView(wav.buffer);
+  const writeText = (offset: number, text: string) => {
+    for (let index = 0; index < text.length; index += 1) view.setUint8(offset + index, text.charCodeAt(index));
+  };
+  writeText(0, "RIFF");
+  view.setUint32(4, 36 + samples * 2, true);
+  writeText(8, "WAVE");
+  writeText(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, SAMPLE_RATE, true);
+  view.setUint32(28, SAMPLE_RATE * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeText(36, "data");
+  view.setUint32(40, samples * 2, true);
+  let offset = 44;
+  for (const chunk of chunks) {
+    for (const sample of chunk) {
+      view.setInt16(offset, Math.max(-1, Math.min(1, sample)) * 0x7fff, true);
+      offset += 2;
+    }
+  }
+  return wav;
+}
+
+function friendlyError(failure: unknown): string {
+  const message = failure instanceof Error ? failure.message : String(failure);
+  if (/NotAllowed|Permission/iu.test(message))
+    return "O microfone foi bloqueado. Libere o acesso ao microfone no Windows.";
+  if (/NotFound|Requested device/iu.test(message)) return "Nenhum microfone encontrado.";
+  if (/not understood|understand/iu.test(message))
+    return "Não deu para entender o áudio. Tente falar mais perto do microfone.";
+  return `Ditado: ${message}`;
+}
