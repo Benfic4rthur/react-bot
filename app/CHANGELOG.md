@@ -6,6 +6,21 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.15] - 2026-12-18
+
+### Added
+
+- A status strip above the message box shows the job's agents: asleep while nothing runs ("Agentes em repouso"), and the active agent awake with its stage while a stage runs.
+
+### Changed
+
+- Agent replies render Markdown: tables, bold, italics, lists, code and quotes. Old replies show the new format too.
+- Your messages in the job conversation show your avatar and the label "Você", like the agents' messages.
+
+### Fixed
+
+- Removed the unsafe type assertions from the live bridge test, so commits pass the pre-commit hook again.
+
 ## [0.91.14] - 2026-12-18
 
 ### Fixed

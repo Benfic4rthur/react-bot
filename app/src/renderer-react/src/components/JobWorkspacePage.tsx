@@ -45,6 +45,7 @@ import { AgentRoleConfig, findUnavailableAssignedRoles } from "./AgentRoleConfig
 import { DeleteJobDialog } from "./DeleteJobDialog";
 import { GitHubMark, GitHubRepoPicker } from "./GitHubRepoPicker";
 import { JobActivity, StageReceipt } from "./JobActivity";
+import { MarkdownMessage } from "./MarkdownMessage";
 import { TimelineItem } from "./TimelineItem";
 import { UpdateHeaderControl } from "./UpdateHeaderControl";
 
@@ -721,8 +722,9 @@ export function JobWorkspacePage({
                       const canResend = mine && resendableIds.has(event.id);
                       if (mine) {
                         return (
-                          <div key={event.id} className="flex justify-end">
+                          <div key={event.id} className="flex items-start justify-end gap-3">
                             <div className="flex max-w-[85%] flex-col items-end">
+                              <p className="mb-1 text-xs font-medium text-zinc-400">Você</p>
                               <div className="w-full rounded-2xl bg-[#25272c] px-4 py-3">
                                 <p className="whitespace-pre-wrap break-words text-sm leading-6 text-zinc-100">
                                   {message}
@@ -752,6 +754,7 @@ export function JobWorkspacePage({
                                 </button>
                               )}
                             </div>
+                            <AgentAvatar agent="user" size={24} />
                           </div>
                         );
                       }
@@ -760,7 +763,7 @@ export function JobWorkspacePage({
                           <AgentAvatar agent={event.actor} size={24} />
                           <div className="min-w-0 flex-1">
                             <p className="mb-1 text-xs font-medium text-zinc-400">{providerLabel(event.actor)}</p>
-                            <p className="whitespace-pre-wrap break-words text-sm leading-6 text-zinc-100">{message}</p>
+                            <MarkdownMessage text={message} />
                           </div>
                         </div>
                       );
@@ -944,6 +947,14 @@ export function JobWorkspacePage({
           </div>
 
           <div className="shrink-0 px-5 pb-4 pt-2">
+            {!isPreStart && (
+              <AgentCrewStatus
+                assignments={job.roleAssignments}
+                activeActor={job.status === "running" ? actorForStage(job.currentStage, job.roleAssignments) : null}
+                activeStageLabel={stageLabel(job.currentStage)}
+                waitingFor={isAwaitingApproval || isAwaitingPlanApproval ? "approval" : "request"}
+              />
+            )}
             <div className="mx-auto mb-2 flex max-w-3xl flex-wrap items-center justify-between gap-2 px-1 text-xs text-zinc-400">
               <span className="font-medium text-zinc-200" aria-live="polite">
                 {publishing
@@ -1362,4 +1373,44 @@ function folderBaseName(folderPath: string): string | null {
   if (!trimmed) return null;
   const parts = trimmed.split(/[\\/]/u).filter(Boolean);
   return parts.at(-1) ?? null;
+}
+
+function AgentCrewStatus({
+  assignments,
+  activeActor,
+  activeStageLabel,
+  waitingFor,
+}: {
+  assignments: JobDetail["job"]["roleAssignments"];
+  activeActor: ReturnType<typeof actorForStage> | null;
+  activeStageLabel: string;
+  waitingFor: "approval" | "request";
+}) {
+  const crew = [...new Set([assignments.plan, assignments.implement, assignments.review, assignments.evaluate])];
+  const working = activeActor !== null && activeActor !== "user";
+  return (
+    <div
+      role="status"
+      aria-label="Estado dos agentes"
+      className={`mx-auto mb-2 flex max-w-3xl items-center gap-3 rounded-xl border px-3 py-2 text-xs ${working ? "border-blue-400/30 bg-blue-500/[0.06]" : "border-white/[0.07] bg-[#16171b]"}`}
+    >
+      <div className="flex items-center gap-1.5">
+        {crew.map((agent) => (
+          <AgentAvatar
+            key={agent}
+            agent={agent}
+            size={22}
+            mood={working && agent === activeActor ? "working" : "sleeping"}
+          />
+        ))}
+      </div>
+      <span className={working ? "text-zinc-100" : "text-zinc-400"}>
+        {working
+          ? `${providerLabel(activeActor)} trabalhando · ${activeStageLabel}`
+          : waitingFor === "approval"
+            ? "Agentes em repouso · aguardando sua decisão"
+            : "Agentes em repouso · aguardando seu próximo pedido"}
+      </span>
+    </div>
+  );
 }

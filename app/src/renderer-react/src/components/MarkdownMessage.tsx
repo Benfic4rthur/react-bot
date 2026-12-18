@@ -1,0 +1,168 @@
+import { Marked, type Token, type Tokens } from "marked";
+import type { ReactNode } from "react";
+
+const markdown = new Marked({ gfm: true, breaks: true });
+
+const NOTHING_TO_DO_LINE = /^[\s*`'"_#-]*NADA A FAZER[\s*`'"_.:!-]*$/iu;
+
+export function MarkdownMessage({ text }: { text: string }) {
+  const visible = text
+    .split(/\r?\n/u)
+    .filter((line) => !NOTHING_TO_DO_LINE.test(line))
+    .join("\n");
+  const tokens = markdown.lexer(visible);
+  return <div className="space-y-3 break-words text-sm leading-6 text-zinc-100">{renderBlocks(tokens)}</div>;
+}
+
+function renderBlocks(tokens: Token[] | undefined): ReactNode[] {
+  return (tokens ?? []).map((token, index) => renderBlock(token, index));
+}
+
+function renderBlock(token: Token, key: number): ReactNode {
+  if (isListToken(token)) return renderList(token, key);
+  if (isTableToken(token)) return renderTable(token, key);
+  switch (token.type) {
+    case "space":
+    case "def":
+      return null;
+    case "hr":
+      return <hr key={key} className="border-white/[0.08]" />;
+    case "heading":
+      return (
+        <p key={key} className={token.depth <= 2 ? "text-base font-semibold" : "font-semibold"}>
+          {renderInline(token.tokens)}
+        </p>
+      );
+    case "paragraph":
+      return <p key={key}>{renderInline(token.tokens)}</p>;
+    case "code":
+      return (
+        <pre
+          key={key}
+          className="overflow-x-auto rounded-lg border border-white/[0.08] bg-[#0f1012] p-3 font-mono text-xs leading-5 text-zinc-200"
+        >
+          {token.text}
+        </pre>
+      );
+    case "blockquote":
+      return (
+        <blockquote key={key} className="space-y-2 border-l-2 border-white/[0.15] pl-3 text-zinc-300">
+          {renderBlocks(token.tokens)}
+        </blockquote>
+      );
+    case "html":
+      return <p key={key}>{token.text}</p>;
+    case "text":
+      return <p key={key}>{"tokens" in token && token.tokens ? renderInline(token.tokens) : token.text}</p>;
+  }
+  return <p key={key}>{token.raw}</p>;
+}
+
+function renderList(list: { ordered: boolean; items: Tokens.ListItem[] }, key: number): ReactNode {
+  const items = keyed(list.items, "item").map(({ item, id }) => (
+    <li key={id} className="pl-1">
+      {renderListItem(item)}
+    </li>
+  ));
+  return list.ordered ? (
+    <ol key={key} className="list-decimal space-y-1 pl-5">
+      {items}
+    </ol>
+  ) : (
+    <ul key={key} className="list-disc space-y-1 pl-5">
+      {items}
+    </ul>
+  );
+}
+
+function renderListItem(item: Tokens.ListItem): ReactNode[] {
+  return item.tokens.map((child, position) => {
+    if (child.type === "text")
+      return <span key={child.raw}>{"tokens" in child && child.tokens ? renderInline(child.tokens) : child.text}</span>;
+    return renderBlock(child, position);
+  });
+}
+
+function renderTable(table: { header: Tokens.TableCell[]; rows: Tokens.TableCell[][] }, key: number): ReactNode {
+  return (
+    <div key={key} className="overflow-x-auto rounded-lg border border-white/[0.08]">
+      <table className="w-full border-collapse text-left text-[13px]">
+        <thead className="bg-white/[0.04]">
+          <tr>
+            {keyed(table.header, "head").map(({ item: cell, id }) => (
+              <th key={id} className="border-b border-white/[0.08] px-3 py-2 font-semibold text-zinc-200">
+                {renderInline(cell.tokens)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {keyed(table.rows, "row").map(({ item: row, id: rowId }) => (
+            <tr key={rowId} className="border-b border-white/[0.05] last:border-b-0">
+              {keyed(row, rowId).map(({ item: cell, id }) => (
+                <td key={id} className="px-3 py-2 align-top text-zinc-300">
+                  {renderInline(cell.tokens)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function renderInline(tokens: Token[] | undefined): ReactNode[] {
+  return (tokens ?? []).map((token, index) => renderInlineToken(token, index));
+}
+
+function renderInlineToken(token: Token, key: number): ReactNode {
+  switch (token.type) {
+    case "strong":
+      return (
+        <strong key={key} className="font-semibold text-white">
+          {renderInline(token.tokens)}
+        </strong>
+      );
+    case "em":
+      return <em key={key}>{renderInline(token.tokens)}</em>;
+    case "del":
+      return <del key={key}>{renderInline(token.tokens)}</del>;
+    case "codespan":
+      return (
+        <code key={key} className="rounded bg-white/[0.07] px-1 py-0.5 font-mono text-[12px] text-zinc-200">
+          {token.text}
+        </code>
+      );
+    case "br":
+      return <br key={key} />;
+    case "link":
+      return (
+        <span key={key} className="underline decoration-white/30" title={token.href}>
+          {renderInline(token.tokens)}
+        </span>
+      );
+    case "text":
+      return <span key={key}>{"tokens" in token && token.tokens ? renderInline(token.tokens) : token.text}</span>;
+    case "escape":
+    case "html":
+      return <span key={key}>{token.text}</span>;
+  }
+  return <span key={key}>{token.raw}</span>;
+}
+
+function keyed<T>(items: readonly T[], prefix: string): Array<{ item: T; id: string }> {
+  let position = 0;
+  return items.map((item) => {
+    position += 1;
+    return { item, id: `${prefix}-${position}` };
+  });
+}
+
+function isListToken(token: Token): token is Tokens.List {
+  return token.type === "list";
+}
+
+function isTableToken(token: Token): token is Tokens.Table {
+  return token.type === "table";
+}
