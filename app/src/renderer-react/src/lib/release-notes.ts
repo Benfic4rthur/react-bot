@@ -6,6 +6,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.91.40",
+    date: "18/12/2026",
+    items: [
+      "O botão Ouvir agora lê cada recurso e sua disponibilidade na mesma frase. Santa, Alex e Douglas distinguem as marcas de sim e não nas tabelas.",
+    ],
+  },
+  {
     version: "0.91.39",
     date: "18/12/2026",
     items: [

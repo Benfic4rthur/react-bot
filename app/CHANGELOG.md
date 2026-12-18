@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.40] - 2026-12-18
+
+### Fixed
+
+- O botão Ouvir agora lê cada recurso e sua disponibilidade na mesma frase. Santa, Alex e Douglas distinguem as marcas de sim e não nas tabelas.
+
 ## [0.91.39] - 2026-12-18
 
 ### Changed

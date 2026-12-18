@@ -93,6 +93,13 @@ function listLines(list: Tokens.List, style: ReaderStyle): SpokenLine[] {
   return lines;
 }
 
+// Decode standalone status marks before normalize() removes decorative emoji.
+function statusMark(value: string): boolean | undefined {
+  if (/^[✅✔✓☑][\uFE0E\uFE0F]?$/u.test(value)) return true;
+  if (/^[❌❎✖✗✘][\uFE0E\uFE0F]?$/u.test(value)) return false;
+  return undefined;
+}
+
 function tableLines(table: Tokens.Table): SpokenLine[] {
   const headers = table.header.map((cell) => inlineText(cell.tokens).trim());
   const rows = table.rows.length;
@@ -100,12 +107,25 @@ function tableLines(table: Tokens.Table): SpokenLine[] {
     { text: `Tabela com ${rows} ${rows === 1 ? "linha" : "linhas"}.`, style: "normal", pauseMs: ITEM_PAUSE_MS },
   ];
   for (const row of table.rows) {
-    const parts = row
-      .map((cell, column) => {
-        const value = inlineText(cell.tokens).trim();
+    const values = row.map((cell) => inlineText(cell.tokens).trim());
+    const [label, value] = values;
+    const available = statusMark(value ?? "");
+    if (values.length === 2 && label && available !== undefined && /^disponíve(?:l|is)\??$/iu.test(headers[1] ?? "")) {
+      const adjective = /^\p{L}+s\s+\p{L}+s\b/iu.test(label) ? "disponíveis" : "disponível";
+      lines.push({
+        text: `${label}, ${available ? "" : "não "}${adjective}.`,
+        style: "normal",
+        pauseMs: ITEM_PAUSE_MS,
+      });
+      continue;
+    }
+    const parts = values
+      .map((value, column) => {
         if (!value) return "";
         const header = headers[column];
-        return header ? `${header}: ${value}` : value;
+        const mark = statusMark(value);
+        const spoken = mark === undefined ? value : mark ? "sim" : "não";
+        return header ? `${header}: ${spoken}` : spoken;
       })
       .filter(Boolean);
     if (parts.length > 0) lines.push({ text: ensureStop(parts.join("; ")), style: "normal", pauseMs: ITEM_PAUSE_MS });
