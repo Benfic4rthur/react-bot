@@ -474,8 +474,15 @@ export function JobWorkspacePage({
             );
           })}
         </ol>
-        {job.status === "running" && job.currentStage && job.currentStage !== "user_approval" && (
-          <ActiveStageAgent agent={actorForStage(job.currentStage, job.roleAssignments)} stage={job.currentStage} />
+        {!isPreStart && (
+          <ActiveStageAgent
+            agent={actorForStage(
+              job.currentStage === "user_approval" ? "gpt_plan" : job.currentStage,
+              job.roleAssignments,
+            )}
+            stage={job.currentStage === "user_approval" ? null : job.currentStage}
+            working={job.status === "running"}
+          />
         )}
       </nav>
 
@@ -1502,16 +1509,24 @@ const STAGE_VERBS: Partial<Record<JobStageId, string>> = {
   gpt_evaluate: "avaliando",
 };
 
-function ActiveStageAgent({ agent, stage }: { agent: ReturnType<typeof actorForStage>; stage: JobStageId }) {
+function ActiveStageAgent({
+  agent,
+  stage,
+  working,
+}: {
+  agent: ReturnType<typeof actorForStage>;
+  stage: JobStageId | null;
+  working: boolean;
+}) {
   return (
     <div
       role="status"
-      aria-label="Agente ativo"
-      className="ml-auto flex shrink-0 items-center gap-2 rounded-full border border-blue-400/30 bg-blue-500/[0.08] py-1 pl-1.5 pr-3 text-xs text-zinc-100"
+      aria-label={working ? "Agente ativo" : "Agente da etapa"}
+      className={`ml-auto flex shrink-0 items-center gap-2 rounded-full border py-1 pl-1.5 pr-3 text-xs ${working ? "border-blue-400/30 bg-blue-500/[0.08] text-zinc-100" : "border-white/[0.08] bg-white/[0.03] text-zinc-400"}`}
     >
-      <AgentAvatar agent={agent} size={28} mood="working" />
+      <AgentAvatar agent={agent} size={28} mood={working ? "working" : "sleeping"} />
       <span>
-        {providerLabel(agent)} {STAGE_VERBS[stage] ?? "trabalhando"}…
+        {providerLabel(agent)} {working ? `${(stage && STAGE_VERBS[stage]) ?? "trabalhando"}…` : "em repouso"}
       </span>
     </div>
   );

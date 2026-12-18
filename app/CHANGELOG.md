@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.17] - 2026-12-18
+
+### Changed
+
+- The stage bar always shows the current stage's agent: working while the stage runs, asleep ("em repouso") when nothing runs.
+
 ## [0.91.16] - 2026-12-18
 
 ### Added
