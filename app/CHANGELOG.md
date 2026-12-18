@@ -6,6 +6,14 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.21] - 2026-12-18
+
+### Changed
+
+- A voz escolhida para o Ouvir (Alex por padrão) começa a ser baixada sozinha poucos segundos depois de abrir o app, com o progresso no topo, ao lado do aviso de atualização. Ao trocar de voz nas Configurações, a nova também baixa sozinha. Se a internet falhar, tenta de novo depois.
+- Em vez de gerar a última resposta inteira em áudio, o app agora prepara só o começo (os dois primeiros parágrafos) das três últimas respostas. Ao clicar em Ouvir a fala começa na hora, e o resto é gerado enquanto ela toca.
+- Com a seção "Provedores e franquias" fechada nas Configurações, cada provedor aparece com um selo: conectado (verde), precisa entrar (amarelo) ou não conectado (cinza).
+
 ## [0.91.20] - 2026-12-18
 
 ### Added

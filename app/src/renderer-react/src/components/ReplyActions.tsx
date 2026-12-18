@@ -35,9 +35,10 @@ export function ReplyActions({ messageKey, text, prefetch }: { messageKey: strin
   const [copied, setCopied] = useState(false);
   const active = reader.key === messageKey;
 
+  const { voice, voiceReadyCount } = reader;
   useEffect(() => {
-    if (prefetch) void prefetchReading(text);
-  }, [prefetch, text]);
+    if (prefetch && voice && voiceReadyCount >= 0) prefetchReading(text);
+  }, [prefetch, text, voice, voiceReadyCount]);
 
   useEffect(() => {
     if (!copied) return;

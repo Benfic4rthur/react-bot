@@ -203,6 +203,7 @@ export function ProvidersPanel({
 
           <SettingsSection
             storageKey="providers"
+            collapsedSummary={<ProviderConnectionChips providers={providers} />}
             title="Provedores e franquias no OpenBot"
             subtitle="Conecte sua conta ou baixe o CLI para usar cada provedor no modo OpenBot real e monitorar a cota restante."
           >
@@ -1001,4 +1002,42 @@ function QuotaBar({
       </div>
     </div>
   );
+}
+
+function ProviderConnectionChips({ providers }: { providers: ProviderQuotaSummary[] }) {
+  return providers.map((provider) => {
+    const pending = provider.state === "checking" || provider.state === "not-started";
+    const label = provider.off
+      ? "desativado"
+      : provider.available
+        ? "conectado"
+        : pending
+          ? "verificando"
+          : provider.state === "sign-in-required"
+            ? "precisa entrar"
+            : "não conectado";
+    return (
+      <span
+        key={provider.id}
+        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+          provider.available
+            ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+            : provider.state === "sign-in-required"
+              ? "border-amber-500/30 bg-amber-500/10 text-amber-200"
+              : "border-white/[0.1] bg-white/[0.04] text-zinc-400"
+        }`}
+      >
+        <span
+          className={`h-1.5 w-1.5 rounded-full ${
+            provider.available
+              ? "bg-emerald-400"
+              : provider.state === "sign-in-required"
+                ? "bg-amber-400"
+                : "bg-zinc-500"
+          }`}
+        />
+        {provider.name} · {label}
+      </span>
+    );
+  });
 }

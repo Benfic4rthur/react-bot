@@ -1,5 +1,6 @@
 import type { ReactBotUpdateState } from "@openbot/contracts/ipc-jobs";
-import { ArrowDown, RefreshCw } from "lucide-react";
+import { ArrowDown, AudioLines, RefreshCw } from "lucide-react";
+import { READER_VOICE_LABELS, useReaderPlayer } from "../lib/reader-player";
 
 interface UpdateHeaderControlProps {
   updateState: ReactBotUpdateState | null;
@@ -7,6 +8,38 @@ interface UpdateHeaderControlProps {
 }
 
 export function UpdateHeaderControl({ updateState, onInstallUpdate }: UpdateHeaderControlProps) {
+  return (
+    <div className="flex items-center gap-2">
+      <VoiceDownloadBadge />
+      <UpdateBadge updateState={updateState} onInstallUpdate={onInstallUpdate} />
+    </div>
+  );
+}
+
+function VoiceDownloadBadge() {
+  const reader = useReaderPlayer();
+  if (reader.backgroundDownload === null) return null;
+  const pct = Math.round(reader.backgroundDownload * 100);
+  const voice = READER_VOICE_LABELS[reader.voice];
+  return (
+    <div
+      title={`Baixando a voz ${voice} para o botão Ouvir (${pct}%)`}
+      className="flex items-center gap-2 rounded-lg border border-sky-500/30 bg-sky-950/40 px-2.5 py-1.5 text-[11px] text-sky-100"
+    >
+      <AudioLines className="h-3.5 w-3.5 text-sky-300" />
+      <div className="flex flex-col gap-1">
+        <span className="leading-none font-medium">
+          Baixando voz {voice} · {pct}%
+        </span>
+        <div className="h-1 w-24 overflow-hidden rounded-full bg-white/15">
+          <div className="h-full rounded-full bg-sky-400 transition-all" style={{ width: `${Math.max(4, pct)}%` }} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function UpdateBadge({ updateState, onInstallUpdate }: UpdateHeaderControlProps) {
   if (!updateState) return null;
 
   if (updateState.phase === "downloading") {

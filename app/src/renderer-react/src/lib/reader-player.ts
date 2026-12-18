@@ -20,6 +20,8 @@ export interface ReaderPlayerState {
   progress: number | null;
   error: string | null;
   voice: ReaderVoice;
+  backgroundDownload: number | null;
+  voiceReadyCount: number;
 }
 
 export const READER_VOICE_LABELS: Record<ReaderVoice, string> = {
@@ -39,16 +41,14 @@ export const READER_RATES = [1, 1.25, 1.5, 0.85] as const;
 const VOICE_STORAGE_KEY = "reactbot.readerVoice";
 const RATE_STORAGE_KEY = "reactbot.readerRate";
 const CACHE_LIMIT = 400;
-const LOOKAHEAD = 2;
+const LOOKAHEAD = 4;
 const POLL_MS = 600;
 
 const listeners = new Set<() => void>();
 const cache = new Map<string, Promise<string>>();
 let audio: HTMLAudioElement | null = null;
 let script: SpokenChunk[] = [];
-let text = "";
 let session = 0;
-let prefetchSession = 0;
 let state: ReaderPlayerState = {
   key: null,
   status: "idle",
@@ -59,6 +59,8 @@ let state: ReaderPlayerState = {
   progress: null,
   error: null,
   voice: storedVoice(),
+  backgroundDownload: null,
+  voiceReadyCount: 0,
 };
 
 function storedVoice(): ReaderVoice {
@@ -98,7 +100,8 @@ export function setReaderVoice(voice: ReaderVoice): void {
     window.localStorage.setItem(VOICE_STORAGE_KEY, voice);
   } catch {}
   stopReading();
-  update({ voice });
+  update({ voice, backgroundDownload: null });
+  ensureReaderVoice();
 }
 
 export async function readerSpeechState(voice: ReaderVoice): Promise<ReaderSpeechState> {
@@ -198,9 +201,7 @@ async function playChunk(index: number, current: number): Promise<void> {
 export async function startReading(key: string, message: string): Promise<void> {
   session += 1;
   const current = session;
-  prefetchSession += 1;
   audio?.pause();
-  text = message;
   script = spokenScript(message);
   update({ key, status: "loading", chunk: 0, chunks: script.length, block: null, error: null, progress: null });
   if (script.length === 0) {
@@ -259,7 +260,6 @@ export function stopReading(): void {
   session += 1;
   audio?.pause();
   script = [];
-  text = "";
   update({ key: null, status: "idle", chunk: 0, chunks: 0, block: null, error: null, progress: null });
 }
 
@@ -294,20 +294,84 @@ export function cycleReaderRate(): void {
   update({ rate });
 }
 
-export async function prefetchReading(message: string): Promise<void> {
-  if (state.key && text === message) return;
-  prefetchSession += 1;
-  const current = prefetchSession;
-  const voice = state.voice;
-  const speech = await readerSpeechState(voice).catch(() => null);
-  if (speech?.phase !== "ready") return;
-  for (const chunk of spokenScript(message)) {
-    if (current !== prefetchSession || voice !== state.voice) return;
-    if (state.status === "loading") await new Promise((resolve) => setTimeout(resolve, 300));
-    try {
-      await synthesize(voice, chunk);
-    } catch {
-      return;
-    }
+const OPENING_BLOCKS = 2;
+const RETRY_DOWNLOAD_MS = 5 * 60 * 1000;
+const prefetchQueue: string[] = [];
+let prefetching = false;
+
+function openingChunks(message: string): SpokenChunk[] {
+  const chunks = spokenScript(message);
+  const spokenBlocks: number[] = [];
+  for (const chunk of chunks) {
+    if (chunk.style === "heading" || spokenBlocks.includes(chunk.block)) continue;
+    spokenBlocks.push(chunk.block);
+    if (spokenBlocks.length === OPENING_BLOCKS) break;
   }
+  const lastBlock = spokenBlocks.at(-1);
+  if (lastBlock === undefined) return chunks.slice(0, 2);
+  return chunks.filter((chunk) => chunk.block <= lastBlock);
+}
+
+export function prefetchReading(message: string): void {
+  if (prefetchQueue.includes(message)) return;
+  prefetchQueue.push(message);
+  if (!prefetching) void drainPrefetch();
+}
+
+async function drainPrefetch(): Promise<void> {
+  prefetching = true;
+  try {
+    while (prefetchQueue.length > 0) {
+      const message = prefetchQueue.shift();
+      if (message === undefined) break;
+      const voice = state.voice;
+      const speech = await readerSpeechState(voice).catch(() => null);
+      if (speech?.phase !== "ready") {
+        prefetchQueue.length = 0;
+        break;
+      }
+      for (const chunk of openingChunks(message)) {
+        while (state.status === "loading") await new Promise((resolve) => setTimeout(resolve, 250));
+        if (voice !== state.voice) break;
+        await synthesize(voice, chunk).catch(() => undefined);
+      }
+    }
+  } finally {
+    prefetching = false;
+  }
+}
+
+let ensuring: ReaderVoice | null = null;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleRetry(voice: ReaderVoice): void {
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    if (state.voice === voice) ensureReaderVoice();
+  }, RETRY_DOWNLOAD_MS);
+}
+
+export function ensureReaderVoice(): void {
+  const voice = state.voice;
+  if (ensuring === voice) return;
+  ensuring = voice;
+  void (async () => {
+    try {
+      const current = await readerSpeechState(voice);
+      if (current.phase === "ready" || current.error?.includes("Windows")) return;
+      const result = await downloadReaderVoice(voice, (progress) => {
+        if (state.voice === voice) {
+          update({ backgroundDownload: progress.phase === "downloading" ? (progress.progress ?? 0) : null });
+        }
+      });
+      if (result.phase === "ready") update({ voiceReadyCount: state.voiceReadyCount + 1 });
+      else scheduleRetry(voice);
+    } catch {
+      scheduleRetry(voice);
+    } finally {
+      if (state.voice === voice) update({ backgroundDownload: null });
+      if (ensuring === voice) ensuring = null;
+    }
+  })();
 }

@@ -742,9 +742,14 @@ export function JobWorkspacePage({
                       isPreStart,
                       job.status === "running",
                     );
-                    const lastReplyId = timeline.findLast(
-                      (event) => event.actor !== "user" && conversationText(event, pendingApproval?.id, isPreStart),
-                    )?.id;
+                    const recentReplyIds = new Set(
+                      timeline
+                        .filter(
+                          (event) => event.actor !== "user" && conversationText(event, pendingApproval?.id, isPreStart),
+                        )
+                        .slice(-3)
+                        .map((event) => event.id),
+                    );
                     return timeline.map((event, index) => {
                       if (
                         event.kind === "stage_completed" &&
@@ -803,7 +808,11 @@ export function JobWorkspacePage({
                               text={message}
                               activeBlock={reader.key === event.id ? reader.block : null}
                             />
-                            <ReplyActions messageKey={event.id} text={message} prefetch={event.id === lastReplyId} />
+                            <ReplyActions
+                              messageKey={event.id}
+                              text={message}
+                              prefetch={recentReplyIds.has(event.id)}
+                            />
                           </div>
                         </div>
                       );

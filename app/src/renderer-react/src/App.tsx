@@ -38,6 +38,7 @@ import {
   type ProvidersBridgeApi,
   resolveDesktopProvidersApi,
 } from "./lib/providers-api";
+import { ensureReaderVoice } from "./lib/reader-player";
 
 export interface AppProps {
   api?: JobsApi | null;
@@ -174,6 +175,11 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
     },
     [api, setActiveJob],
   );
+
+  useEffect(() => {
+    const timer = setTimeout(ensureReaderVoice, 5000);
+    return () => clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     void loadWorkspace();
