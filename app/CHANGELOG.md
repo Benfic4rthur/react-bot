@@ -6,6 +6,13 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.14] - 2026-12-18
+
+### Fixed
+
+- The **Franquias** toggle on the home screen is visible again above the quota cards.
+- A closed quota card keeps the same agent, name and rings as an open one and only hides its bars; opening and closing animates.
+
 ## [0.91.13] - 2026-12-18
 
 ### Changed

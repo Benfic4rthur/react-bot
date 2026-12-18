@@ -481,119 +481,102 @@ export function WorkspaceHome({
                 />
               </section>
             )}
-            <div className="-mb-3 flex items-center">
-              <button
-                type="button"
-                onClick={toggleQuotaExpanded}
-                aria-expanded={quotaExpanded}
-                className="inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-xs font-medium text-zinc-400 transition hover:text-zinc-200"
-              >
-                {quotaExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-                Franquias
-              </button>
-            </div>
-            <section aria-label="Provedores e franquias" className="grid grid-cols-1 gap-3 md:grid-cols-3">
-              {providers.map((provider) => {
-                const ringEntries = provider.ringWindows.map((win) => ({
-                  key: win.key,
-                  remainingPercent: win.remainingPercent,
-                  caption: windowRingCaption(win),
-                  title: `${win.label}: ${win.remainingPercent}% livre${win.resetText ? ` · ${win.resetText}` : ""}`,
-                  color: quotaToneColor(win.remainingPercent, provider.accentHex),
-                }));
-                const isProviderWorking = activeProviderIds.has(provider.id);
-                const statusLine = provider.available
-                  ? provider.windows.length > 0
-                    ? `${provider.windows.length} janela(s) ativa(s)`
-                    : "Conectado · ver detalhes"
-                  : providerStateLabel(provider);
-                if (!quotaExpanded) {
-                  const compactTitle = [
-                    provider.name,
-                    ...provider.windows.map(
-                      (win) =>
-                        `${win.shortLabel}: ${win.remainingPercent}%${win.resetText ? ` · ${win.resetText}` : ""}`,
-                    ),
-                  ].join("\n");
+            <div className="space-y-4">
+              <div className="flex items-center">
+                <button
+                  type="button"
+                  onClick={toggleQuotaExpanded}
+                  aria-expanded={quotaExpanded}
+                  className="inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-xs font-medium text-zinc-400 transition hover:text-zinc-200"
+                >
+                  {quotaExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                  Franquias
+                </button>
+              </div>
+              <section aria-label="Provedores e franquias" className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                {providers.map((provider) => {
+                  const ringEntries = provider.ringWindows.map((win) => ({
+                    key: win.key,
+                    remainingPercent: win.remainingPercent,
+                    caption: windowRingCaption(win),
+                    title: `${win.label}: ${win.remainingPercent}% livre${win.resetText ? ` · ${win.resetText}` : ""}`,
+                    color: quotaToneColor(win.remainingPercent, provider.accentHex),
+                  }));
+                  const isProviderWorking = activeProviderIds.has(provider.id);
+                  const statusLine = provider.available
+                    ? provider.windows.length > 0
+                      ? `${provider.windows.length} janela(s) ativa(s)`
+                      : "Conectado · ver detalhes"
+                    : providerStateLabel(provider);
                   return (
                     <button
                       key={provider.id}
                       type="button"
                       onClick={() => onOpenProviders(provider.id)}
-                      title={provider.windows.length > 0 ? compactTitle : `${provider.name}\n${statusLine}`}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-[#16171b] px-3 py-2 text-left transition hover:border-white/[0.15] hover:bg-[#1a1c21]"
+                      className="flex flex-col rounded-2xl border border-white/[0.07] bg-[#16171b] p-4 text-left transition hover:border-white/[0.15] hover:bg-[#1a1c21]"
                     >
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <AgentAvatar agent={provider.id} size={26} mood={isProviderWorking ? "working" : "sleeping"} />
-                        <span className="truncate text-sm font-medium text-zinc-100">{provider.name}</span>
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <AgentAvatar
+                            agent={provider.id}
+                            size={36}
+                            mood={isProviderWorking ? "working" : "sleeping"}
+                          />
+                          <div className="min-w-0">
+                            <div className="truncate text-sm font-medium text-zinc-100">{provider.name}</div>
+                            <div className="truncate text-[11px] text-zinc-400">{statusLine}</div>
+                          </div>
+                        </div>
+                        <ProviderQuotaRings
+                          entries={ringEntries}
+                          available={provider.available}
+                          fallbackColor={provider.accentHex}
+                          size={36}
+                          strokeWidth={2.75}
+                        />
                       </div>
-                      <ProviderQuotaRings
-                        entries={ringEntries}
-                        available={provider.available}
-                        fallbackColor={provider.accentHex}
-                        size={28}
-                        strokeWidth={2.5}
-                      />
-                    </button>
-                  );
-                }
-                return (
-                  <button
-                    key={provider.id}
-                    type="button"
-                    onClick={() => onOpenProviders(provider.id)}
-                    className="flex flex-col rounded-2xl border border-white/[0.07] bg-[#16171b] p-4 text-left transition hover:border-white/[0.15] hover:bg-[#1a1c21]"
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <AgentAvatar agent={provider.id} size={36} mood={isProviderWorking ? "working" : "sleeping"} />
-                        <div className="min-w-0">
-                          <div className="truncate text-sm font-medium text-zinc-100">{provider.name}</div>
-                          <div className="truncate text-[11px] text-zinc-400">{statusLine}</div>
+
+                      <div
+                        aria-hidden={!quotaExpanded}
+                        className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out ${quotaExpanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}
+                      >
+                        <div className="min-h-0 overflow-hidden">
+                          {provider.windows.length > 0 ? (
+                            <div className="mt-3 space-y-2 border-t border-white/[0.06] pt-2.5">
+                              {provider.windows.slice(0, 3).map((win) => (
+                                <div key={win.key}>
+                                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                                    <span className="truncate text-zinc-300">{win.shortLabel}</span>
+                                    <span className="shrink-0 font-mono text-zinc-400">
+                                      {win.remainingPercent}%{win.resetText ? ` · ${win.resetText}` : ""}
+                                    </span>
+                                  </div>
+                                  <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                                    <div
+                                      className="h-full rounded-full transition-all"
+                                      style={{
+                                        width: `${win.remainingPercent}%`,
+                                        backgroundColor: quotaToneColor(win.remainingPercent, provider.accentHex),
+                                      }}
+                                    />
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="mt-3 border-t border-white/[0.06] pt-2.5 text-[11px] text-zinc-500">
+                              {provider.available
+                                ? "Clique para consultar ou atualizar franquias."
+                                : (provider.message ?? "Clique para conectar ou verificar este provedor.")}
+                            </p>
+                          )}
                         </div>
                       </div>
-                      <ProviderQuotaRings
-                        entries={ringEntries}
-                        available={provider.available}
-                        fallbackColor={provider.accentHex}
-                        size={36}
-                        strokeWidth={2.75}
-                      />
-                    </div>
-
-                    {provider.windows.length > 0 ? (
-                      <div className="mt-3 space-y-2 border-t border-white/[0.06] pt-2.5">
-                        {provider.windows.slice(0, 3).map((win) => (
-                          <div key={win.key}>
-                            <div className="flex items-center justify-between gap-2 text-[11px]">
-                              <span className="truncate text-zinc-300">{win.shortLabel}</span>
-                              <span className="shrink-0 font-mono text-zinc-400">
-                                {win.remainingPercent}%{win.resetText ? ` · ${win.resetText}` : ""}
-                              </span>
-                            </div>
-                            <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
-                              <div
-                                className="h-full rounded-full transition-all"
-                                style={{
-                                  width: `${win.remainingPercent}%`,
-                                  backgroundColor: quotaToneColor(win.remainingPercent, provider.accentHex),
-                                }}
-                              />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="mt-3 border-t border-white/[0.06] pt-2.5 text-[11px] text-zinc-500">
-                        {provider.available
-                          ? "Clique para consultar ou atualizar franquias."
-                          : (provider.message ?? "Clique para conectar ou verificar este provedor.")}
-                      </p>
-                    )}
-                  </button>
-                );
-              })}
-            </section>
+                    </button>
+                  );
+                })}
+              </section>
+            </div>
 
             {visibleJobs.length === 0 ? (
               <section className="rounded-2xl border border-white/[0.08] bg-[#16171b] p-8">
