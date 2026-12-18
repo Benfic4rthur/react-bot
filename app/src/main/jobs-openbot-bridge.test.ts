@@ -42,6 +42,30 @@ function createFakeEnvironment(options?: {
       defaultReasoningEffort: "medium",
       supportedReasoningEfforts: ["low", "medium", "high"],
     },
+    {
+      provider: "claude",
+      id: "claude-haiku-5-5",
+      name: "Claude Haiku 5.5",
+      description: "Haiku",
+      defaultReasoningEffort: "medium",
+      supportedReasoningEfforts: ["medium"],
+    },
+    {
+      provider: "claude",
+      id: "claude-opus-5-5",
+      name: "Claude Opus 5.5",
+      description: "Opus",
+      defaultReasoningEffort: "high",
+      supportedReasoningEfforts: ["low", "medium", "high", "xhigh"],
+    },
+    {
+      provider: "antigravity",
+      id: "gemini-4-neon",
+      name: "Gemini 4 Neon",
+      description: "Neon",
+      defaultReasoningEffort: "high",
+      supportedReasoningEfforts: ["low", "medium", "high"],
+    },
   ];
 
   const providers: AgentProviderStatus[] = [
@@ -51,6 +75,22 @@ function createFakeEnvironment(options?: {
       state: "available",
       off: false,
       version: "0.178.0",
+      message: null,
+    } as AgentProviderStatus,
+    {
+      id: "claude",
+      displayName: "Claude",
+      state: "available",
+      off: false,
+      version: "2.1.0",
+      message: null,
+    } as AgentProviderStatus,
+    {
+      id: "antigravity",
+      displayName: "Antigravity",
+      state: "available",
+      off: false,
+      version: "1.6.0",
       message: null,
     } as AgentProviderStatus,
   ];
@@ -262,7 +302,13 @@ describe("createOpenBotLiveBridge", () => {
     const bridge = createOpenBotLiveBridge(service, folders);
     const controller = new AbortController();
 
-    expect(bridge.getAvailableModels?.().map((model) => model.id)).toEqual(["gpt-6.3-astra", "gpt-6.1-sol"]);
+    expect(bridge.getAvailableModels?.().map((model) => model.id)).toEqual([
+      "gpt-6.3-astra",
+      "gpt-6.1-sol",
+      "claude-haiku-5-5",
+      "claude-opus-5-5",
+      "gemini-4-neon",
+    ]);
 
     const first = await bridge.runIsolatedProviderTurn({
       jobId: "job_1234567890",
@@ -295,5 +341,45 @@ describe("createOpenBotLiveBridge", () => {
     expect(updatedInputs).toHaveLength(1);
     expect(updatedInputs[0]?.model).toBe("gpt-6.3-astra");
     expect(updatedInputs[0]?.reasoningEffort).toBe("low");
+  });
+
+  it("defaults to each provider's latest flagship model and medium reasoning effort when unset", async () => {
+    const { service, folders, createdInputs } = createFakeEnvironment();
+    const bridge = createOpenBotLiveBridge(service, folders);
+    const controller = new AbortController();
+
+    await bridge.runIsolatedProviderTurn({
+      jobId: "job_default_1",
+      role: "plan",
+      providerId: "codex",
+      projectName: "SampleApp",
+      projectPath: "C:\\temp\\sample-app",
+      prompt: "Planejar",
+      signal: controller.signal,
+    });
+    await bridge.runIsolatedProviderTurn({
+      jobId: "job_default_1",
+      role: "implement",
+      providerId: "claude",
+      projectName: "SampleApp",
+      projectPath: "C:\\temp\\sample-app",
+      prompt: "Implementar",
+      signal: controller.signal,
+    });
+    await bridge.runIsolatedProviderTurn({
+      jobId: "job_default_1",
+      role: "review",
+      providerId: "antigravity",
+      projectName: "SampleApp",
+      projectPath: "C:\\temp\\sample-app",
+      prompt: "Revisar",
+      signal: controller.signal,
+    });
+
+    expect(createdInputs.map((entry) => ({ model: entry.model, effort: entry.reasoningEffort }))).toEqual([
+      { model: "gpt-6.3-astra", effort: "medium" },
+      { model: "claude-opus-5-5", effort: "medium" },
+      { model: "gemini-4-neon", effort: "medium" },
+    ]);
   });
 });

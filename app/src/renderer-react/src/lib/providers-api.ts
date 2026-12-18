@@ -219,7 +219,9 @@ export function buildProviderQuotaSummaries(
 
     const windows = buildDisplayWindows(limit);
     const ringWindows = buildRingWindows(windows, meta.id);
-    const remainingPercent = windows.length > 0 ? Math.min(...windows.map((window) => window.remainingPercent)) : null;
+    const remainingSource = ringWindows.length > 0 ? ringWindows : windows;
+    const remainingPercent =
+      remainingSource.length > 0 ? Math.min(...remainingSource.map((window) => window.remainingPercent)) : null;
 
     return {
       id: meta.id,
@@ -309,6 +311,18 @@ function buildRingWindows(windows: readonly ProviderQuotaWindow[], provider: Cor
   }
   if (windows.length <= 2) return [...windows];
   return [...windows].sort((a, b) => a.remainingPercent - b.remainingPercent).slice(0, 2);
+}
+
+export function windowRingCaption(window: Pick<ProviderQuotaWindow, "windowDurationMins" | "shortLabel">): string {
+  const mins = window.windowDurationMins;
+  if (mins !== null && mins > 0) {
+    if (mins < 60) return `${Math.round(mins)}m`;
+    if (mins <= 60 * 12) return `${Math.round(mins / 60)}h`;
+    if (mins >= 60 * 24 * 6) return "Sem";
+    if (mins >= 60 * 24) return `${Math.round(mins / (60 * 24))}d`;
+  }
+  if (/semanal|week/iu.test(window.shortLabel)) return "Sem";
+  return window.shortLabel.slice(0, 6);
 }
 
 function pickLimitForProvider(

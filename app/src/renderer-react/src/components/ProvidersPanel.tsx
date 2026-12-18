@@ -49,8 +49,9 @@ import {
   type ProviderQuotaSummary,
   providerStateLabel,
   quotaToneColor,
+  windowRingCaption,
 } from "../lib/providers-api";
-import { AgentAvatar, QuotaRing } from "./AgentAvatar";
+import { AgentAvatar, ProviderQuotaRings } from "./AgentAvatar";
 import { AgentRoleConfig } from "./AgentRoleConfig";
 import { GitHubMark } from "./GitHubRepoPicker";
 
@@ -225,23 +226,18 @@ export function ProvidersPanel({
                         </div>
                       </div>
 
-                      <QuotaRing
-                        percentRemaining={provider.ringWindows[0]?.remainingPercent ?? provider.remainingPercent}
-                        secondaryPercentRemaining={provider.ringWindows[1]?.remainingPercent ?? null}
-                        color={
-                          provider.ringWindows[0]
-                            ? quotaToneColor(provider.ringWindows[0].remainingPercent, provider.accentHex)
-                            : provider.accentHex
-                        }
-                        secondaryColor={
-                          provider.ringWindows[1]
-                            ? quotaToneColor(provider.ringWindows[1].remainingPercent, provider.accentHex)
-                            : provider.accentHex
-                        }
+                      <ProviderQuotaRings
+                        entries={provider.ringWindows.map((win) => ({
+                          key: win.key,
+                          remainingPercent: win.remainingPercent,
+                          caption: windowRingCaption(win),
+                          title: `${win.label}: ${win.remainingPercent}% livre${win.resetText ? ` · ${win.resetText}` : ""}`,
+                          color: quotaToneColor(win.remainingPercent, provider.accentHex),
+                        }))}
                         available={provider.available}
-                        size={44}
-                        strokeWidth={3.25}
-                        label={provider.remainingPercent !== null ? `${provider.remainingPercent}%` : "—"}
+                        fallbackColor={provider.accentHex}
+                        size={40}
+                        strokeWidth={3}
                       />
                     </div>
 
@@ -278,13 +274,17 @@ export function ProvidersPanel({
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-medium text-zinc-300">Franquia e uso</span>
                         <span className="text-zinc-500">
-                          {provider.remainingPercent !== null
-                            ? `${provider.remainingPercent}% livre`
-                            : provider.state === "checking" || provider.state === "not-started"
-                              ? "Verificando..."
-                              : provider.available
-                                ? "Sem leitura de cota"
-                                : "Conecte para ler"}
+                          {provider.ringWindows.length > 1
+                            ? provider.ringWindows
+                                .map((win) => `${windowRingCaption(win)} ${win.remainingPercent}%`)
+                                .join(" · ")
+                            : provider.remainingPercent !== null
+                              ? `${provider.remainingPercent}% livre`
+                              : provider.state === "checking" || provider.state === "not-started"
+                                ? "Verificando..."
+                                : provider.available
+                                  ? "Sem leitura de cota"
+                                  : "Conecte para ler"}
                         </span>
                       </div>
 

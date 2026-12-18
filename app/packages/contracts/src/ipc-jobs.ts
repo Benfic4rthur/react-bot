@@ -1,5 +1,10 @@
 import { type AgentProviderId, isAgentProvider } from "./agent-providers";
-import { type AgentReasoningEffort, isReasoningEffort } from "./ipc-agent-identity";
+import {
+  type AgentModelListing,
+  type AgentReasoningEffort,
+  defaultProviderModel,
+  isReasoningEffort,
+} from "./ipc-agent-identity";
 import { type DynamicRecord, isDynamicRecord, isString } from "./runtime-values";
 
 export const JOB_STAGE_ORDER = [
@@ -41,11 +46,13 @@ export interface JobRoleModelConfigs {
   evaluate: JobRoleModelConfig;
 }
 
+export const DEFAULT_JOB_REASONING_EFFORT: AgentReasoningEffort = "medium";
+
 export const DEFAULT_JOB_ROLE_MODEL_CONFIGS: JobRoleModelConfigs = {
-  plan: { model: null, reasoningEffort: null },
-  implement: { model: null, reasoningEffort: null },
-  review: { model: null, reasoningEffort: null },
-  evaluate: { model: null, reasoningEffort: null },
+  plan: { model: null, reasoningEffort: DEFAULT_JOB_REASONING_EFFORT },
+  implement: { model: null, reasoningEffort: DEFAULT_JOB_REASONING_EFFORT },
+  review: { model: null, reasoningEffort: DEFAULT_JOB_REASONING_EFFORT },
+  evaluate: { model: null, reasoningEffort: DEFAULT_JOB_REASONING_EFFORT },
 };
 
 export interface JobModelOption {
@@ -54,6 +61,92 @@ export interface JobModelOption {
   name: string;
   defaultReasoningEffort: AgentReasoningEffort;
   supportedReasoningEfforts: AgentReasoningEffort[];
+  listing?: AgentModelListing;
+}
+
+function modelVersionTuple(id: string): number[] {
+  const matches = id.match(/\d+(?:[.-]\d+)*/gu);
+  if (!matches || matches.length === 0) return [];
+  let best: number[] = [];
+  for (const token of matches) {
+    const parts = token.split(/[.-]/u).map((part) => Number.parseInt(part, 10));
+    if (parts.some((part) => Number.isNaN(part) || part >= 2000)) continue;
+    if (compareVersionTuples(parts, best) > 0) best = parts;
+  }
+  return best;
+}
+
+function compareVersionTuples(a: readonly number[], b: readonly number[]): number {
+  const len = Math.max(a.length, b.length);
+  for (let i = 0; i < len; i += 1) {
+    const diff = (a[i] ?? 0) - (b[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+function preferredFamilyRank(providerId: AgentProviderId, id: string): number {
+  const lower = id.toLowerCase();
+  if (providerId === "claude") {
+    if (lower.includes("opus")) return 4;
+    if (lower.includes("sonnet")) return 3;
+    if (lower.includes("fable")) return 2;
+    if (lower.includes("haiku")) return 1;
+    return 0;
+  }
+  if (providerId === "codex") {
+    if (lower.includes("mini") || lower.includes("nano") || lower.includes("spark")) return 0;
+    if (lower.includes("astra")) return 4;
+    if (lower.includes("sol")) return 3;
+    if (lower.includes("luna")) return 2;
+    if (lower.includes("terra")) return 1;
+    return 2;
+  }
+  if (providerId === "antigravity") {
+    if (lower.includes("neon")) return 4;
+    if (lower.includes("gemini")) return 3;
+    if (lower.includes("opus")) return 2;
+    return 1;
+  }
+  return 0;
+}
+
+export function pickLatestProviderModel<
+  T extends { provider: AgentProviderId; id: string; listing?: AgentModelListing },
+>(providerId: AgentProviderId, models: readonly T[]): T | undefined {
+  const forProvider = models.filter((entry) => entry.provider === providerId);
+  if (forProvider.length === 0) return undefined;
+  const active = forProvider.filter((entry) => entry.listing !== "older");
+  const pool = active.length > 0 ? active : forProvider;
+  const defaultId = defaultProviderModel(providerId);
+  if (providerId !== "codex" && providerId !== "claude" && providerId !== "antigravity") {
+    return (defaultId ? pool.find((entry) => entry.id === defaultId) : undefined) ?? pool[0];
+  }
+  let best = pool[0];
+  if (!best) return undefined;
+  for (const candidate of pool.slice(1)) {
+    const candidateRank = preferredFamilyRank(providerId, candidate.id);
+    const bestRank = preferredFamilyRank(providerId, best.id);
+    const versionDiff = compareVersionTuples(modelVersionTuple(candidate.id), modelVersionTuple(best.id));
+    const candidateIsNew = candidate.listing === "new" ? 1 : 0;
+    const bestIsNew = best.listing === "new" ? 1 : 0;
+    if (providerId === "claude" || providerId === "antigravity") {
+      if (
+        candidateRank > bestRank ||
+        (candidateRank === bestRank && versionDiff > 0) ||
+        (candidateRank === bestRank && versionDiff === 0 && candidateIsNew > bestIsNew)
+      ) {
+        best = candidate;
+      }
+    } else if (
+      versionDiff > 0 ||
+      (versionDiff === 0 && candidateRank > bestRank) ||
+      (versionDiff === 0 && candidateRank === bestRank && candidateIsNew > bestIsNew)
+    ) {
+      best = candidate;
+    }
+  }
+  return best;
 }
 
 export type JobKind = "task" | "maintenance";

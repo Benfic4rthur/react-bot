@@ -1,6 +1,7 @@
 import { isAgentProvider } from "@openbot/contracts/agent-providers";
 import type { AgentReasoningEffort } from "@openbot/contracts/ipc";
 import {
+  DEFAULT_JOB_REASONING_EFFORT,
   JOB_PROVIDER_DISPLAY_NAMES,
   type JobAgentRole,
   type JobProviderAvailability,
@@ -9,6 +10,7 @@ import {
   type JobStageId,
   type JobStatus,
   type JobWorkflowRole,
+  pickLatestProviderModel,
 } from "@openbot/contracts/ipc-jobs";
 
 export interface StageDescriptor {
@@ -246,10 +248,12 @@ export function formatRoleRuntimeSummary(
   providers: readonly JobProviderAvailability[],
 ): string {
   const provider = providers.find((entry) => entry.providerId === providerId);
+  const latest =
+    provider && isAgentProvider(providerId) ? pickLatestProviderModel(providerId, provider.models ?? []) : undefined;
   const modelName = config?.model
     ? (provider?.models?.find((model) => model.id === config.model)?.name ?? config.model)
-    : null;
-  const effort = config?.reasoningEffort ? effortLabel(config.reasoningEffort) : null;
+    : (latest?.name ?? null);
+  const effort = effortLabel(config?.reasoningEffort ?? DEFAULT_JOB_REASONING_EFFORT);
   const parts = [providerLabel(providerId), modelName, effort].filter(Boolean);
   return parts.join(" · ");
 }

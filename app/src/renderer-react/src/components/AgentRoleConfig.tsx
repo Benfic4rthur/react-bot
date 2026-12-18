@@ -2,6 +2,7 @@ import type { AgentProviderId } from "@openbot/contracts/agent-providers";
 import { type AgentReasoningEffort, isReasoningEffort } from "@openbot/contracts/ipc";
 import {
   cloneRoleModelConfigs,
+  DEFAULT_JOB_REASONING_EFFORT,
   DEFAULT_JOB_ROLE_ASSIGNMENTS,
   DEFAULT_JOB_ROLE_MODEL_CONFIGS,
   JOB_WORKFLOW_ROLES,
@@ -10,6 +11,7 @@ import {
   type JobRoleAssignments,
   type JobRoleModelConfigs,
   type JobWorkflowRole,
+  pickLatestProviderModel,
 } from "@openbot/contracts/ipc-jobs";
 import { AlertTriangle, BookmarkCheck, RotateCcw } from "lucide-react";
 import { DEFAULT_EFFORT_OPTIONS, effortLabel, providerLabel, ROLE_META } from "../lib/stage-meta";
@@ -81,7 +83,9 @@ export function AgentRoleConfig({
   const isDefaultModels =
     !modelConfigs ||
     JOB_WORKFLOW_ROLES.every(
-      (role) => currentModels[role].model === null && currentModels[role].reasoningEffort === null,
+      (role) =>
+        currentModels[role].model === null &&
+        (currentModels[role].reasoningEffort ?? DEFAULT_JOB_REASONING_EFFORT) === DEFAULT_JOB_REASONING_EFFORT,
     );
   const isDefault = isDefaultRoles && isDefaultModels;
 
@@ -152,10 +156,13 @@ export function AgentRoleConfig({
           const unavailable = availability ? !availability.available : false;
           const roleModel = currentModels[item.role];
           const models = buildModelOptions(availability?.models ?? [], roleModel.model, selectedId);
-          const selectedModelOption = roleModel.model
+          const latestModel = pickLatestProviderModel(selectedId, availability?.models ?? []);
+          const extraModels = latestModel ? models.filter((entry) => entry.id !== latestModel.id) : models;
+          const activeModelOption = roleModel.model
             ? models.find((entry) => entry.id === roleModel.model)
-            : undefined;
-          const effortOptions = buildEffortOptions(selectedModelOption, roleModel.reasoningEffort);
+            : latestModel;
+          const displayedEffort = roleModel.reasoningEffort ?? DEFAULT_JOB_REASONING_EFFORT;
+          const effortOptions = buildEffortOptions(activeModelOption, displayedEffort);
 
           return (
             <div
@@ -209,9 +216,9 @@ export function AgentRoleConfig({
                       className="h-8 w-full rounded-lg border border-white/[0.08] bg-[#16181d] px-2 text-[11px] text-zinc-200 focus:border-white/25 focus:outline-none disabled:opacity-60"
                     >
                       <option value="" className="bg-[#16171a] text-zinc-200">
-                        Padrão do provedor
+                        {latestModel ? `${latestModel.name} (padrão)` : "Último do provedor (padrão)"}
                       </option>
-                      {models.map((model) => (
+                      {extraModels.map((model) => (
                         <option key={model.id} value={model.id} className="bg-[#16171a] text-zinc-100">
                           {model.name}
                         </option>
@@ -229,14 +236,11 @@ export function AgentRoleConfig({
                     <select
                       id={`${idPrefix}-${item.role}-effort`}
                       aria-label={`Esforço de ${item.title}`}
-                      value={roleModel.reasoningEffort ?? ""}
+                      value={displayedEffort}
                       disabled={disabled}
                       onChange={(event) => updateEffort(item.role, event.target.value)}
                       className="h-8 w-full rounded-lg border border-white/[0.08] bg-[#16181d] px-2 text-[11px] text-zinc-200 focus:border-white/25 focus:outline-none disabled:opacity-60"
                     >
-                      <option value="" className="bg-[#16171a] text-zinc-200">
-                        Padrão
-                      </option>
                       {effortOptions.map((effort) => (
                         <option key={effort} value={effort} className="bg-[#16171a] text-zinc-100">
                           {effortLabel(effort)}

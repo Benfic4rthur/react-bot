@@ -6,6 +6,21 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.7] - 2026-12-17
+
+### Changed
+
+- Kept the manual name field when creating a **Maintenance project** (`Projeto de manutenção`),
+  now pre-filled automatically as `Manutenção <project name>` once a folder is selected (while
+  remaining editable).
+- Defaulted each agent role to its provider's latest flagship model (`GPT-6.3-Astra` for
+  GPT/Codex, `Claude Opus 5.5` for Claude, and `Gemini 4 Neon` for Antigravity) with
+  **Medium** (`Médio`) reasoning effort, showing the resolved model name in the selector.
+- Replaced the single misleading combined percentage inside provider quota rings with
+  separate labeled rings side by side (`5h` and `Sem`) whenever two windows are active,
+  a single ring when only one window exists, and scoped Antigravity's summary percentage
+  to its Gemini windows rather than unrelated depleted groups.
+
 ## [0.91.6] - 2026-12-17
 
 ### Added

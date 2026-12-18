@@ -394,6 +394,7 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
         ],
       }).find((entry) => entry.id === "antigravity");
       expect(ring?.ringWindows.map((entry) => entry.remainingPercent)).toEqual([90, 85]);
+      expect(ring?.remainingPercent).toBe(85);
       currentUsage = {
         limits: [...currentUsage.limits, antigravityLimit],
         credits: null,
@@ -582,25 +583,29 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
       const maintBtn = screen.getByRole("button", { name: "Projeto de manutenção" });
       await waitFor(() => expect(maintBtn).toBeEnabled());
       fireEvent.click(maintBtn);
-      fireEvent.change(await screen.findByLabelText(/Nome do projeto de manutenção/), {
-        target: { value: "Manutenção Glint" },
-      });
+
+      const titleInput = await screen.findByLabelText(/Nome do projeto de manutenção/);
+      expect(titleInput).toHaveValue("");
 
       const openMaintBtn = screen.getByRole("button", { name: "Abrir projeto de manutenção" });
       expect(openMaintBtn).toBeDisabled();
 
       fireEvent.click(pickFolderButton());
       expect((await selectedFolderText("sample-maint")).length).toBeGreaterThan(0);
+      await waitFor(() => {
+        expect(titleInput).toHaveValue("Manutenção sample-maint");
+      });
       expect(openMaintBtn).toBeEnabled();
 
       fireEvent.click(openMaintBtn);
 
       await waitFor(() => {
-        expect(screen.getByRole("heading", { name: "Manutenção Glint" })).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: "Manutenção sample-maint" })).toBeInTheDocument();
         expect(screen.getByText(/Projeto de manutenção pronto/)).toBeInTheDocument();
       });
 
       const effortSelect = screen.getByLabelText("Esforço de Coordenação e planejamento");
+      expect(effortSelect).toHaveValue("medium");
       fireEvent.change(effortSelect, { target: { value: "low" } });
       await waitFor(() => {
         expect(effortSelect).toHaveValue("low");

@@ -14,6 +14,7 @@ import {
   type ProviderQuotaSummary,
   providerStateLabel,
   quotaToneColor,
+  windowRingCaption,
 } from "../lib/providers-api";
 import {
   actorForStage,
@@ -23,7 +24,7 @@ import {
   STATUS_META,
   stageLabel,
 } from "../lib/stage-meta";
-import { AgentAvatar, QuotaRing } from "./AgentAvatar";
+import { AgentAvatar, ProviderQuotaRings } from "./AgentAvatar";
 import { AgentRoleConfig } from "./AgentRoleConfig";
 import { DeleteJobDialog } from "./DeleteJobDialog";
 import { GitHubRepoPicker } from "./GitHubRepoPicker";
@@ -462,8 +463,13 @@ export function WorkspaceHome({
             )}
             <section aria-label="Provedores e franquias" className="grid grid-cols-1 gap-3 md:grid-cols-3">
               {providers.map((provider) => {
-                const firstWin = provider.ringWindows[0] ?? null;
-                const secondWin = provider.ringWindows[1] ?? null;
+                const ringEntries = provider.ringWindows.map((win) => ({
+                  key: win.key,
+                  remainingPercent: win.remainingPercent,
+                  caption: windowRingCaption(win),
+                  title: `${win.label}: ${win.remainingPercent}% livre${win.resetText ? ` · ${win.resetText}` : ""}`,
+                  color: quotaToneColor(win.remainingPercent, provider.accentHex),
+                }));
                 const isProviderWorking = activeProviderIds.has(provider.id);
                 return (
                   <button
@@ -486,21 +492,12 @@ export function WorkspaceHome({
                           </div>
                         </div>
                       </div>
-                      <QuotaRing
-                        percentRemaining={firstWin ? firstWin.remainingPercent : provider.remainingPercent}
-                        secondaryPercentRemaining={secondWin ? secondWin.remainingPercent : null}
-                        color={
-                          firstWin ? quotaToneColor(firstWin.remainingPercent, provider.accentHex) : provider.accentHex
-                        }
-                        secondaryColor={
-                          secondWin
-                            ? quotaToneColor(secondWin.remainingPercent, provider.accentHex)
-                            : provider.accentHex
-                        }
+                      <ProviderQuotaRings
+                        entries={ringEntries}
                         available={provider.available}
-                        size={38}
+                        fallbackColor={provider.accentHex}
+                        size={36}
                         strokeWidth={2.75}
-                        label={provider.remainingPercent !== null ? `${provider.remainingPercent}%` : "—"}
                       />
                     </div>
 

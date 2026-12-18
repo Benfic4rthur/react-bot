@@ -4,8 +4,10 @@ import {
   type AgentProviderId,
   type AgentProviderStatus,
   type AgentReasoningEffort,
+  DEFAULT_JOB_REASONING_EFFORT,
   type JobModelOption,
   jobProviderDisplayName,
+  pickLatestProviderModel,
 } from "@openbot/contracts/ipc";
 import type { AgentService } from "../backend/agent-service";
 import { runCauseEffect } from "../backend/effect-boundary";
@@ -53,18 +55,19 @@ function resolveRequestedRuntime(
   fallbackModelId?: string | null,
 ): { model?: string; reasoningEffort?: AgentReasoningEffort } {
   const providerModels = models.filter((entry) => entry.provider === providerId);
-  const chosenModel = requestedModel ? providerModels.find((entry) => entry.id === requestedModel) : undefined;
+  const chosenModel = requestedModel
+    ? providerModels.find((entry) => entry.id === requestedModel)
+    : pickLatestProviderModel(providerId, providerModels);
   const referenceModel =
     chosenModel ?? (fallbackModelId ? providerModels.find((entry) => entry.id === fallbackModelId) : undefined);
   const model = chosenModel ? chosenModel.id : undefined;
-  const reasoningEffort = requestedEffort
-    ? referenceModel
-      ? closestSupportedEffort(requestedEffort, referenceModel.supportedReasoningEfforts)
-      : requestedEffort
-    : undefined;
+  const effectiveEffort = requestedEffort ?? DEFAULT_JOB_REASONING_EFFORT;
+  const reasoningEffort = referenceModel
+    ? closestSupportedEffort(effectiveEffort, referenceModel.supportedReasoningEfforts)
+    : effectiveEffort;
   return {
     ...(model ? { model } : {}),
-    ...(reasoningEffort ? { reasoningEffort } : {}),
+    reasoningEffort,
   };
 }
 
@@ -81,6 +84,7 @@ export function createOpenBotLiveBridge(service: AgentService, folders: AgentFol
         name: model.name,
         defaultReasoningEffort: model.defaultReasoningEffort,
         supportedReasoningEfforts: [...model.supportedReasoningEfforts],
+        ...(model.listing ? { listing: model.listing } : {}),
       }));
     },
 

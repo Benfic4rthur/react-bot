@@ -414,3 +414,57 @@ export function QuotaRing({
     </div>
   );
 }
+
+export interface ProviderQuotaRingEntry {
+  key: string;
+  remainingPercent: number;
+  caption: string;
+  title: string;
+  color: string;
+}
+
+interface ProviderQuotaRingsProps {
+  entries: readonly ProviderQuotaRingEntry[];
+  available: boolean;
+  fallbackColor: string;
+  size?: number;
+  strokeWidth?: number;
+}
+
+export function ProviderQuotaRings({
+  entries,
+  available,
+  fallbackColor,
+  size = 36,
+  strokeWidth = 2.75,
+}: ProviderQuotaRingsProps) {
+  if (entries.length === 0) {
+    return (
+      <QuotaRing
+        percentRemaining={null}
+        color={fallbackColor}
+        available={available}
+        size={size}
+        strokeWidth={strokeWidth}
+        label="—"
+      />
+    );
+  }
+  return (
+    <div className="flex shrink-0 items-center gap-2">
+      {entries.slice(0, 2).map((entry) => (
+        <div key={entry.key} className="flex flex-col items-center gap-0.5" title={entry.title}>
+          <QuotaRing
+            percentRemaining={entry.remainingPercent}
+            color={entry.color}
+            available={available}
+            size={size}
+            strokeWidth={strokeWidth}
+            label={`${entry.remainingPercent}%`}
+          />
+          <span className="text-[10px] font-medium leading-none text-zinc-400">{entry.caption}</span>
+        </div>
+      ))}
+    </div>
+  );
+}

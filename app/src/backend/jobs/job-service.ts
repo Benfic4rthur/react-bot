@@ -290,7 +290,7 @@ export class JobService {
         githubRepoPrivate: project?.githubRepoPrivate ?? null,
         title: project
           ? jobKind === "maintenance"
-            ? `Manutenção · ${project.name}`
+            ? `Manutenção ${project.name}`
             : `Novo trabalho em ${project.name}`
           : jobKind === "maintenance"
             ? "Novo projeto de manutenção"
@@ -501,7 +501,7 @@ export class JobService {
       const nextTitle = hasTask
         ? deriveJobTitle(job.draftTask)
         : job.jobKind === "maintenance"
-          ? `Manutenção · ${project.name}`
+          ? `Manutenção ${project.name}`
           : `Novo trabalho em ${project.name}`;
 
       this.db.updateJob(job.id, {
@@ -744,7 +744,7 @@ export class JobService {
       if (input.saveAsProjectDefault) {
         project = this.db.setProjectAgentConfig(project.id, roleAssignments, roleModelConfigs, now) ?? project;
       }
-      const nextTitle = customTitle || (isIdleMaintenance ? `Manutenção · ${project.name}` : deriveJobTitle(finalTask));
+      const nextTitle = customTitle || (isIdleMaintenance ? `Manutenção ${project.name}` : deriveJobTitle(finalTask));
 
       this.db.updateJob(job.id, {
         projectId: project.id,

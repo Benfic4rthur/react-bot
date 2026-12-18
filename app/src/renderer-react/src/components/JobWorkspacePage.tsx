@@ -132,6 +132,7 @@ export function JobWorkspacePage({
   const [draftTaskInput, setDraftTaskInput] = useState(job.draftTask || job.taskDescription);
   const [jobKind, setJobKind] = useState<JobKind>(job.jobKind);
   const [maintenanceTitle, setMaintenanceTitle] = useState("");
+  const [maintenanceTitleEdited, setMaintenanceTitleEdited] = useState(false);
   const [approvalNote, setApprovalNote] = useState("");
   const [filter, setFilter] = useState<TimelineFilter>("conversation");
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -143,8 +144,7 @@ export function JobWorkspacePage({
 
   useEffect(() => {
     setJobKind(job.jobKind);
-    setMaintenanceTitle("");
-  }, [job.id, job.jobKind]);
+  }, [job.jobKind]);
 
   const statusMeta = STATUS_META[job.status];
   const isFinished = job.status === "approved" || job.status === "completed";
@@ -155,6 +155,15 @@ export function JobWorkspacePage({
   const isInterrupted = job.status === "paused_interrupted" || job.status === "failed";
   const isAwaitingApproval = job.status === "awaiting_approval";
   const selectedFolder = job.draftFolderPath ?? job.projectPath ?? "";
+  const selectedFolderName = job.projectName ?? folderBaseName(selectedFolder);
+  const autoMaintenanceName = selectedFolderName ? `Manutenção ${selectedFolderName}` : "";
+
+  useEffect(() => {
+    if (!maintenanceTitleEdited) {
+      setMaintenanceTitle(autoMaintenanceName);
+    }
+  }, [autoMaintenanceName, maintenanceTitleEdited]);
+
   const unavailableRoles = findUnavailableAssignedRoles(job.roleAssignments, providerStatus);
   const isMaintenanceDraft = jobKind === "maintenance";
   const canConfirm =
@@ -499,19 +508,23 @@ export function JobWorkspacePage({
                     {isMaintenanceDraft ? (
                       <div>
                         <label htmlFor="job-maintenance-title" className="block text-xs font-medium text-zinc-300">
-                          1. Nome do projeto de manutenção (opcional)
+                          1. Nome do projeto de manutenção
                         </label>
                         <input
                           id="job-maintenance-title"
                           type="text"
                           value={maintenanceTitle}
-                          onChange={(event) => setMaintenanceTitle(event.target.value)}
-                          placeholder="Ex.: Manutenção Glint (se vazio, usa o nome da pasta)"
+                          onChange={(event) => {
+                            const nextValue = event.target.value;
+                            setMaintenanceTitle(nextValue);
+                            setMaintenanceTitleEdited(nextValue.trim().length > 0 && nextValue !== autoMaintenanceName);
+                          }}
+                          placeholder="Será preenchido como Manutenção [Nome do Projeto]"
                           className="mt-1.5 h-10 w-full rounded-xl border border-white/[0.09] bg-[#111214] px-3.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-white/25 focus:outline-none"
                         />
                         <p className="mt-1.5 text-[11px] text-zinc-400">
-                          Nenhuma tarefa será iniciada agora. O espaço abre vinculado à pasta para você conversar com o
-                          Orquestrador quando precisar.
+                          Preenchido automaticamente com base na pasta escolhida (você pode alterar se quiser). Nenhuma
+                          tarefa será iniciada agora.
                         </p>
                       </div>
                     ) : (
@@ -1162,4 +1175,11 @@ function matchesFilter(kind: JobTimelineEventKind, filter: TimelineFilter): bool
   if (filter === "review") return kind === "review_report";
   if (filter === "approvals") return kind === "approval_request" || kind === "approval_response";
   return true;
+}
+
+function folderBaseName(folderPath: string): string | null {
+  const trimmed = folderPath.trim().replace(/[\\/]+$/u, "");
+  if (!trimmed) return null;
+  const parts = trimmed.split(/[\\/]/u).filter(Boolean);
+  return parts.at(-1) ?? null;
 }

@@ -730,11 +730,10 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       const opened = await service.confirmJobStart({
         jobId: maint.job.id,
         jobKind: "maintenance",
-        title: "Manutenção Glint",
       });
       expect(opened.job.status).toBe("completed");
       expect(opened.job.jobKind).toBe("maintenance");
-      expect(opened.job.title).toBe("Manutenção Glint");
+      expect(opened.job.title).toBe("Manutenção sample-glint");
       expect(opened.stageRuns).toHaveLength(0);
 
       const projectId = opened.job.projectId;
@@ -757,7 +756,10 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
 
       const natContJob = service.createJob();
       expect(natContJob.job.roleModelConfigs.plan).toEqual({ model: "gpt-6.1-sol", reasoningEffort: "low" });
-      expect(service.getJob(maint.job.id).job.roleModelConfigs.plan).toEqual({ model: null, reasoningEffort: null });
+      expect(service.getJob(maint.job.id).job.roleModelConfigs.plan).toEqual({
+        model: null,
+        reasoningEffort: "medium",
+      });
 
       service.sendMessage({ jobId: maint.job.id, text: "Só acompanhar" });
       await service.waitForIdle(maint.job.id);
