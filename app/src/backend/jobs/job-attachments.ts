@@ -9,9 +9,12 @@ export function saveJobAttachments(
   attachments: readonly JobMessageAttachment[],
   now: Date,
 ): string[] {
-  const folder = join(projectFolder, ...ATTACHMENTS_FOLDER);
-  mkdirSync(folder, { recursive: true });
   excludeFromGit(projectFolder);
+  return saveAttachmentsIn(join(projectFolder, ...ATTACHMENTS_FOLDER), attachments, now);
+}
+
+export function saveAttachmentsIn(folder: string, attachments: readonly JobMessageAttachment[], now: Date): string[] {
+  mkdirSync(folder, { recursive: true });
   const stamp = now.toISOString().replace(/[-:]/gu, "").replace("T", "-").slice(0, 15);
   return attachments.map((attachment) => {
     const path = uniquePath(folder, `${stamp}-${attachment.name}`);
@@ -58,4 +61,10 @@ export function deleteJobAttachments(projectFolder: string, paths: readonly stri
     if (dirname(target) !== folder) continue;
     rmSync(target, { force: true });
   }
+}
+
+export function deleteAttachmentFolder(root: string, folder: string): void {
+  const target = resolve(folder);
+  if (dirname(target) !== resolve(root)) return;
+  rmSync(target, { recursive: true, force: true });
 }

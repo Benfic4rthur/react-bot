@@ -17,6 +17,7 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  Clock,
   FileCode2,
   FolderOpen,
   PanelRight,
@@ -45,7 +46,7 @@ import {
   STATUS_META,
   stageLabel,
 } from "../lib/stage-meta";
-import { usageForTimelineEvent } from "../lib/usage-format";
+import { formatTokens, usageForTimelineEvent } from "../lib/usage-format";
 import { AgentAvatar } from "./AgentAvatar";
 import { AgentRoleConfig, findUnavailableAssignedRoles } from "./AgentRoleConfig";
 import { DeleteJobDialog } from "./DeleteJobDialog";
@@ -57,6 +58,8 @@ import {
   type FilePreviewSource,
   filesFromClipboard,
   JOB_ATTACHMENT_ACCEPT,
+  PROGRESS_MIN_BYTES,
+  ProgressChip,
   SentAttachmentList,
   useJobAttachmentDraft,
 } from "./JobAttachments";
@@ -195,6 +198,10 @@ export function JobWorkspacePage({
   const { job, stageRuns, timeline, changedFiles, testResults, reviews, approvals, providerStatus } = detail;
   const [composerText, setComposerText] = useState("");
   const attachmentDraft = useJobAttachmentDraft();
+  const [sendingAttachments, setSendingAttachments] = useState<{ name: string; size: number } | null>(null);
+  useEffect(() => {
+    if (!busy) setSendingAttachments(null);
+  }, [busy]);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const [draftTaskInput, setDraftTaskInput] = useState(job.draftTask || job.taskDescription);
   const [jobKind, setJobKind] = useState<JobKind>(job.jobKind);
@@ -238,7 +245,6 @@ export function JobWorkspacePage({
   const publishing = job.githubPublishStatus === "publishing";
   const currentRuns = stageRuns.slice(stageRuns.map((run) => run.stage).lastIndexOf("gpt_plan"));
   const isPreStart = job.status === "awaiting_intake" || job.status === "awaiting_confirmation";
-  const canAttach = Boolean(job.projectPath ?? job.draftFolderPath);
   const isInterrupted = job.status === "paused_interrupted" || job.status === "failed";
   const isAwaitingApproval = job.status === "awaiting_approval";
   const selectedFolder = job.draftFolderPath ?? job.projectPath ?? "";
@@ -308,8 +314,15 @@ export function JobWorkspacePage({
     event.preventDefault();
     const trimmed = composerText.trim();
     const attachments = attachmentDraft.attachments;
-    if ((!trimmed && attachments.length === 0) || busy || publishing) return;
+    if ((!trimmed && attachments.length === 0) || busy || publishing || attachmentDraft.reading.length > 0) return;
     setFilter("conversation");
+    const totalSize = attachments.reduce((sum, attachment) => sum + attachment.size, 0);
+    if (totalSize >= PROGRESS_MIN_BYTES) {
+      setSendingAttachments({
+        name: attachments.length === 1 ? (attachments[0]?.name ?? "") : `${attachments.length} anexos`,
+        size: totalSize,
+      });
+    }
     onSendMessage(
       trimmed,
       () => {
@@ -1045,6 +1058,7 @@ export function JobWorkspacePage({
                 activeActor={job.status === "running" ? actorForStage(job.currentStage, job.roleAssignments) : null}
                 activeStageLabel={stageLabel(job.currentStage)}
                 waitingFor={isAwaitingApproval || isAwaitingPlanApproval ? "approval" : "request"}
+                progress={job.status === "running" ? requestProgress(detail) : null}
               />
             )}
             <div className="mx-auto mb-2 flex max-w-3xl flex-wrap items-center justify-between gap-2 px-1 text-xs text-zinc-400">
@@ -1077,10 +1091,10 @@ export function JobWorkspacePage({
             <form
               onSubmit={handleSend}
               onDragOver={(event) => {
-                if (canAttach) event.preventDefault();
+                event.preventDefault();
               }}
               onDrop={(event) => {
-                if (!canAttach || event.dataTransfer.files.length === 0) return;
+                if (event.dataTransfer.files.length === 0) return;
                 event.preventDefault();
                 void attachmentDraft.addFiles(filesFromClipboard(event.dataTransfer));
               }}
@@ -1088,9 +1102,20 @@ export function JobWorkspacePage({
             >
               <DraftAttachmentList
                 attachments={attachmentDraft.attachments}
+                reading={attachmentDraft.reading}
                 onRemove={attachmentDraft.remove}
                 preview={filePreviewApi}
               />
+              {sendingAttachments && (
+                <div className="px-1 pb-2">
+                  <ProgressChip
+                    name={sendingAttachments.name}
+                    loaded={null}
+                    size={sendingAttachments.size}
+                    label="Enviando"
+                  />
+                </div>
+              )}
               <div className="flex items-end gap-2">
                 {isPreStart && (
                   <button
@@ -1116,7 +1141,7 @@ export function JobWorkspacePage({
                   value={composerText}
                   onChange={(event) => setComposerText(event.target.value)}
                   onPaste={(event) => {
-                    if (!canAttach || event.clipboardData.files.length === 0) return;
+                    if (event.clipboardData.files.length === 0) return;
                     event.preventDefault();
                     void attachmentDraft.addFiles(filesFromClipboard(event.clipboardData));
                   }}
@@ -1133,37 +1158,36 @@ export function JobWorkspacePage({
                   }
                   className="max-h-40 min-h-12 min-w-0 flex-1 resize-y bg-transparent px-1 text-sm leading-6 text-zinc-100 placeholder:text-zinc-400 focus:outline-none"
                 />
-                {canAttach && (
-                  <>
-                    <input
-                      ref={attachmentInputRef}
-                      type="file"
-                      multiple
-                      accept={JOB_ATTACHMENT_ACCEPT}
-                      className="hidden"
-                      aria-label="Escolher arquivos para anexar"
-                      onChange={(event) => {
-                        const files = Array.from(event.currentTarget.files ?? []);
-                        event.currentTarget.value = "";
-                        void attachmentDraft.addFiles(files);
-                      }}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => attachmentInputRef.current?.click()}
-                      disabled={busy || publishing}
-                      aria-label="Anexar arquivos"
-                      title="Anexar arquivos (PDF, Word, imagens…). Também dá para arrastar ou colar com Ctrl+V"
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-zinc-300 transition hover:bg-white/[0.08] hover:text-white disabled:opacity-50"
-                    >
-                      <Paperclip className="h-4 w-4" />
-                    </button>
-                  </>
-                )}
+                <input
+                  ref={attachmentInputRef}
+                  type="file"
+                  multiple
+                  accept={JOB_ATTACHMENT_ACCEPT}
+                  className="hidden"
+                  aria-label="Escolher arquivos para anexar"
+                  onChange={(event) => {
+                    const files = Array.from(event.currentTarget.files ?? []);
+                    event.currentTarget.value = "";
+                    void attachmentDraft.addFiles(files);
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => attachmentInputRef.current?.click()}
+                  disabled={busy || publishing}
+                  aria-label="Anexar arquivos"
+                  title="Anexar arquivos (PDF, Word, imagens…). Também dá para arrastar ou colar com Ctrl+V"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-zinc-300 transition hover:bg-white/[0.08] hover:text-white disabled:opacity-50"
+                >
+                  <Paperclip className="h-4 w-4" />
+                </button>
                 <button
                   type="submit"
                   disabled={
-                    busy || publishing || (composerText.trim().length === 0 && attachmentDraft.attachments.length === 0)
+                    busy ||
+                    publishing ||
+                    attachmentDraft.reading.length > 0 ||
+                    (composerText.trim().length === 0 && attachmentDraft.attachments.length === 0)
                   }
                   aria-label="Enviar mensagem"
                   className="flex h-9 shrink-0 items-center gap-1 rounded-xl bg-teal-300 px-3 text-xs font-semibold text-zinc-950 hover:bg-teal-200 disabled:bg-white/10 disabled:text-zinc-400"
@@ -1526,11 +1550,13 @@ function AgentCrewStatus({
   activeActor,
   activeStageLabel,
   waitingFor,
+  progress,
 }: {
   assignments: JobDetail["job"]["roleAssignments"];
   activeActor: ReturnType<typeof actorForStage> | null;
   activeStageLabel: string;
   waitingFor: "approval" | "request";
+  progress: RequestProgress | null;
 }) {
   const crew = [...new Set([assignments.plan, assignments.implement, assignments.review, assignments.evaluate])];
   const working = activeActor !== null && activeActor !== "user";
@@ -1559,6 +1585,50 @@ function AgentCrewStatus({
             ? "Agentes em repouso · aguardando sua decisão"
             : "Agentes em repouso · aguardando seu próximo pedido"}
       </span>
+      {working && progress && <RequestProgressNote progress={progress} />}
     </div>
+  );
+}
+
+interface RequestProgress {
+  startedAt: string;
+  tokens: number;
+}
+
+function requestProgress(detail: JobDetail): RequestProgress | null {
+  const lastRequest = detail.timeline.findLast((event) => event.actor === "user");
+  const startedAt = lastRequest?.createdAt ?? detail.stageRuns[0]?.startedAt;
+  if (!startedAt) return null;
+  const running = new Set(detail.stageRuns.filter((run) => run.status === "running").map((run) => run.id));
+  const since = new Set(detail.stageRuns.filter((run) => run.startedAt >= startedAt).map((run) => run.id));
+  const saved = (detail.stageUsage ?? [])
+    .filter((usage) => since.has(usage.stageRunId) && !running.has(usage.stageRunId))
+    .reduce((sum, usage) => sum + usage.newTokens + usage.outputTokens, 0);
+  const live = detail.liveUsage ? detail.liveUsage.newTokens + detail.liveUsage.outputTokens : 0;
+  return { startedAt, tokens: saved + live };
+}
+
+function RequestProgressNote({ progress }: { progress: RequestProgress }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const seconds = Math.max(0, Math.floor((now - Date.parse(progress.startedAt)) / 1_000));
+  const minutes = Math.floor(seconds / 60);
+  const elapsed =
+    minutes >= 60
+      ? `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}min`
+      : `${minutes}:${String(seconds % 60).padStart(2, "0")}`;
+  return (
+    <span
+      className="ml-auto flex shrink-0 items-center gap-2 tabular-nums text-zinc-300"
+      title="Tempo desde o seu pedido e tokens gastos até agora (entrada nova + resposta)"
+    >
+      <Clock className="h-3.5 w-3.5 text-blue-300" />
+      {elapsed}
+      <span className="text-zinc-600">·</span>
+      {formatTokens(progress.tokens)}
+    </span>
   );
 }

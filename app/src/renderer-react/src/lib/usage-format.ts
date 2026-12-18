@@ -1,4 +1,8 @@
-import type { JobDetail, JobTurnUsage } from "@openbot/contracts/ipc-jobs";
+import { addTurnUsage, type JobDetail, type JobTurnUsage } from "@openbot/contracts/ipc-jobs";
+
+export interface ShownUsage extends JobTurnUsage {
+  durationMs?: number;
+}
 
 const NUMBER = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
 
@@ -20,15 +24,25 @@ export function formatPercent(percent: number): string {
   return `~${Math.round(percent)}%`;
 }
 
-export function usageSummary(usage: JobTurnUsage): string {
+export function formatDuration(ms: number): string {
+  const seconds = Math.max(0, Math.round(ms / 1_000));
+  const minutes = Math.floor(seconds / 60);
+  if (minutes >= 60) return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}min`;
+  if (minutes > 0) return `${minutes} min ${String(seconds % 60).padStart(2, "0")} s`;
+  return `${seconds} s`;
+}
+
+export function usageSummary(usage: ShownUsage): string {
   const parts = [formatTokens(usage.newTokens + usage.outputTokens)];
+  if (usage.durationMs !== undefined) parts.unshift(`Pedido: ${formatDuration(usage.durationMs)}`);
   for (const spend of usage.quota ?? [])
     parts.push(`${formatPercent(spend.percent)} ${quotaWindowName(spend.windowMinutes)}`);
   return parts.join(" · ");
 }
 
-export function usageDetails(usage: JobTurnUsage): string {
+export function usageDetails(usage: ShownUsage): string {
   const lines = [
+    ...(usage.durationMs !== undefined ? ["Total do pedido, somando todas as etapas."] : []),
     `Entrada nova: ${formatTokens(usage.newTokens)}`,
     `Resposta: ${formatTokens(usage.outputTokens)}`,
     `Lidos do cache: ${formatTokens(usage.cachedTokens)} (pesam bem menos na franquia)`,
@@ -43,7 +57,7 @@ export function usageDetails(usage: JobTurnUsage): string {
   return lines.join("\n");
 }
 
-export function usageForTimelineEvent(detail: JobDetail, index: number): JobTurnUsage | null {
+export function usageForTimelineEvent(detail: JobDetail, index: number): ShownUsage | null {
   const { timeline } = detail;
   const event = timeline[index];
   if (!event || event.actor === "user") return null;
@@ -51,6 +65,9 @@ export function usageForTimelineEvent(detail: JobDetail, index: number): JobTurn
   const runId = event.metadata.stageRunId;
   if (event.kind === "stage_completed") return typeof runId === "string" ? (byRun.get(runId) ?? null) : null;
   if (event.kind === "agent_message" || event.kind === "system_notice") {
+    if (detail.job.status !== "running" && isLastReplyOfRequest(timeline, index)) {
+      return requestTotal(detail, event.createdAt, byRun);
+    }
     for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
       const previous = timeline[cursor];
       if (!previous || previous.kind === "user_message") return null;
@@ -64,20 +81,26 @@ export function usageForTimelineEvent(detail: JobDetail, index: number): JobTurn
   return null;
 }
 
-function requestTotal(detail: JobDetail, until: string, byRun: ReadonlyMap<string, JobTurnUsage>): JobTurnUsage | null {
+function isLastReplyOfRequest(timeline: JobDetail["timeline"], index: number): boolean {
+  for (const later of timeline.slice(index + 1)) {
+    if (later.actor === "user") return true;
+    if (later.kind === "agent_message" || later.kind === "system_notice" || later.kind === "approval_request")
+      return false;
+  }
+  return true;
+}
+
+function requestTotal(detail: JobDetail, until: string, byRun: ReadonlyMap<string, JobTurnUsage>): ShownUsage | null {
   const runs = detail.stageRuns.filter((run) => run.startedAt <= until);
   const start = runs.map((run) => run.stage).lastIndexOf("gpt_plan");
-  const used = runs
-    .slice(Math.max(0, start))
+  const requestRuns = runs.slice(Math.max(0, start));
+  const total = requestRuns
     .map((run) => byRun.get(run.id))
-    .filter((usage): usage is JobTurnUsage => usage !== undefined);
-  const first = used[0];
-  if (!first) return null;
-  return {
-    providerId: first.providerId,
-    newTokens: used.reduce((sum, usage) => sum + usage.newTokens, 0),
-    cachedTokens: used.reduce((sum, usage) => sum + usage.cachedTokens, 0),
-    outputTokens: used.reduce((sum, usage) => sum + usage.outputTokens, 0),
-    quota: null,
-  };
+    .filter((usage): usage is JobTurnUsage => usage !== undefined)
+    .reduce<JobTurnUsage | null>((sum, usage) => addTurnUsage(sum, usage), null);
+  const firstRun = requestRuns[0];
+  if (!total || !firstRun) return null;
+  const request = detail.timeline.findLast((item) => item.actor === "user" && item.createdAt <= firstRun.startedAt);
+  const startedAt = Date.parse(request?.createdAt ?? firstRun.startedAt);
+  return { ...total, durationMs: Date.parse(until) - startedAt };
 }

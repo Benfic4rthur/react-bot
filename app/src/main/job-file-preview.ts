@@ -34,11 +34,12 @@ type FileLoad = LoadedFile | { failed: "missing" | "blocked"; name: string };
 
 export interface JobFilePreviewDeps {
   folderOf: (jobId: string) => string | null;
+  attachmentFolderOf: (jobId: string) => string;
   openPath: (path: string) => Promise<string>;
 }
 
 export function previewJobFile(source: JobFileSource, deps: JobFilePreviewDeps): JobFilePreview {
-  const loaded = loadFile(source, deps.folderOf);
+  const loaded = loadFile(source, deps);
   if ("failed" in loaded) return emptyPreview(loaded.name, loaded.failed);
   const { name, bytes } = loaded;
   const extension = extname(name).slice(1).toLowerCase();
@@ -66,12 +67,12 @@ export async function openJobFileExternally(
   deps: JobFilePreviewDeps,
 ): Promise<OpenJobLinkResult> {
   if (source.target) {
-    const path = projectPath(source.jobId, source.target, deps.folderOf);
+    const path = projectPath(source.jobId, source.target, deps);
     if (!path) return "blocked";
     if (kindOf(path) !== "file") return "missing";
     return (await deps.openPath(path)) ? "blocked" : "opened";
   }
-  const loaded = loadFile(source, deps.folderOf);
+  const loaded = loadFile(source, deps);
   if ("failed" in loaded) return loaded.failed;
   const folder = join(tmpdir(), "reactbot-anexos", randomUUID());
   mkdirSync(folder, { recursive: true });
@@ -84,9 +85,9 @@ export function releaseJobFilePreview(pageUrl: string): void {
   filePreviewPages.release(pageUrl);
 }
 
-function loadFile(source: JobFileSource, folderOf: (jobId: string) => string | null): FileLoad {
+function loadFile(source: JobFileSource, deps: JobFilePreviewDeps): FileLoad {
   if (source.target) {
-    const path = projectPath(source.jobId, source.target, folderOf);
+    const path = projectPath(source.jobId, source.target, deps);
     const name = basename(source.target);
     if (!path) return { failed: "blocked", name };
     if (kindOf(path) !== "file") return { failed: "missing", name };
@@ -100,11 +101,13 @@ function loadFile(source: JobFileSource, folderOf: (jobId: string) => string | n
   return { name, bytes };
 }
 
-function projectPath(jobId: string, target: string, folderOf: (jobId: string) => string | null): string | null {
-  const folder = folderOf(jobId);
+function projectPath(jobId: string, target: string, deps: JobFilePreviewDeps): string | null {
+  const raw = linkPath(target);
+  const attachments = resolve(deps.attachmentFolderOf(jobId));
+  if (isAbsolute(raw) && isInside(attachments, resolve(raw))) return resolve(raw);
+  const folder = deps.folderOf(jobId);
   if (!folder) return null;
   const root = resolve(folder);
-  const raw = linkPath(target);
   const path = isAbsolute(raw) ? resolve(raw) : resolve(root, raw);
   return isInside(root, path) ? path : null;
 }

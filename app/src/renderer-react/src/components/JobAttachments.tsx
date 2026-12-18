@@ -20,8 +20,18 @@ export interface DraftAttachment extends JobMessageAttachment {
   previewUrl: string | null;
 }
 
+export interface ReadingAttachment {
+  id: string;
+  name: string;
+  size: number;
+  loaded: number;
+}
+
+export const PROGRESS_MIN_BYTES = 5 * 1024 * 1024;
+
 export function useJobAttachmentDraft() {
   const [attachments, setAttachments] = useState<DraftAttachment[]>([]);
+  const [reading, setReading] = useState<ReadingAttachment[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   async function addFiles(files: readonly File[]) {
@@ -37,10 +47,17 @@ export function useJobAttachmentDraft() {
         setError(`${name} passa de 60 MB.`);
         continue;
       }
-      const dataUrl = await readAsDataUrl(file);
+      const id = crypto.randomUUID();
+      const tracked = file.size >= PROGRESS_MIN_BYTES;
+      if (tracked) setReading((current) => [...current, { id, name, size: file.size, loaded: 0 }]);
+      const dataUrl = await readAsDataUrl(file, (loaded) => {
+        if (tracked) setReading((current) => current.map((item) => (item.id === id ? { ...item, loaded } : item)));
+      }).finally(() => {
+        if (tracked) setReading((current) => current.filter((item) => item.id !== id));
+      });
       const dataBase64 = dataUrl.slice(dataUrl.indexOf(",") + 1);
       accepted.push({
-        id: crypto.randomUUID(),
+        id,
         name,
         dataBase64,
         size: file.size,
@@ -59,6 +76,7 @@ export function useJobAttachmentDraft() {
 
   return {
     attachments,
+    reading,
     error,
     addFiles,
     remove: (id: string) => setAttachments((current) => current.filter((item) => item.id !== id)),
@@ -85,15 +103,17 @@ interface OpenPreview {
 
 export function DraftAttachmentList({
   attachments,
+  reading = [],
   onRemove,
   preview,
 }: {
   attachments: readonly DraftAttachment[];
+  reading?: readonly ReadingAttachment[];
   onRemove: (id: string) => void;
   preview?: FilePreviewApi;
 }) {
   const [open, setOpen] = useState<OpenPreview | null>(null);
-  if (attachments.length === 0) return null;
+  if (attachments.length === 0 && reading.length === 0) return null;
   const show = (attachment: DraftAttachment) =>
     setOpen({
       name: attachment.name,
@@ -139,8 +159,53 @@ export function DraftAttachmentList({
           </span>
         ),
       )}
+      {reading.map((item) => (
+        <ProgressChip key={item.id} name={item.name} loaded={item.loaded} size={item.size} label="Lendo" />
+      ))}
       {open && <FilePreviewDialog preview={open} api={preview} onClose={() => setOpen(null)} />}
     </div>
+  );
+}
+
+export function ProgressChip({
+  name,
+  loaded,
+  size,
+  label,
+}: {
+  name: string;
+  loaded: number | null;
+  size: number;
+  label: string;
+}) {
+  const percent = loaded === null || size === 0 ? null : Math.min(100, Math.round((loaded / size) * 100));
+  return (
+    <span
+      role="progressbar"
+      aria-label={`${label} ${name}`}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={percent ?? undefined}
+      className="inline-flex w-[260px] flex-col gap-1 rounded-lg border border-sky-300/25 bg-[#1c2128] px-2 py-1.5 text-xs text-zinc-200"
+    >
+      <span className="flex items-center gap-1.5">
+        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-sky-300" />
+        <span className="min-w-0 flex-1 truncate">{name}</span>
+        <span className="shrink-0 tabular-nums text-zinc-400">
+          {percent === null ? `${label}…` : `${formatSize(loaded ?? 0)} de ${formatSize(size)}`}
+        </span>
+      </span>
+      <span className="relative h-1 overflow-hidden rounded-full bg-white/[0.08]">
+        {percent === null ? (
+          <span className="absolute inset-y-0 left-0 w-1/3 animate-pulse rounded-full bg-sky-300/70" />
+        ) : (
+          <span
+            className="absolute inset-y-0 left-0 rounded-full bg-sky-300 transition-[width]"
+            style={{ width: `${percent}%` }}
+          />
+        )}
+      </span>
+    </span>
   );
 }
 
@@ -409,9 +474,10 @@ function attachmentName(file: File): string {
   return `imagem-colada.${extension}`;
 }
 
-function readAsDataUrl(file: File): Promise<string> {
+function readAsDataUrl(file: File, onProgress: (loaded: number) => void): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
+    reader.onprogress = (event) => onProgress(event.loaded);
     reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
     reader.onerror = () => reject(reader.error ?? new Error(`Não foi possível ler ${file.name}.`));
     reader.readAsDataURL(file);

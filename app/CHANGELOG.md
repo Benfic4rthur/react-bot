@@ -6,6 +6,19 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.31] - 2026-12-18
+
+### Added
+
+- Barra de progresso nos anexos grandes (5 MB ou mais): mostra quanto já foi lido de cada arquivo e, depois, "Enviando…" até o envio terminar. O botão de enviar espera a leitura acabar.
+- Tempo desde o seu pedido e tokens gastos até agora, ao vivo, na faixa dos robôs perto da caixa de texto, enquanto o agente trabalha.
+- A última resposta de cada pedido mostra, ao lado do Ouvir, o total do pedido: tempo, tokens e o gasto da franquia de 5h e da semanal.
+- Dá para anexar arquivos antes de escolher a pasta do trabalho. Esses anexos ficam numa pasta do próprio app, uma por trabalho, e são apagados junto com o trabalho.
+
+### Changed
+
+- A contagem "Gastando agora" saiu de baixo do robô na faixa azul e foi para a faixa dos robôs.
+
 ## [0.91.30] - 2026-12-18
 
 ### Fixed

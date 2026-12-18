@@ -1,7 +1,6 @@
 import type { JobDetail, JobTimelineEvent, JobTurnUsage } from "@openbot/contracts/ipc-jobs";
 import { Check, ChevronRight } from "lucide-react";
 import { actorForStage, providerLabel } from "../lib/stage-meta";
-import { formatTokens } from "../lib/usage-format";
 import { AgentAvatar } from "./AgentAvatar";
 import { UsageNote } from "./UsageNote";
 
@@ -41,11 +40,6 @@ export function JobActivity({ detail }: { detail: JobDetail }) {
         {role} · {providerLabel(actor)}
       </p>
       <p className="line-clamp-2 px-5 text-sm text-teal-200">{action}…</p>
-      {detail.liveUsage && detail.liveUsage.stage === stage && (
-        <p className="text-xs tabular-nums text-zinc-400">
-          Gastando agora: {formatTokens(detail.liveUsage.newTokens + detail.liveUsage.outputTokens)}
-        </p>
-      )}
     </div>
   );
 }

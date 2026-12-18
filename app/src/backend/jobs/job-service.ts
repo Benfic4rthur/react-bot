@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { realpath, stat } from "node:fs/promises";
-import { basename, parse, resolve } from "node:path";
+import { basename, dirname, join, parse, resolve } from "node:path";
 import { promisify } from "node:util";
 import { folderInside } from "@openbot/contracts/ipc";
 import {
@@ -39,7 +39,13 @@ import {
   type SetProjectGitHubRepoInput,
   splitJobMessageAttachments,
 } from "@openbot/contracts/ipc-jobs";
-import { deleteJobAttachments, saveJobAttachments, withAttachmentList } from "./job-attachments";
+import {
+  deleteAttachmentFolder,
+  deleteJobAttachments,
+  saveAttachmentsIn,
+  saveJobAttachments,
+  withAttachmentList,
+} from "./job-attachments";
 import { JobDatabase } from "./job-database";
 import { type JobStageContext, type JobStageExecutor, LocalSandboxStageExecutor } from "./job-executor";
 import { JobUsageStore } from "./job-usage-store";
@@ -73,6 +79,7 @@ export class JobService {
   readonly #liveExecutor: JobStageExecutor | null;
   readonly #maxRevisionRounds: number;
   readonly #now: () => string;
+  readonly #attachmentRoot: string;
   readonly #listeners = new Set<(event: JobPushEvent) => void>();
   readonly #activeRuns = new Map<string, { abort: AbortController; promise: Promise<void> }>();
   #disposed = false;
@@ -81,6 +88,7 @@ export class JobService {
 
   constructor(options: JobServiceOptions) {
     this.db = new JobDatabase(options.dbPath);
+    this.#attachmentRoot = join(dirname(resolve(options.dbPath)), "reactbot-anexos");
     this.#usage = new JobUsageStore(this.db.db);
     this.#protectedRoots = (options.protectedRoots ?? []).map((entry) => resolve(entry));
     this.#defaultExecutionMode = options.defaultExecutionMode ?? "local_sandbox";
@@ -88,6 +96,10 @@ export class JobService {
     this.#liveExecutor = options.liveExecutor ?? null;
     this.#maxRevisionRounds = options.maxRevisionRounds ?? DEFAULT_MAX_REVISION_ROUNDS;
     this.#now = options.now ?? (() => new Date().toISOString());
+  }
+
+  attachmentFolderFor(jobId: string): string {
+    return join(this.#attachmentRoot, jobId);
   }
 
   subscribe(listener: (event: JobPushEvent) => void): () => void {
@@ -608,13 +620,12 @@ export class JobService {
     const now = this.#now();
     const attachments = input.attachments ?? [];
     const attachmentFolder = job.projectPath ?? job.draftFolderPath;
-    if (attachments.length > 0 && !attachmentFolder) {
-      throw new Error("Escolha a pasta do trabalho antes de anexar arquivos.");
-    }
     const attachmentPaths =
-      attachments.length > 0 && attachmentFolder
-        ? saveJobAttachments(attachmentFolder, attachments, new Date(now))
-        : [];
+      attachments.length === 0
+        ? []
+        : attachmentFolder
+          ? saveJobAttachments(attachmentFolder, attachments, new Date(now))
+          : saveAttachmentsIn(this.attachmentFolderFor(job.id), attachments, new Date(now));
     const text = withAttachmentList(input.text.trim(), attachmentPaths);
     if (!text) throw new Error("Escreva uma mensagem antes de enviar.");
     const coordinatorId = job.roleAssignments.plan;
@@ -1147,6 +1158,7 @@ export class JobService {
     this.db.deleteJob(jobId);
     const folder = job?.projectPath ?? job?.draftFolderPath;
     if (folder) deleteJobAttachments(folder, attachmentPaths);
+    deleteAttachmentFolder(this.#attachmentRoot, this.attachmentFolderFor(jobId));
     this.#emit({ type: "workspace-updated", jobId });
   }
 

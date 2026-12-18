@@ -173,10 +173,18 @@ export function jobIpcHandlers({
       }),
       readJobImage: payloadHandler(parseOpenJobLinkInput, (input) => readJobImage(input, jobFolder)),
       previewJobFile: payloadHandler(parseJobFileSource, (source) =>
-        previewJobFile(source, { folderOf: jobFolder, openPath: shell.openPath }),
+        previewJobFile(source, {
+          folderOf: jobFolder,
+          attachmentFolderOf: (id) => jobs.attachmentFolderFor(id),
+          openPath: shell.openPath,
+        }),
       ),
       openJobFileExternally: payloadHandler(parseJobFileSource, (source) =>
-        openJobFileExternally(source, { folderOf: jobFolder, openPath: shell.openPath }),
+        openJobFileExternally(source, {
+          folderOf: jobFolder,
+          attachmentFolderOf: (id) => jobs.attachmentFolderFor(id),
+          openPath: shell.openPath,
+        }),
       ),
       releaseJobFilePreview: payloadHandler(parseFilePreviewUrl, (url) => releaseJobFilePreview(url)),
       getSpeechState: payloadHandler(parseReaderVoice, (voice) => requireReader(readerSpeech).getState(voice)),
