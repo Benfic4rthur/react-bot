@@ -6,6 +6,13 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.34] - 2026-12-18
+
+### Added
+
+- Prévia de sites locais ao lado da conversa: ao clicar num endereço como http://localhost:5173 ou http://127.0.0.1:8080 na resposta, a página abre num painel à direita, com Recarregar, "Abrir no navegador externo" e Fechar. Quando um agente responde com um endereço local, a prévia abre sozinha.
+- Os agentes agora sabem que, se você pedir para ver o resultado de um site, devem iniciar o servidor local e escrever o endereço completo na resposta.
+
 ## [0.91.33] - 2026-12-18
 
 ### Added

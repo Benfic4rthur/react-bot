@@ -41,6 +41,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDictation } from "../lib/dictation";
 import type { GitHubConnectorRepository, GitHubConnectorStatus } from "../lib/github-api";
 import { resolveDesktopJobsApi } from "../lib/jobs-api";
+import { previewUrlFor } from "../lib/preview-url";
 import { useReaderPlayer } from "../lib/reader-player";
 import {
   actorForStage,
@@ -68,6 +69,7 @@ import {
   useJobAttachmentDraft,
 } from "./JobAttachments";
 import { MarkdownMessage } from "./MarkdownMessage";
+import { PreviewPanel } from "./PreviewPanel";
 import { ReplyActions } from "./ReplyActions";
 import { TimelineItem } from "./TimelineItem";
 import { UpdateHeaderControl } from "./UpdateHeaderControl";
@@ -174,13 +176,41 @@ export function JobWorkspacePage({
   onOpenGitHubRepo,
 }: JobWorkspacePageProps) {
   const reader = useReaderPlayer();
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const openPreview = useCallback((target: string) => {
+    const url = previewUrlFor(target);
+    if (!url) return false;
+    setPreviewUrl(url);
+    return true;
+  }, []);
+  const openPreviewExternally = useCallback(
+    (url: string) =>
+      void resolveDesktopJobsApi()
+        ?.openJobLink?.({ jobId: detail.job.id, target: url })
+        .catch(() => undefined),
+    [detail.job.id],
+  );
+  const seenTimeline = useRef(detail.timeline.length);
+  useEffect(() => {
+    const fresh = detail.timeline.slice(seenTimeline.current);
+    seenTimeline.current = detail.timeline.length;
+    for (const event of fresh.toReversed()) {
+      if (event.actor === "user") continue;
+      const url = firstLocalUrl(event.body);
+      if (url) {
+        openPreview(url);
+        return;
+      }
+    }
+  }, [detail.timeline, openPreview]);
   const openLink = useCallback(
     async (target: string): Promise<OpenJobLinkResult> => {
+      if (openPreview(target)) return "opened";
       const api = resolveDesktopJobsApi();
       if (!api?.openJobLink) return "blocked";
       return api.openJobLink({ jobId: detail.job.id, target });
     },
-    [detail.job.id],
+    [detail.job.id, openPreview],
   );
   const filePreviewApi = useMemo((): FilePreviewApi | undefined => {
     const api = resolveDesktopJobsApi();
@@ -536,7 +566,9 @@ export function JobWorkspacePage({
         </ol>
       </nav>
 
-      <div className={`grid min-h-0 flex-1 grid-cols-1 ${showDetails ? "md:grid-cols-[1fr_360px]" : ""}`}>
+      <div
+        className={`grid min-h-0 flex-1 grid-cols-1 ${previewUrl ? "md:grid-cols-[minmax(380px,1fr)_minmax(420px,1.1fr)]" : showDetails ? "md:grid-cols-[1fr_360px]" : ""}`}
+      >
         <div className="flex min-h-0 flex-col">
           <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3 px-5 pt-3 text-xs">
             <div className="flex items-center gap-2">
@@ -1276,7 +1308,10 @@ export function JobWorkspacePage({
           </div>
         </div>
 
-        {showDetails && (
+        {previewUrl ? (
+          <PreviewPanel url={previewUrl} onOpenExternally={openPreviewExternally} onClose={() => setPreviewUrl(null)} />
+        ) : null}
+        {showDetails && !previewUrl && (
           <aside
             aria-label="Detalhes do trabalho"
             className="hidden min-h-0 flex-col gap-3.5 overflow-y-auto border-l border-white/[0.07] bg-[#131417] p-4 md:flex"
@@ -1681,4 +1716,12 @@ function RequestProgressNote({ progress }: { progress: RequestProgress }) {
       {formatTokens(progress.tokens)}
     </span>
   );
+}
+
+const LOCAL_URL =
+  /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|[a-z0-9-]+\.localhost)(?::\d{2,5})?(?:\/[^\s)\]>"'`]*)?/iu;
+
+function firstLocalUrl(text: string): string | null {
+  const match = LOCAL_URL.exec(text);
+  return match ? match[0].replace(/[.,;:!?]+$/u, "") : null;
 }

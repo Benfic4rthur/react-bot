@@ -592,6 +592,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         `Tarefa confirmada pelo usuário: ${ctx.job.taskDescription}`,
         `Investigue apenas a pasta acima (sem alterar arquivos ainda). Converse com o usuário em português para alinhar o que precisa ser feito: se houver dúvida, ambiguidade ou mais de um caminho, faça perguntas objetivas e sugira opções. Quando o escopo estiver claro, apresente um plano objetivo de implementação e testes. A execução ficará pausada aguardando o usuário responder para ajustar o plano ou clicar em "Aprovar plano e enviar para implementação".`,
         `Se o pedido for apenas uma pergunta, análise, explicação, checagem, acompanhamento ou cadastro para manutenção futura, comece a sua mensagem final com a linha exata "${NOTHING_TO_DO_MARKER}" e, na linha seguinte, responda diretamente ao usuário em português com os resultados (ou uma pergunta se faltar contexto). Não implemente, não sugira que já alterou arquivos e não proponha plano nem peça aprovação para ajustes extras que o usuário não pediu (se notar algo desatualizado, apenas mencione como observação).`,
+        PREVIEW_HINT,
       ]
         .filter(Boolean)
         .join("\n"),
@@ -632,6 +633,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         `Plano aprovado:\n${ctx.planSummary}`,
         correctionBlock,
         `Implemente as mudanças na pasta do projeto, execute os testes pertinentes e resuma arquivos alterados e resultados dos testes. Comece com uma frase curta explicando o que fez e o resultado.`,
+        PREVIEW_HINT,
       ]
         .filter(Boolean)
         .join("\n"),
@@ -784,6 +786,8 @@ function firstLine(text: string, fallback: string): string {
 }
 
 export const NOTHING_TO_DO_MARKER = "NADA A FAZER";
+const PREVIEW_HINT =
+  "Se o usuário pedir para ver o resultado (por exemplo um site ou uma tela web), inicie o servidor local do projeto em segundo plano, deixe-o rodando e escreva na resposta o endereço completo, como http://localhost:5173. O ReactBot abre esse endereço numa prévia ao lado da conversa.";
 
 const STANDALONE_NOTHING_TO_DO_LINE = /^[\s*`'"_#-]*NADA A FAZER[\s*`'"_.:!-]*$/iu;
 const INLINE_NOTHING_TO_DO_PREFIX = /^[\s*`'"_]*NADA A FAZER[\s*`'"_]*[:—–-]\s*(.+)$/iu;

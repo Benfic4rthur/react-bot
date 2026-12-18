@@ -6,6 +6,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.91.34",
+    date: "18/12/2026",
+    items: [
+      "Prévia de sites: quando a resposta traz um endereço local (como http://localhost:5173), a página abre num painel ao lado da conversa.",
+      "No painel dá para recarregar, abrir no navegador de verdade ou fechar.",
+    ],
+  },
+  {
     version: "0.91.33",
     date: "18/12/2026",
     items: [
