@@ -14,9 +14,14 @@ import {
 import type { CauseCode } from "@openbot/telemetry";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import type { AgentService } from "../backend/agent-service";
-import type { AgentFolders } from "./agent-folders";
-import { createOpenBotLiveBridge } from "./jobs-openbot-bridge";
+import type { FailureSignal } from "../backend/agent/failure-signal";
+import {
+  createOpenBotLiveBridge,
+  type LiveBridgeAgentFolders,
+  type LiveBridgeAgentService,
+} from "./jobs-openbot-bridge";
+
+type BridgeListener = ((event: AgentEvent) => void) | ((failure: FailureSignal) => void);
 
 function createFakeEnvironment(options?: {
   folderOutcome?: "added" | "refused";
@@ -116,7 +121,7 @@ function createFakeEnvironment(options?: {
       off: false,
       version: "0.178.0",
       message: null,
-    } as AgentProviderStatus,
+    },
     {
       id: "claude",
       displayName: "Claude",
@@ -124,7 +129,7 @@ function createFakeEnvironment(options?: {
       off: false,
       version: "2.1.0",
       message: null,
-    } as AgentProviderStatus,
+    },
     {
       id: "antigravity",
       displayName: "Antigravity",
@@ -132,10 +137,10 @@ function createFakeEnvironment(options?: {
       off: false,
       version: "1.6.0",
       message: null,
-    } as AgentProviderStatus,
+    },
   ];
 
-  const service = {
+  const service: LiveBridgeAgentService = {
     getStatus: () => ({ providers }),
     getRuntimeSnapshot: () => currentRuntime,
     getUsage: (agentId?: string) =>
@@ -175,24 +180,13 @@ function createFakeEnvironment(options?: {
     },
     listModels: () => [...models],
     listAgents: () => [...agents],
-    createAgent: () => {
-      callOrder.push("createAgent");
-      return Effect.fail(new Error("Initial message is required."));
-    },
-    createAgentProfile: (input: {
-      name: string;
-      description?: string;
-      avatarSeed: string;
-      provider?: string;
-      model?: string;
-      reasoningEffort?: string;
-    }) => {
+    createAgentProfile: (input: Parameters<LiveBridgeAgentService["createAgentProfile"]>[0]) => {
       callOrder.push("createAgentProfile");
       if (!isAvatarSeed(input.avatarSeed)) {
-        return Effect.fail(new Error("Invalid avatar seed."));
+        return Effect.fail(lifecycleFailure("Invalid avatar seed."));
       }
       if ((input.description ?? "").length > INPUT_LIMITS.agentDescription) {
-        return Effect.fail(new Error("Agent description is too long."));
+        return Effect.fail(lifecycleFailure("Agent description is too long."));
       }
       createdInputs.push({ ...input });
       const id = `agent_${agents.length + 1}`;
@@ -202,22 +196,33 @@ function createFakeEnvironment(options?: {
         provider: input.provider ?? "codex",
         model: input.model ?? "gpt-6.3-astra",
         reasoningEffort: input.reasoningEffort ?? "high",
-      } as AgentSummary;
+        title: "",
+        description: input.description ?? "",
+        notifications: false,
+        threadId: null,
+        workspacePath: "",
+        preview: "",
+        updatedAt: null,
+        avatarSeed: input.avatarSeed,
+        avatarHue: null,
+        avatarUrl: null,
+      } satisfies AgentSummary;
       agents.push(summary);
       messagesByAgent.set(id, []);
       return Effect.succeed(summary);
     },
-    updateAgent: (input: { agentId: string; model?: string; reasoningEffort?: string }) => {
+    updateAgent: (input: Parameters<LiveBridgeAgentService["updateAgent"]>[0]) => {
       callOrder.push("updateAgent");
       updatedInputs.push({ ...input });
       const existing = agents.find((entry) => entry.id === input.agentId);
       if (existing) {
         if (input.model) existing.model = input.model;
         if (input.reasoningEffort) {
-          existing.reasoningEffort = input.reasoningEffort as AgentSummary["reasoningEffort"];
+          existing.reasoningEffort = input.reasoningEffort;
         }
       }
-      return Effect.succeed(existing as AgentSummary);
+      if (!existing) throw new Error(`Unknown agent ${input.agentId}`);
+      return Effect.succeed(existing);
     },
     readConversation: (agentId: string) =>
       Effect.succeed({
@@ -226,7 +231,7 @@ function createFakeEnvironment(options?: {
         activeTurnId: null,
         revision: 1,
         messages: [...(messagesByAgent.get(agentId) ?? [])],
-      } as ConversationSnapshot),
+      }),
     sendMessage: (input: { agentId: string; text: string }) => {
       callOrder.push("sendMessage");
       sentPrompts.push(input);
@@ -242,7 +247,8 @@ function createFakeEnvironment(options?: {
         author: "user",
         text: input.text,
         createdAt: new Date().toISOString(),
-      } as ConversationSnapshot["messages"][number]);
+        status: "completed",
+      });
       if (shouldFailThisSend && options?.holdOnSend) {
         queuedByAgent.set(input.agentId, [...(queuedByAgent.get(input.agentId) ?? []), deliveryId]);
         if (options.runtimeSnapshotAfterTurn) {
@@ -258,7 +264,7 @@ function createFakeEnvironment(options?: {
           emitter.emit("event", {
             type: "usage-changed",
             usage: options.emitUsageChanged,
-          } as AgentEvent);
+          });
         }
         if (shouldFailThisSend && options?.failureCause) {
           emitter.emit("failure", {
@@ -275,7 +281,7 @@ function createFakeEnvironment(options?: {
             agentId: input.agentId,
             code: "turn_error",
             message: options.errorMessage,
-          } as AgentEvent);
+          });
         }
         const effectiveStatus = shouldFailThisSend ? (options?.turnStatus ?? "completed") : "completed";
         if (effectiveStatus === "completed") {
@@ -289,7 +295,8 @@ function createFakeEnvironment(options?: {
               text: reply.text,
               ...(reply.itemType ? { itemType: reply.itemType } : {}),
               createdAt: new Date().toISOString(),
-            } as ConversationSnapshot["messages"][number]);
+              status: "completed",
+            });
           });
         } else if (options?.requeueOnTurnEnd) {
           queuedByAgent.set(input.agentId, [...(queuedByAgent.get(input.agentId) ?? []), deliveryId]);
@@ -299,7 +306,7 @@ function createFakeEnvironment(options?: {
               agentId: input.agentId,
               deliveries: [{ id: deliveryId, status: "queued" }],
             },
-          } as AgentEvent);
+          });
         }
         if (shouldFailThisSend && options?.runtimeSnapshotAfterTurn) {
           currentRuntime = { ...currentRuntime, ...options.runtimeSnapshotAfterTurn };
@@ -310,7 +317,7 @@ function createFakeEnvironment(options?: {
           threadId: "thread_1",
           turnId: `turn_${sendCount}`,
           status: effectiveStatus,
-        } as AgentEvent);
+        });
         if (shouldFailThisSend && options?.emitUsageLimitAfterMs) {
           const { delayMs, resetsAt, provider } = options.emitUsageLimitAfterMs;
           setTimeout(() => {
@@ -320,7 +327,7 @@ function createFakeEnvironment(options?: {
               provider: provider ?? "codex",
               resetsAt,
               agentCount: 1,
-            } as AgentEvent);
+            });
           }, delayMs);
         }
       });
@@ -329,11 +336,11 @@ function createFakeEnvironment(options?: {
         deliveries: [{ id: deliveryId, recipientAgentId: input.agentId, status: "starting" as const, position: null }],
       });
     },
-    on: (event: string, listener: (...args: unknown[]) => void) => emitter.on(event, listener),
-    off: (event: string, listener: (...args: unknown[]) => void) => emitter.off(event, listener),
-  } as unknown as AgentService;
+    on: (event: "event" | "failure", listener: BridgeListener) => emitter.on(event, listener),
+    off: (event: "event" | "failure", listener: BridgeListener) => emitter.off(event, listener),
+  };
 
-  const folders = {
+  const folders: LiveBridgeAgentFolders = {
     add: async (agentId: string, path: string) => {
       callOrder.push(`folders.add:${agentId}:${path}`);
       if (options?.folderOutcome === "refused") {
@@ -351,7 +358,7 @@ function createFakeEnvironment(options?: {
         list: { workspace: path, shared: path, folders: [{ path, found: true }], excluded: [] },
       };
     },
-  } as unknown as AgentFolders;
+  };
 
   return {
     service,
@@ -834,3 +841,11 @@ describe("createOpenBotLiveBridge", () => {
     expect(result.replyText).toBe("NADA A FAZER\nA última versão local é v0.3.227.");
   });
 });
+
+class FakeLifecycleFailure extends Error {
+  override readonly cause: unknown = undefined;
+}
+
+function lifecycleFailure(message: string): FakeLifecycleFailure {
+  return new FakeLifecycleFailure(message);
+}

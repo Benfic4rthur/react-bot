@@ -9,6 +9,7 @@ import {
   type AgentProviderStatus,
   type AgentReasoningEffort,
   type AgentRuntimeSnapshot,
+  type AgentSummary,
   CONVERSATION_PLAN_ITEM_TYPE,
   CONVERSATION_SUBAGENTS_ITEM_TYPE,
   DEFAULT_JOB_REASONING_EFFORT,
@@ -19,12 +20,39 @@ import {
   usageQuotaForModel,
 } from "@openbot/contracts/ipc";
 import type { CauseCode } from "@openbot/telemetry";
+import type { Effect } from "effect";
 import type { FailureSignal } from "../backend/agent/failure-signal";
 import { isUsageLimitDiagnostic } from "../backend/agent/provider-diagnostics";
 import type { AgentService } from "../backend/agent-service";
 import { runCauseEffect } from "../backend/effect-boundary";
 import type { OpenBotLiveBridge } from "../backend/jobs/job-executor";
 import type { AgentFolders } from "./agent-folders";
+
+export interface LiveBridgeAgentService
+  extends Pick<
+    AgentService,
+    | "getRuntimeSnapshot"
+    | "getUsage"
+    | "listQueue"
+    | "cancelQueuedMessage"
+    | "deleteAgent"
+    | "listModels"
+    | "listAgents"
+    | "updateAgent"
+    | "readConversation"
+    | "sendMessage"
+  > {
+  getStatus(): { providers?: AgentProviderStatus[] | undefined };
+  createAgentProfile(
+    input: Parameters<AgentService["createAgentProfile"]>[0],
+  ): Effect.Effect<AgentSummary, { readonly cause: unknown }>;
+  on(event: "event", listener: (event: AgentEvent) => void): unknown;
+  on(event: "failure", listener: (failure: FailureSignal) => void): unknown;
+  off(event: "event", listener: (event: AgentEvent) => void): unknown;
+  off(event: "failure", listener: (failure: FailureSignal) => void): unknown;
+}
+
+export type LiveBridgeAgentFolders = Pick<AgentFolders, "add">;
 
 const LIVE_TURN_TIMEOUT_MS = 10 * 60 * 1_000;
 const POST_TURN_LIMIT_WAIT_MS = 150;
@@ -236,7 +264,7 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T | nul
 }
 
 async function readExhaustedWindow(
-  service: AgentService,
+  service: LiveBridgeAgentService,
   providerId: AgentProviderId,
   model: string | null,
   agentId: string | undefined,
@@ -261,7 +289,7 @@ interface RuntimeUsageLimitMatch {
 
 function isRuntimeSnapshotLimited(
   snapshot: AgentRuntimeSnapshot,
-  service: AgentService,
+  service: LiveBridgeAgentService,
   providerId: AgentProviderId,
   model: string | null,
   agentId: string | undefined,
@@ -304,7 +332,7 @@ function isRuntimeSnapshotLimited(
 }
 
 function readRuntimeUsageLimit(
-  service: AgentService,
+  service: LiveBridgeAgentService,
   providerId: AgentProviderId,
   model: string | null,
   agentId: string | undefined,
@@ -317,7 +345,7 @@ function readRuntimeUsageLimit(
   }
 }
 
-function listQueuedDeliveryIds(service: AgentService, agentId: string): string[] | null {
+function listQueuedDeliveryIds(service: LiveBridgeAgentService, agentId: string): string[] | null {
   try {
     return service
       .listQueue(agentId)
@@ -329,7 +357,7 @@ function listQueuedDeliveryIds(service: AgentService, agentId: string): string[]
 }
 
 async function cleanupFailedTurn(
-  service: AgentService,
+  service: LiveBridgeAgentService,
   agentId: string,
   sentDeliveryIds: readonly string[],
   deleteCreatedAgent: boolean,
@@ -379,7 +407,10 @@ interface TurnOutcome {
   latestUsage: AccountUsage | null;
 }
 
-export function createOpenBotLiveBridge(service: AgentService, folders: AgentFolders): OpenBotLiveBridge {
+export function createOpenBotLiveBridge(
+  service: LiveBridgeAgentService,
+  folders: LiveBridgeAgentFolders,
+): OpenBotLiveBridge {
   return {
     getProviderStatuses(): AgentProviderStatus[] {
       return service.getStatus().providers ?? [];
