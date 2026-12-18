@@ -6,6 +6,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.91.41",
+    date: "18/12/2026",
+    items: [
+      "O botão Ouvir guarda no computador os dois primeiros blocos das três respostas mais recentes de cada conversa, começando pela última. O cache reaproveita o áudio ao reabrir o ReactBot, acompanha a voz escolhida e remove os trechos menos usados recentemente ao atingir 3 GB.",
+    ],
+  },
+  {
     version: "0.91.40",
     date: "18/12/2026",
     items: [

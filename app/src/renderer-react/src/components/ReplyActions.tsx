@@ -18,7 +18,6 @@ import {
   confirmReaderDownload,
   cycleReaderRate,
   pauseReading,
-  prefetchReading,
   READER_VOICE_LABELS,
   READER_VOICE_SIZES,
   resumeReading,
@@ -35,24 +34,17 @@ const ICON_BUTTON =
 export function ReplyActions({
   messageKey,
   text,
-  prefetch,
   usage,
   alwaysVisible = true,
 }: {
   messageKey: string;
   text: string;
-  prefetch: boolean;
   usage?: JobTurnUsage | null;
   alwaysVisible?: boolean;
 }) {
   const reader = useReaderPlayer();
   const [copied, setCopied] = useState(false);
   const active = reader.key === messageKey;
-
-  const { voice, voiceReadyCount } = reader;
-  useEffect(() => {
-    if (prefetch && voice && voiceReadyCount >= 0) prefetchReading(text);
-  }, [prefetch, text, voice, voiceReadyCount]);
 
   useEffect(() => {
     if (!copied) return;

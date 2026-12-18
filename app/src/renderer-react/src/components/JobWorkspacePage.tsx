@@ -43,7 +43,7 @@ import type { GitHubConnectorRepository, GitHubConnectorStatus } from "../lib/gi
 import { useJobViewMode } from "../lib/job-view-preference";
 import { resolveDesktopJobsApi } from "../lib/jobs-api";
 import { previewUrlFor } from "../lib/preview-url";
-import { useReaderPlayer } from "../lib/reader-player";
+import { prefetchReading, useReaderPlayer } from "../lib/reader-player";
 import {
   actorForStage,
   formatRoleRuntimeSummary,
@@ -345,6 +345,31 @@ export function JobWorkspacePage({
         (event.kind !== "decision" || event.stage !== "intake" || event.metadata.task),
     );
   const pendingApproval = approvals.find((entry) => entry.status === "pending") ?? null;
+  const recent = useMemo(() => {
+    const replies: { id: string; text: string }[] = [];
+    for (let index = timeline.length - 1; index >= 0 && replies.length < 3; index--) {
+      const event = timeline[index];
+      if (!event || event.actor === "user") continue;
+      if (
+        event.kind === "stage_completed" &&
+        (timeline[index + 1]?.metadata.nothingToDo || timeline[index + 1]?.metadata.planProposal)
+      )
+        continue;
+      const text = conversationText(event, pendingApproval?.id, isPreStart);
+      if (text) replies.unshift({ id: event.id, text });
+    }
+    return replies;
+  }, [timeline, pendingApproval?.id, isPreStart]);
+  const lastReplyId = recent.at(-1)?.id;
+  const [first, second, third] = recent.map((reply) => reply.text);
+  const { voice, voiceReadyCount } = reader;
+  useEffect(() => {
+    if (voice && voiceReadyCount >= 0)
+      return prefetchReading(
+        job.id,
+        [first, second, third].filter((text) => text !== undefined),
+      );
+  }, [job.id, first, second, third, voice, voiceReadyCount]);
   const coordinatorLabel = providerLabel(job.roleAssignments.plan);
   const implementerRuntime = formatRoleRuntimeSummary(
     job.roleAssignments.implement,
@@ -881,15 +906,6 @@ export function JobWorkspacePage({
                       isPreStart,
                       job.status === "running",
                     );
-                    const recentReplyIds = new Set(
-                      timeline
-                        .filter(
-                          (event) => event.actor !== "user" && conversationText(event, pendingApproval?.id, isPreStart),
-                        )
-                        .slice(-3)
-                        .map((event) => event.id),
-                    );
-                    const lastReplyId = [...recentReplyIds].at(-1);
                     return timeline.map((event, index) => {
                       if (
                         event.kind === "stage_completed" &&
@@ -958,7 +974,6 @@ export function JobWorkspacePage({
                             <ReplyActions
                               messageKey={event.id}
                               text={message}
-                              prefetch={recentReplyIds.has(event.id)}
                               usage={usageForTimelineEvent(detail, index)}
                               alwaysVisible={detailed || event.id === lastReplyId}
                             />

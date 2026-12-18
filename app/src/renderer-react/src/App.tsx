@@ -39,6 +39,7 @@ import {
   type ProvidersBridgeApi,
   resolveDesktopProvidersApi,
 } from "./lib/providers-api";
+import { readerCache } from "./lib/reader-cache";
 
 export interface AppProps {
   api?: JobsApi | null;
@@ -778,6 +779,7 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
                 void runAction(
                   () => api.deleteJob(activeJob.job.id),
                   () => {
+                    void readerCache.update(activeJob.job.id, new Set()).catch(() => undefined);
                     setActiveJobId(null);
                     setActiveJob(null);
                     void loadWorkspace();
@@ -806,6 +808,7 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
                 void runAction(
                   () => api.deleteJob(jobId),
                   () => {
+                    void readerCache.update(jobId, new Set()).catch(() => undefined);
                     if (activeJobId === jobId) {
                       setActiveJobId(null);
                       setActiveJob(null);

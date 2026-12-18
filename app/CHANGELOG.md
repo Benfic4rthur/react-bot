@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.41] - 2026-12-18
+
+### Changed
+
+- O botão Ouvir guarda no computador os dois primeiros blocos das três respostas mais recentes de cada conversa, começando pela última. O cache reaproveita o áudio ao reabrir o ReactBot, acompanha a voz escolhida e remove os trechos menos usados recentemente ao atingir 3 GB.
+
 ## [0.91.40] - 2026-12-18
 
 ### Fixed

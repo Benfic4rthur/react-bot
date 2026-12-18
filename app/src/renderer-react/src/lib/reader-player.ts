@@ -6,6 +6,7 @@ import {
 } from "@openbot/contracts/ipc-jobs";
 import { useSyncExternalStore } from "react";
 import { resolveDesktopJobsApi } from "./jobs-api";
+import { audioId, readerCache } from "./reader-cache";
 import { type SpokenChunk, spokenScript } from "./spoken-script";
 
 export type ReaderStatus = "idle" | "needs-download" | "downloading" | "loading" | "playing" | "paused" | "error";
@@ -45,7 +46,7 @@ const LOOKAHEAD = 4;
 const POLL_MS = 600;
 
 const listeners = new Set<() => void>();
-const cache = new Map<string, Promise<string>>();
+const cache = new Map<string, Promise<{ url: string; blob: Blob }>>();
 let audio: HTMLAudioElement | null = null;
 let script: SpokenChunk[] = [];
 let session = 0;
@@ -132,7 +133,7 @@ function cacheKey(voice: ReaderVoice, chunk: SpokenChunk): string {
   return `${voice}\n${chunk.style}\n${chunk.pauseMs}\n${chunk.text}`;
 }
 
-function synthesize(voice: ReaderVoice, chunk: SpokenChunk): Promise<string> {
+function synthesize(voice: ReaderVoice, chunk: SpokenChunk): Promise<{ url: string; blob: Blob }> {
   const key = cacheKey(voice, chunk);
   const cached = cache.get(key);
   if (cached) {
@@ -140,16 +141,21 @@ function synthesize(voice: ReaderVoice, chunk: SpokenChunk): Promise<string> {
     cache.set(key, cached);
     return cached;
   }
-  const api = resolveDesktopJobsApi();
-  if (!api?.synthesizeSpeech) return Promise.reject(new Error("Leitura em voz indisponível."));
-  const created = api
-    .synthesizeSpeech({ text: chunk.text, voice, style: chunk.style, pauseMs: chunk.pauseMs })
-    .then((speech) => {
-      const binary = window.atob(speech.wavBase64);
-      const bytes = new Uint8Array(binary.length);
-      for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-      return URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
-    });
+  const generate = resolveDesktopJobsApi()?.synthesizeSpeech;
+  if (!generate) return Promise.reject(new Error("Leitura em voz indisponível."));
+  const created = (async () => {
+    const id = await activeOpening?.keys.get(key);
+    if (id) {
+      const saved = await readerCache.read(id).catch(() => undefined);
+      if (saved) return { url: URL.createObjectURL(saved), blob: saved };
+    }
+    const speech = await generate({ text: chunk.text, voice, style: chunk.style, pauseMs: chunk.pauseMs });
+    const binary = window.atob(speech.wavBase64);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    const blob = new Blob([bytes], { type: "audio/wav" });
+    return { url: URL.createObjectURL(blob), blob };
+  })();
   created.catch(() => cache.delete(key));
   cache.set(key, created);
   while (cache.size > CACHE_LIMIT) {
@@ -157,7 +163,7 @@ function synthesize(voice: ReaderVoice, chunk: SpokenChunk): Promise<string> {
     if (oldest === undefined) break;
     const evicted = cache.get(oldest);
     cache.delete(oldest);
-    void evicted?.then((url) => URL.revokeObjectURL(url)).catch(() => undefined);
+    void evicted?.then(({ url }) => URL.revokeObjectURL(url)).catch(() => undefined);
   }
   return created;
 }
@@ -179,18 +185,19 @@ async function playChunk(index: number, current: number): Promise<void> {
     return;
   }
   update({ chunk: index, block: chunk.block, status: state.status === "paused" ? "paused" : "loading" });
-  for (let ahead = 1; ahead <= LOOKAHEAD; ahead += 1) {
-    const next = script[index + ahead];
-    if (next) void synthesize(state.voice, next).catch(() => undefined);
-  }
   try {
-    const url = await synthesize(state.voice, chunk);
+    const { url } = await synthesize(state.voice, chunk);
     if (current !== session) return;
     const element = player();
     element.src = url;
     element.playbackRate = state.rate;
     if (state.status === "paused") return;
     await element.play();
+    if (current !== session) return;
+    for (let ahead = 1; ahead <= LOOKAHEAD; ahead += 1) {
+      const next = script[index + ahead];
+      if (next) void synthesize(state.voice, next).catch(() => undefined);
+    }
     update({ status: "playing" });
   } catch (error) {
     if (current !== session) return;
@@ -296,8 +303,10 @@ export function cycleReaderRate(): void {
 
 const OPENING_BLOCKS = 2;
 const RETRY_DOWNLOAD_MS = 5 * 60 * 1000;
-const prefetchQueue: string[] = [];
-let prefetching = false;
+interface OpeningPlan {
+  keys: Map<string, Promise<string | undefined>>;
+}
+let activeOpening: OpeningPlan | undefined;
 
 function openingChunks(message: string): SpokenChunk[] {
   const chunks = spokenScript(message);
@@ -312,33 +321,40 @@ function openingChunks(message: string): SpokenChunk[] {
   return chunks.filter((chunk) => chunk.block <= lastBlock);
 }
 
-export function prefetchReading(message: string): void {
-  if (prefetchQueue.includes(message)) return;
-  prefetchQueue.push(message);
-  if (!prefetching) void drainPrefetch();
-}
-
-async function drainPrefetch(): Promise<void> {
-  prefetching = true;
-  try {
-    while (prefetchQueue.length > 0) {
-      const message = prefetchQueue.shift();
-      if (message === undefined) break;
-      const voice = state.voice;
-      const speech = await readerSpeechState(voice).catch(() => null);
-      if (speech?.phase !== "ready") {
-        prefetchQueue.length = 0;
-        break;
-      }
-      for (const chunk of openingChunks(message)) {
-        while (state.status === "loading") await new Promise((resolve) => setTimeout(resolve, 250));
-        if (voice !== state.voice) break;
-        await synthesize(voice, chunk).catch(() => undefined);
-      }
+export function prefetchReading(job: string, messages: readonly string[]): () => void {
+  const voice = state.voice;
+  const chunks = messages.slice(-3).reverse().flatMap(openingChunks);
+  const keys = new Map(
+    chunks.map((chunk) => {
+      const key = cacheKey(voice, chunk);
+      return [key, audioId(job, key).catch(() => undefined)] as const;
+    }),
+  );
+  const keep = Promise.all(keys.values()).then((ids) => new Set(ids.filter((id) => id !== undefined)));
+  const plan = { keys };
+  activeOpening = plan;
+  void keep
+    .then((ids) => {
+      if (activeOpening === plan && ids.size === keys.size) return readerCache.update(job, ids);
+    })
+    .catch(() => undefined);
+  void (async () => {
+    const speech = await readerSpeechState(voice).catch(() => null);
+    if (speech?.phase !== "ready") return;
+    for (const chunk of chunks) {
+      while (activeOpening === plan && state.status === "loading")
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      if (activeOpening !== plan || voice !== state.voice) break;
+      const result = await synthesize(voice, chunk).catch(() => undefined);
+      const id = await keys.get(cacheKey(voice, chunk));
+      const ids = await keep;
+      if (activeOpening !== plan) break;
+      if (result && id) await readerCache.update(job, ids, { id, blob: result.blob }).catch(() => undefined);
     }
-  } finally {
-    prefetching = false;
-  }
+  })();
+  return () => {
+    if (activeOpening === plan) activeOpening = undefined;
+  };
 }
 
 let ensuring: ReaderVoice | null = null;
