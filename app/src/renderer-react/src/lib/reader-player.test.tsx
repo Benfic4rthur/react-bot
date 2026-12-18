@@ -2,13 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { READER_CACHE_BYTES, readerCache } from "./reader-cache";
 import { prefetchReading } from "./reader-player";
 
-const generate = vi.hoisted(() => vi.fn(async (_input: { text: string }) => ({ wavBase64: "YWJj" })));
-vi.mock("./jobs-api", () => ({
-  resolveDesktopJobsApi: () => ({
-    getSpeechState: async () => ({ phase: "ready" }),
-    synthesizeSpeech: generate,
-  }),
-}));
+const generate = vi.fn(async (_input: { text: string }) => ({ wavBase64: "YWJj" }));
 
 describe("cache de leitura", () => {
   afterEach(() => {
@@ -18,6 +12,9 @@ describe("cache de leitura", () => {
   });
 
   function setup() {
+    vi.stubGlobal("openbot", {
+      jobs: { getSpeechState: async () => ({ phase: "ready" }), synthesizeSpeech: generate },
+    });
     vi.stubGlobal("URL", { createObjectURL: () => "blob:test" });
     vi.stubGlobal("crypto", { subtle: { digest: async (_type: string, bytes: Uint8Array) => bytes } });
     const update = vi.spyOn(readerCache, "update").mockResolvedValue(undefined);
