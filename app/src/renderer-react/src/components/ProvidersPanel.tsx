@@ -54,6 +54,7 @@ import {
 import { AgentAvatar, ProviderQuotaRings } from "./AgentAvatar";
 import { AgentRoleConfig } from "./AgentRoleConfig";
 import { GitHubMark } from "./GitHubRepoPicker";
+import { SettingsSection } from "./SettingsSection";
 
 interface ProvidersPanelProps {
   providers: ProviderQuotaSummary[];
@@ -181,10 +182,13 @@ export function ProvidersPanel({
 
       <div className="flex-1 overflow-y-auto px-7 py-6">
         <div className="mx-auto max-w-5xl space-y-6">
-          <section className="rounded-2xl border border-white/[0.08] bg-[#16171a] p-5">
+          <SettingsSection
+            storageKey="agents"
+            title="Configuração dos agentes (padrão para novos trabalhos)"
+            subtitle="Escolha provedor, modelo e nível de esforço padrão para cada papel. Você também pode sobrescrever por projeto ou dentro de cada trabalho."
+          >
             <AgentRoleConfig
-              title="Configuração dos agentes (padrão para novos trabalhos)"
-              subtitle="Escolha provedor, modelo e nível de esforço padrão para cada papel. Você também pode sobrescrever por projeto ou dentro de cada trabalho."
+              hideTitle
               assignments={defaultRoleAssignments}
               modelConfigs={defaultRoleModelConfigs}
               providers={roleProviderAvailability}
@@ -193,17 +197,13 @@ export function ProvidersPanel({
               onChange={onSaveDefaultRoles}
               onChangeModelConfigs={onSaveDefaultRoleModelConfigs}
             />
-          </section>
+          </SettingsSection>
 
-          <section className="space-y-3">
-            <div>
-              <h2 className="text-sm font-medium text-zinc-200">Provedores e franquias no OpenBot</h2>
-              <p className="text-xs text-zinc-400">
-                Conecte sua conta ou baixe o CLI para usar cada provedor no modo OpenBot real e monitorar a cota
-                restante.
-              </p>
-            </div>
-
+          <SettingsSection
+            storageKey="providers"
+            title="Provedores e franquias no OpenBot"
+            subtitle="Conecte sua conta ou baixe o CLI para usar cada provedor no modo OpenBot real e monitorar a cota restante."
+          >
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
               {providers.map((provider) => {
                 const isBusy = busyProvider === provider.id;
@@ -376,20 +376,15 @@ export function ProvidersPanel({
                 );
               })}
             </div>
-          </section>
+          </SettingsSection>
 
-          <section className="rounded-2xl border border-white/[0.08] bg-[#16171a] p-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <Palette className="h-4 w-4 text-zinc-300" />
-                <div>
-                  <h2 className="text-sm font-medium text-zinc-100">Personalizar rostinhos e cores dos agentes</h2>
-                  <p className="text-xs text-zinc-400">
-                    Escolha formato, cor e expressão de cada agente para identificar rápido quem está trabalhando em
-                    cada etapa.
-                  </p>
-                </div>
-              </div>
+          <SettingsSection
+            storageKey="appearance"
+            icon={<Palette className="h-4 w-4 text-zinc-300" />}
+            title="Personalizar rostinhos e cores dos agentes"
+            subtitle="Escolha formato, cor e expressão de cada agente para identificar rápido quem está trabalhando em cada etapa."
+          >
+            <div className="flex justify-end">
               <button
                 type="button"
                 onClick={() => {
@@ -716,51 +711,47 @@ export function ProvidersPanel({
                 </button>
               </div>
             </div>
-          </section>
+          </SettingsSection>
 
-          <section className="rounded-2xl border border-white/[0.08] bg-[#16171a] p-5">
+          <SettingsSection
+            storageKey="github"
+            icon={
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/[0.1] bg-[#111214] text-zinc-100">
+                <GitHubMark className="h-5 w-5" />
+              </span>
+            }
+            title="GitHub e repositórios"
+            badge={
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+                  githubStatus.state === "connected"
+                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                    : githubStatus.state === "pending"
+                      ? "border-amber-500/30 bg-amber-500/10 text-amber-200"
+                      : "border-white/[0.1] bg-white/[0.04] text-zinc-300"
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    githubStatus.state === "connected"
+                      ? "bg-emerald-400"
+                      : githubStatus.state === "pending"
+                        ? "bg-amber-400"
+                        : "bg-zinc-500"
+                  }`}
+                />
+                {githubStatus.state === "connected"
+                  ? `Conectado${githubStatus.login ? ` · @${githubStatus.login}` : ""}`
+                  : githubStatus.state === "pending"
+                    ? "Aguardando autorização"
+                    : githubStatus.state === "expired"
+                      ? "Sessão expirada"
+                      : "Não conectado"}
+              </span>
+            }
+            subtitle="Conecte seu GitHub para selecionar repositórios públicos ou privados em cada projeto/trabalho e permitir que o agente suba as atualizações da forma mais segura após sua aprovação."
+          >
             <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="flex items-start gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/[0.1] bg-[#111214] text-zinc-100">
-                  <GitHubMark className="h-5 w-5" />
-                </div>
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-sm font-semibold text-zinc-100">GitHub e repositórios</h2>
-                    <span
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
-                        githubStatus.state === "connected"
-                          ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-                          : githubStatus.state === "pending"
-                            ? "border-amber-500/30 bg-amber-500/10 text-amber-200"
-                            : "border-white/[0.1] bg-white/[0.04] text-zinc-300"
-                      }`}
-                    >
-                      <span
-                        className={`h-1.5 w-1.5 rounded-full ${
-                          githubStatus.state === "connected"
-                            ? "bg-emerald-400"
-                            : githubStatus.state === "pending"
-                              ? "bg-amber-400"
-                              : "bg-zinc-500"
-                        }`}
-                      />
-                      {githubStatus.state === "connected"
-                        ? `Conectado${githubStatus.login ? ` · @${githubStatus.login}` : ""}`
-                        : githubStatus.state === "pending"
-                          ? "Aguardando autorização"
-                          : githubStatus.state === "expired"
-                            ? "Sessão expirada"
-                            : "Não conectado"}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-xs leading-relaxed text-zinc-400">
-                    Conecte seu GitHub para selecionar repositórios públicos ou privados em cada projeto/trabalho e
-                    permitir que o agente suba as atualizações da forma mais segura após sua aprovação.
-                  </p>
-                </div>
-              </div>
-
               <div className="flex flex-wrap items-center gap-2">
                 {githubStatus.state === "connected" ? (
                   <>
@@ -899,20 +890,22 @@ export function ProvidersPanel({
                 )}
               </div>
             )}
-          </section>
+          </SettingsSection>
 
-          <section className="rounded-2xl border border-white/[0.08] bg-[#16171a] p-5">
+          <SettingsSection
+            storageKey="updates"
+            title="Atualizações automáticas do ReactBot"
+            badge={
+              updateState && (
+                <span className="rounded-md bg-white/[0.05] px-2 py-0.5 font-mono text-[11px] text-zinc-300">
+                  v{updateState.currentVersion}
+                </span>
+              )
+            }
+          >
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-sm font-semibold text-zinc-100">Atualizações automáticas do ReactBot</h2>
-                  {updateState && (
-                    <span className="rounded-md bg-white/[0.05] px-2 py-0.5 font-mono text-[11px] text-zinc-300">
-                      v{updateState.currentVersion}
-                    </span>
-                  )}
-                </div>
-                <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+                <p className="text-xs leading-relaxed text-zinc-400">
                   {updateState?.phase === "ready-to-install"
                     ? `Atualização v${updateState.latestVersion} já baixada em segundo plano e pronta para instalar (preservando o ícone na barra de tarefas).`
                     : updateState?.phase === "available"
@@ -962,7 +955,7 @@ export function ProvidersPanel({
                 )}
               </div>
             </div>
-          </section>
+          </SettingsSection>
         </div>
       </div>
     </div>

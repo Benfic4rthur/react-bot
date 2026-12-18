@@ -423,12 +423,14 @@ export function JobWorkspacePage({
         </div>
       </header>
 
-      <nav
-        aria-label="Etapas do trabalho"
-        className="flex items-center gap-3 border-b border-white/[0.07] bg-[#121316] px-5 py-2"
-      >
+      <nav aria-label="Etapas do trabalho" className="border-b border-white/[0.07] bg-[#121316] px-5 py-2">
         <ol className="flex flex-wrap items-center gap-x-1 gap-y-1.5 text-[11px]">
           {PIPELINE_STAGES.map((stage, index) => {
+            const botStage = isPreStart
+              ? null
+              : (job.currentStage ??
+                [...PIPELINE_STAGES].reverse().find((candidate) => stageState(candidate.id) !== "pending")?.id ??
+                null);
             const state = stageState(stage.id);
             const actor = actorForStage(stage.id, job.roleAssignments);
             const assignedLabel = providerLabel(actor);
@@ -447,6 +449,9 @@ export function JobWorkspacePage({
                           : "text-zinc-500"
                   }`}
                 >
+                  {stage.id === botStage && actor !== "user" && (
+                    <AgentAvatar agent={actor} size={22} mood={job.status === "running" ? "working" : "sleeping"} />
+                  )}
                   {state === "done" ? (
                     <Check className="h-3 w-3" />
                   ) : (
@@ -474,16 +479,6 @@ export function JobWorkspacePage({
             );
           })}
         </ol>
-        {!isPreStart && (
-          <ActiveStageAgent
-            agent={actorForStage(
-              job.currentStage === "user_approval" ? "gpt_plan" : job.currentStage,
-              job.roleAssignments,
-            )}
-            stage={job.currentStage === "user_approval" ? null : job.currentStage}
-            working={job.status === "running"}
-          />
-        )}
       </nav>
 
       <div className={`grid min-h-0 flex-1 grid-cols-1 ${showDetails ? "md:grid-cols-[1fr_360px]" : ""}`}>
@@ -1497,36 +1492,6 @@ function AgentCrewStatus({
           : waitingFor === "approval"
             ? "Agentes em repouso · aguardando sua decisão"
             : "Agentes em repouso · aguardando seu próximo pedido"}
-      </span>
-    </div>
-  );
-}
-
-const STAGE_VERBS: Partial<Record<JobStageId, string>> = {
-  gpt_plan: "planejando",
-  claude_implement: "implementando",
-  antigravity_review: "revisando",
-  gpt_evaluate: "avaliando",
-};
-
-function ActiveStageAgent({
-  agent,
-  stage,
-  working,
-}: {
-  agent: ReturnType<typeof actorForStage>;
-  stage: JobStageId | null;
-  working: boolean;
-}) {
-  return (
-    <div
-      role="status"
-      aria-label={working ? "Agente ativo" : "Agente da etapa"}
-      className={`ml-auto flex shrink-0 items-center gap-2 rounded-full border py-1 pl-1.5 pr-3 text-xs ${working ? "border-blue-400/30 bg-blue-500/[0.08] text-zinc-100" : "border-white/[0.08] bg-white/[0.03] text-zinc-400"}`}
-    >
-      <AgentAvatar agent={agent} size={28} mood={working ? "working" : "sleeping"} />
-      <span>
-        {providerLabel(agent)} {working ? `${(stage && STAGE_VERBS[stage]) ?? "trabalhando"}…` : "em repouso"}
       </span>
     </div>
   );

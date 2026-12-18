@@ -6,6 +6,13 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.18] - 2026-12-18
+
+### Changed
+
+- The stage bar shows the agent's mascot next to the current stage only: working while it runs, asleep while it waits. When the job moves to the next stage, the mascot moves with it. The badge on the right is gone.
+- Each block of the Settings screen is an accordion. It remembers if you left it open or closed.
+
 ## [0.91.17] - 2026-12-18
 
 ### Changed
