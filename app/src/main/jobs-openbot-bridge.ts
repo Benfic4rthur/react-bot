@@ -56,7 +56,7 @@ export interface LiveBridgeAgentService
 
 export type LiveBridgeAgentFolders = Pick<AgentFolders, "add">;
 
-const LIVE_TURN_TIMEOUT_MS = 10 * 60 * 1_000;
+const LIVE_TURN_IDLE_TIMEOUT_MS = 15 * 60 * 1_000;
 const POST_TURN_LIMIT_WAIT_MS = 150;
 const USAGE_LOOKUP_TIMEOUT_MS = 1_500;
 const QUOTA_LOOKUP_TIMEOUT_MS = 8_000;
@@ -83,6 +83,12 @@ async function readQuotaWindows(
     windows.set(window.windowDurationMins, { usedPercent: window.usedPercent, resetsAt: window.resetsAt });
   }
   return windows.size > 0 ? windows : null;
+}
+
+function eventAgentId(event: AgentEvent): string | null {
+  if ("agentId" in event && typeof event.agentId === "string") return event.agentId;
+  if (event.type === "queue-changed") return event.snapshot.agentId;
+  return null;
 }
 
 function quotaSpent(before: Map<number, QuotaReading>, after: Map<number, QuotaReading>): JobQuotaSpend[] {
@@ -630,9 +636,16 @@ export function createOpenBotLiveBridge(
           rejectTurn(error);
         };
 
-        const timer = setTimeout(() => {
-          fail(new Error(`Tempo limite excedido aguardando resposta de ${label}.`));
-        }, LIVE_TURN_TIMEOUT_MS);
+        const idleError = () =>
+          new Error(
+            `${label} ficou 15 minutos sem nenhuma atividade e a etapa foi encerrada. Clique em Retomar trabalho para tentar de novo.`,
+          );
+        let timer = setTimeout(() => fail(idleError()), LIVE_TURN_IDLE_TIMEOUT_MS);
+        const markActivity = () => {
+          if (settled) return;
+          clearTimeout(timer);
+          timer = setTimeout(() => fail(idleError()), LIVE_TURN_IDLE_TIMEOUT_MS);
+        };
 
         const onAbort = () => {
           fail(new Error("aborted"));
@@ -645,6 +658,7 @@ export function createOpenBotLiveBridge(
         };
 
         const onEvent = (event: AgentEvent) => {
+          if (eventAgentId(event) === activeAgentId) markActivity();
           if (event.type === "usage-changed") {
             latestUsage = event.usage;
             return;

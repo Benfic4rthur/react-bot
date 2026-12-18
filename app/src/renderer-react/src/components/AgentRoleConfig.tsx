@@ -15,6 +15,7 @@ import {
 } from "@openbot/contracts/ipc-jobs";
 import { AlertTriangle, BookmarkCheck, RotateCcw } from "lucide-react";
 import { DEFAULT_EFFORT_OPTIONS, effortLabel, providerLabel, ROLE_META } from "../lib/stage-meta";
+import { AgentAccessNote } from "./AgentAccessNote";
 import { AgentAvatar } from "./AgentAvatar";
 
 interface AgentRoleConfigProps {
@@ -269,6 +270,7 @@ export function AgentRoleConfig({
           );
         })}
       </div>
+      <AgentAccessNote />
     </div>
   );
 }

@@ -6,6 +6,16 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.28] - 2026-12-18
+
+### Changed
+
+- O prazo de cada agente agora conta só o tempo parado, e subiu de 10 para 15 minutos. Enquanto o agente estiver trabalhando, a etapa segue sem limite de tempo (até a franquia acabar). Se ele ficar 15 minutos sem nenhuma atividade, a etapa é encerrada com um aviso e pode ser retomada.
+
+### Added
+
+- A configuração dos agentes mostra a permissão deles: "acesso total · aprovam sozinhos". Passe o mouse para ver o que isso quer dizer e onde fica o seu controle.
+
 ## [0.91.27] - 2026-12-18
 
 ### Changed

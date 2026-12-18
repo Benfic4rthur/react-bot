@@ -6,6 +6,7 @@ import type {
   AgentProviderId,
   AgentProviderStatus,
   AgentStatus,
+  ApprovalAutomationPreference,
   DownloadableProviderId,
   ProviderRuntimeSnapshot,
 } from "@openbot/contracts/ipc";
@@ -80,6 +81,9 @@ export interface OpenBotProvidersWindow {
     providerRuntimes?: {
       download?: (provider: DownloadableProviderId) => Promise<ProviderRuntimeSnapshot>;
       onEvent?: (listener: () => void) => () => void;
+    };
+    app?: {
+      getApprovalAutomation?: () => Promise<ApprovalAutomationPreference>;
     };
   };
 }
