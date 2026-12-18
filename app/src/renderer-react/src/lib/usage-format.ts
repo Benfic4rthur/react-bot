@@ -50,7 +50,7 @@ export function usageForTimelineEvent(detail: JobDetail, index: number): JobTurn
   const byRun = new Map((detail.stageUsage ?? []).map((usage) => [usage.stageRunId, usage]));
   const runId = event.metadata.stageRunId;
   if (event.kind === "stage_completed") return typeof runId === "string" ? (byRun.get(runId) ?? null) : null;
-  if (event.kind === "agent_message") {
+  if (event.kind === "agent_message" || event.kind === "system_notice") {
     for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
       const previous = timeline[cursor];
       if (!previous || previous.kind === "user_message") return null;

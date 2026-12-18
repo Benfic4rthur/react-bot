@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.30] - 2026-12-18
+
+### Fixed
+
+- O gasto de tokens e de franquia agora aparece também nas respostas em que o agente só responde uma pergunta, sem mexer no projeto. Antes, o gasto era gravado mas não aparecia embaixo dessas respostas.
+
 ## [0.91.29] - 2026-12-18
 
 ### Added
