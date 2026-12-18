@@ -1,4 +1,4 @@
-import { FolderKanban, Plus, Settings } from "lucide-react";
+import { FolderKanban, Settings } from "lucide-react";
 import {
   type CoreProviderId,
   type ProviderQuotaSummary,
@@ -13,7 +13,6 @@ interface AppRailProps {
   providers: ProviderQuotaSummary[];
   onOpenWorkspace: () => void;
   onOpenProviders: (focus?: CoreProviderId) => void;
-  onCreateJob: () => void;
   onHoverProviderRing?: () => void;
 }
 
@@ -22,7 +21,6 @@ export function AppRail({
   providers,
   onOpenWorkspace,
   onOpenProviders,
-  onCreateJob,
   onHoverProviderRing,
 }: AppRailProps) {
   return (
@@ -53,15 +51,6 @@ export function AppRail({
           }`}
         >
           <FolderKanban className="h-[18px] w-[18px]" strokeWidth={1.6} />
-        </button>
-
-        <button
-          type="button"
-          onClick={onCreateJob}
-          title="Novo trabalho"
-          className="flex h-9 w-9 items-center justify-center rounded-xl text-zinc-400 transition hover:bg-white/[0.06] hover:text-white"
-        >
-          <Plus className="h-[18px] w-[18px]" strokeWidth={1.75} />
         </button>
 
         <button

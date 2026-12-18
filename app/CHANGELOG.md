@@ -6,6 +6,13 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.22] - 2026-12-18
+
+### Changed
+
+- Removido o botão "+" de novo trabalho da barra lateral estreita da esquerda. Para criar um trabalho, use o "+" do painel de projetos ou o botão "Novo trabalho" no topo.
+- As Configurações ganharam um botão "Início" no topo, que volta para a tela inicial. A tela de um trabalho já tinha o botão "Projetos" com a mesma função.
+
 ## [0.91.21] - 2026-12-18
 
 ### Changed

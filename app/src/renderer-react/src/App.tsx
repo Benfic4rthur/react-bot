@@ -458,7 +458,6 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
           void loadProviders();
           void loadWorkspace();
         }}
-        onCreateJob={() => handleCreateJob(selectedProjectId ?? undefined)}
         onHoverProviderRing={() => void loadUsageOnly(false)}
       />
 
@@ -542,6 +541,12 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
         <div className="min-h-0 flex-1">
           {section === "providers" ? (
             <ProvidersPanel
+              onGoHome={() => {
+                setSection("workspace");
+                setActiveJobId(null);
+                setActiveJob(null);
+                void loadWorkspace();
+              }}
               providers={providers}
               roleProviderAvailability={workspace.providerStatus}
               defaultRoleAssignments={workspace.defaultRoleAssignments}

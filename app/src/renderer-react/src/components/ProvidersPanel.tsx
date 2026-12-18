@@ -70,6 +70,7 @@ interface ProvidersPanelProps {
   busyProvider: CoreProviderId | "refresh" | "roles" | null;
   hasActiveJob?: boolean;
   onReturnToJob?: () => void;
+  onGoHome?: () => void;
   updateState?: ReactBotUpdateState | null;
   onCheckForUpdates?: () => void;
   onInstallUpdate?: () => void;
@@ -100,6 +101,7 @@ export function ProvidersPanel({
   busyProvider,
   hasActiveJob = false,
   onReturnToJob,
+  onGoHome,
   updateState = null,
   onCheckForUpdates,
   onInstallUpdate,
@@ -152,11 +154,25 @@ export function ProvidersPanel({
   return (
     <div className="flex h-full flex-col bg-[#111214]">
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.07] px-7 py-5">
-        <div>
-          <h1 className="text-lg font-medium tracking-tight text-zinc-100">Configuração dos agentes e franquias</h1>
-          <p className="mt-1 text-sm text-zinc-400">
-            Defina o agente padrão de cada etapa do fluxo e acompanhe a franquia restante e autenticação dos provedores.
-          </p>
+        <div className="flex items-start gap-4">
+          {onGoHome && (
+            <button
+              type="button"
+              onClick={onGoHome}
+              title="Voltar para o início"
+              className="mt-0.5 inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#1a1c20] px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-[#23262c]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Início
+            </button>
+          )}
+          <div>
+            <h1 className="text-lg font-medium tracking-tight text-zinc-100">Configuração dos agentes e franquias</h1>
+            <p className="mt-1 text-sm text-zinc-400">
+              Defina o agente padrão de cada etapa do fluxo e acompanhe a franquia restante e autenticação dos
+              provedores.
+            </p>
+          </div>
         </div>
 
         <div className="flex items-center gap-2">
