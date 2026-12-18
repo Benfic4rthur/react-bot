@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.27] - 2026-12-18
+
+### Changed
+
+- No "Ver registro", o recibo "Plano concluído" que repete o mesmo texto da resposta logo abaixo agora aparece fechado, só com o título. Dá para abrir em "mostrar".
+
 ## [0.91.26] - 2026-12-18
 
 ### Added

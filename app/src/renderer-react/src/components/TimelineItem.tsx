@@ -16,6 +16,7 @@ import { AgentAvatar } from "./AgentAvatar";
 
 interface TimelineItemProps {
   event: JobTimelineEvent;
+  duplicateOfNext?: boolean;
 }
 
 function isChangedFileList(value: unknown): value is JobChangedFile[] {
@@ -30,7 +31,7 @@ function isReviewReport(value: unknown): value is JobReviewReport {
   return Boolean(value) && typeof value === "object";
 }
 
-export function TimelineItem({ event }: TimelineItemProps) {
+export function TimelineItem({ event, duplicateOfNext = false }: TimelineItemProps) {
   const [expanded, setExpanded] = useState(false);
   const actor = actorMeta(event.actor);
   const files = isChangedFileList(event.metadata.files) ? event.metadata.files : null;
@@ -218,7 +219,22 @@ export function TimelineItem({ event }: TimelineItemProps) {
         <h4 className="text-sm font-medium text-zinc-100">{event.title}</h4>
         <span className="ml-auto text-[11px] text-zinc-500">{formatShortTime(event.createdAt)}</span>
       </div>
-      <p className="mt-2.5 whitespace-pre-wrap text-sm leading-relaxed text-zinc-200">{event.body}</p>
+      {duplicateOfNext ? (
+        <>
+          <button
+            type="button"
+            onClick={() => setExpanded((open) => !open)}
+            aria-expanded={expanded}
+            className="mt-2 inline-flex items-center gap-1 text-xs text-zinc-400 hover:text-zinc-200"
+          >
+            {expanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+            {expanded ? "Esconder texto" : "Mesmo texto da resposta abaixo · mostrar"}
+          </button>
+          {expanded && <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-zinc-200">{event.body}</p>}
+        </>
+      ) : (
+        <p className="mt-2.5 whitespace-pre-wrap text-sm leading-relaxed text-zinc-200">{event.body}</p>
+      )}
     </article>
   );
 }

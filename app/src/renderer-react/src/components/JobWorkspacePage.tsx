@@ -850,8 +850,14 @@ export function JobWorkspacePage({
                 </section>
               ) : (
                 <div className="space-y-3">
-                  {filteredTimeline.map((event) => (
-                    <TimelineItem key={event.id} event={event} />
+                  {filteredTimeline.map((event, index) => (
+                    <TimelineItem
+                      key={event.id}
+                      event={event}
+                      duplicateOfNext={
+                        event.body.trim().length > 0 && filteredTimeline[index + 1]?.body.trim() === event.body.trim()
+                      }
+                    />
                   ))}
                   {!filteredTimeline.length && (
                     <p className="text-sm text-zinc-400">Nenhum registro nesta categoria.</p>
