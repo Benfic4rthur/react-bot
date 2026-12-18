@@ -12,6 +12,14 @@ const SAMPLE_RATE = 16_000;
 const LIVE_INTERVAL_MS = 1_000;
 const MINIMUM_LIVE_SAMPLES = SAMPLE_RATE / 2;
 const MAXIMUM_SECONDS = 180;
+const SPEECH_LEVEL = 0.015;
+
+export type DictationStopReason = "manual" | "silence";
+
+export interface DictationOptions {
+  silenceSeconds: number | null;
+  onFinished?: (reason: DictationStopReason, text: string) => void;
+}
 
 export interface DictationVoiceApi {
   getModelStatus(): Promise<VoiceModelStatus>;
@@ -35,40 +43,50 @@ interface Recording {
   timer: number;
   pending: Promise<void>;
   stopped: boolean;
+  heardSpeech: boolean;
+  lastSpeechSample: number;
 }
 
-export function useDictation(onText: (text: string) => void) {
+export function useDictation(onText: (text: string) => void, options: DictationOptions = { silenceSeconds: null }) {
   const [phase, setPhase] = useState<DictationPhase>("idle");
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const recording = useRef<Recording | null>(null);
   const textRef = useRef(onText);
   textRef.current = onText;
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
   const host: OpenBotVoiceWindow = window;
   const voice = host.openbot?.voice;
 
-  const stop = useCallback(async () => {
-    const current = recording.current;
-    if (!current || current.stopped || !voice) return;
-    current.stopped = true;
-    window.clearInterval(current.timer);
-    setPhase("finishing");
-    for (const track of current.stream.getTracks()) track.stop();
-    await current.context.close().catch(() => undefined);
-    await current.pending;
-    const audio = toWav(current.chunks);
-    try {
-      if (sampleCount(current.chunks) > 0) {
-        const result = await voice.transcribe({ audio });
-        if (result.text.trim()) textRef.current(result.text.trim());
+  const stop = useCallback(
+    async (reason: DictationStopReason = "manual") => {
+      const current = recording.current;
+      if (!current || current.stopped || !voice) return;
+      current.stopped = true;
+      window.clearInterval(current.timer);
+      setPhase("finishing");
+      for (const track of current.stream.getTracks()) track.stop();
+      await current.context.close().catch(() => undefined);
+      await current.pending;
+      const audio = toWav(current.chunks);
+      let finalText = "";
+      try {
+        if (sampleCount(current.chunks) > 0) {
+          const result = await voice.transcribe({ audio });
+          finalText = result.text.trim();
+          if (finalText) textRef.current(finalText);
+        }
+      } catch (failure) {
+        setError(friendlyError(failure));
+      } finally {
+        recording.current = null;
+        setPhase("idle");
       }
-    } catch (failure) {
-      setError(friendlyError(failure));
-    } finally {
-      recording.current = null;
-      setPhase("idle");
-    }
-  }, [voice]);
+      if (finalText) optionsRef.current.onFinished?.(reason, finalText);
+    },
+    [voice],
+  );
 
   const start = useCallback(async () => {
     if (!voice || recording.current) return;
@@ -99,17 +117,40 @@ export function useDictation(onText: (text: string) => void) {
       const source = context.createMediaStreamSource(stream);
       const processor = context.createScriptProcessor(4096, 1, 1);
       const chunks: Float32Array[] = [];
+      const state: Recording = {
+        stream,
+        context,
+        chunks,
+        timer: 0,
+        pending: Promise.resolve(),
+        stopped: false,
+        heardSpeech: false,
+        lastSpeechSample: 0,
+      };
       processor.onaudioprocess = (event) => {
-        chunks.push(new Float32Array(event.inputBuffer.getChannelData(0)));
+        const chunk = new Float32Array(event.inputBuffer.getChannelData(0));
+        chunks.push(chunk);
+        if (levelOf(chunk) >= SPEECH_LEVEL) {
+          state.heardSpeech = true;
+          state.lastSpeechSample = sampleCount(chunks);
+        }
       };
       source.connect(processor);
       processor.connect(context.destination);
-      const state: Recording = { stream, context, chunks, timer: 0, pending: Promise.resolve(), stopped: false };
       let busy = false;
       state.timer = window.setInterval(() => {
         const samples = sampleCount(chunks);
         if (samples >= MAXIMUM_SECONDS * SAMPLE_RATE) {
           void stop();
+          return;
+        }
+        const silenceSeconds = optionsRef.current.silenceSeconds;
+        if (
+          silenceSeconds !== null &&
+          state.heardSpeech &&
+          samples - state.lastSpeechSample >= silenceSeconds * SAMPLE_RATE
+        ) {
+          void stop("silence");
           return;
         }
         if (busy || samples < MINIMUM_LIVE_SAMPLES) return;
@@ -152,6 +193,12 @@ export function useDictation(onText: (text: string) => void) {
     error,
     toggle: () => (phase === "recording" ? void stop() : phase === "idle" ? void start() : undefined),
   };
+}
+
+function levelOf(chunk: Float32Array): number {
+  let sum = 0;
+  for (const sample of chunk) sum += sample * sample;
+  return chunk.length > 0 ? Math.sqrt(sum / chunk.length) : 0;
 }
 
 function sampleCount(chunks: readonly Float32Array[]): number {

@@ -6,6 +6,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.91.35",
+    date: "18/12/2026",
+    items: [
+      "Ditado: em Configurações > Ditado por voz, escolha se o pedido é enviado sozinho quando você fica 3 segundos sem falar, ou se você mesmo envia.",
+    ],
+  },
+  {
     version: "0.91.34",
     date: "18/12/2026",
     items: [

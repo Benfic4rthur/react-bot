@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.35] - 2026-12-18
+
+### Added
+
+- Nova seção "Ditado por voz" nas Configurações para escolher o que acontece quando você termina de falar: "Eu envio" (o texto fica na caixa para revisar e enviar com Enter ou no botão Enviar, o padrão) ou "Enviar sozinho após 3 segundos de silêncio" (o ditado termina e o pedido é enviado).
+
 ## [0.91.34] - 2026-12-18
 
 ### Added

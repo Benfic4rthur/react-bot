@@ -20,6 +20,7 @@ import {
   Lock,
   LogIn,
   LogOut,
+  Mic,
   Palette,
   Power,
   RefreshCw,
@@ -55,6 +56,7 @@ import {
 } from "../lib/providers-api";
 import { AgentAvatar, ProviderQuotaRings } from "./AgentAvatar";
 import { AgentRoleConfig } from "./AgentRoleConfig";
+import { DictationSettings } from "./DictationSettings";
 import { GitHubMark } from "./GitHubRepoPicker";
 import { ReaderVoiceSettings } from "./ReaderVoiceSettings";
 import { ReleaseNotesSettings } from "./ReleaseNotesSettings";
@@ -743,6 +745,15 @@ export function ProvidersPanel({
             subtitle="Voz usada no botão Ouvir das respostas. Tudo roda no seu computador, sem internet depois de baixar."
           >
             <ReaderVoiceSettings />
+          </SettingsSection>
+
+          <SettingsSection
+            storageKey="dictation"
+            icon={<Mic className="h-4 w-4 text-zinc-300" />}
+            title="Ditado por voz"
+            subtitle="O que acontece quando você termina de falar pelo microfone da caixa de texto."
+          >
+            <DictationSettings />
           </SettingsSection>
 
           <SettingsSection

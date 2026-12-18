@@ -39,6 +39,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDictation } from "../lib/dictation";
+import { DICTATION_SILENCE_SECONDS, useDictationSendMode } from "../lib/dictation-preference";
 import type { GitHubConnectorRepository, GitHubConnectorStatus } from "../lib/github-api";
 import { resolveDesktopJobsApi } from "../lib/jobs-api";
 import { previewUrlFor } from "../lib/preview-url";
@@ -238,7 +239,18 @@ export function JobWorkspacePage({
   }, [busy]);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const dictationBase = useRef("");
-  const dictation = useDictation((text) => setComposerText(dictationBase.current + text));
+  const dictationSendMode = useDictationSendMode();
+  const composerForm = useRef<HTMLFormElement>(null);
+  const [autoSendNonce, setAutoSendNonce] = useState(0);
+  const dictation = useDictation((text) => setComposerText(dictationBase.current + text), {
+    silenceSeconds: dictationSendMode === "silence" ? DICTATION_SILENCE_SECONDS : null,
+    onFinished: (reason) => {
+      if (reason === "silence") setAutoSendNonce(Date.now());
+    },
+  });
+  useEffect(() => {
+    if (autoSendNonce) composerForm.current?.requestSubmit();
+  }, [autoSendNonce]);
   const toggleDictation = () => {
     if (dictation.phase === "idle") dictationBase.current = composerText.trim() ? `${composerText.trimEnd()} ` : "";
     dictation.toggle();
@@ -1131,6 +1143,7 @@ export function JobWorkspacePage({
               )}
             </div>
             <form
+              ref={composerForm}
               onSubmit={handleSend}
               onDragOver={(event) => {
                 event.preventDefault();
@@ -1277,7 +1290,9 @@ export function JobWorkspacePage({
             {dictation.phase === "recording" && (
               <p role="status" className="mx-auto mt-1.5 flex max-w-3xl items-center gap-1.5 px-1 text-xs text-red-200">
                 <span className="h-2 w-2 animate-pulse rounded-full bg-red-400" />
-                Ouvindo… o texto aparece na caixa enquanto você fala. Clique no quadrado para terminar.
+                {dictationSendMode === "silence"
+                  ? `Ouvindo… quando você parar de falar por ${DICTATION_SILENCE_SECONDS} segundos, o pedido é enviado sozinho.`
+                  : "Ouvindo… o texto aparece na caixa enquanto você fala. Clique no quadrado para terminar."}
               </p>
             )}
             {dictation.error && (
