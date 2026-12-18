@@ -23,7 +23,7 @@ import { parseOpenJobLinkInput, parseReaderVoice, parseSynthesizeReaderInput } f
 import { type BrowserWindow, shell } from "electron";
 import type { JobService } from "../../backend/jobs/job-service";
 import { pickFolder } from "../folder-dialog";
-import { openJobLink } from "../job-link-opener";
+import { openJobLink, readJobImage } from "../job-link-opener";
 import type { ReactBotUpdater } from "../reactbot-updater";
 import type { ReaderSpeechService } from "../reader-speech-service";
 import { handler, type IpcGroupHandlers, payloadHandler } from "./define-ipc-group";
@@ -41,6 +41,10 @@ export function jobIpcHandlers({
   readerSpeech,
   getMainWindow,
 }: JobIpcDependencies): Pick<IpcGroupHandlers, "jobs"> {
+  const jobFolder = (jobId: string): string | null => {
+    const { job } = jobs.getJob(jobId);
+    return job.projectPath ?? job.draftFolderPath;
+  };
   return {
     jobs: {
       getWorkspace: handler(() => jobs.getWorkspace()),
@@ -102,10 +106,7 @@ export function jobIpcHandlers({
       ),
       openJobLink: payloadHandler(parseOpenJobLinkInput, (input) =>
         openJobLink(input, {
-          folderOf: (jobId) => {
-            const { job } = jobs.getJob(jobId);
-            return job.projectPath ?? job.draftFolderPath;
-          },
+          folderOf: jobFolder,
           openExternal: (url) => shell.openExternal(url),
           openPath: (path) => shell.openPath(path),
           showItemInFolder: (path) => shell.showItemInFolder(path),
@@ -164,6 +165,7 @@ export function jobIpcHandlers({
         void updater.downloadInBackground().catch(() => undefined);
         return updater.getState();
       }),
+      readJobImage: payloadHandler(parseOpenJobLinkInput, (input) => readJobImage(input, jobFolder)),
       getSpeechState: payloadHandler(parseReaderVoice, (voice) => requireReader(readerSpeech).getState(voice)),
       prepareSpeech: payloadHandler(parseReaderVoice, (voice) => requireReader(readerSpeech).prepare(voice)),
       synthesizeSpeech: payloadHandler(parseSynthesizeReaderInput, (input) =>

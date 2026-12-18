@@ -4,6 +4,7 @@ import type {
   CreateJobInput,
   DecideJobApprovalInput,
   JobDetail,
+  JobImagePreview,
   JobProjectSummary,
   JobProviderAvailability,
   JobPushEvent,
@@ -60,6 +61,7 @@ export interface JobsApi {
   deleteJob(jobId: string): Promise<void>;
   openGitHubRepo?(fullName: string): Promise<void>;
   openJobLink?(input: OpenJobLinkInput): Promise<OpenJobLinkResult>;
+  readJobImage?(input: OpenJobLinkInput): Promise<JobImagePreview>;
   getUpdateState?(): Promise<ReactBotUpdateState>;
   checkForUpdates?(): Promise<ReactBotUpdateState>;
   downloadAndInstallUpdate?(): Promise<ReactBotUpdateState>;

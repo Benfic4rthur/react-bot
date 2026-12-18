@@ -6,6 +6,16 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.25] - 2026-12-18
+
+### Added
+
+- Clicar num anexo abre: imagens aparecem grandes dentro do app (feche com Esc ou clicando fora), e PDF, Word e outros abrem no programa padrão do Windows. Vale para a miniatura antes de enviar e para os anexos já enviados.
+
+### Fixed
+
+- O download da atualização agora mostra a barra de progresso também na tela de Configurações, no topo e na seção de atualização.
+
 ## [0.91.24] - 2026-12-18
 
 ### Changed

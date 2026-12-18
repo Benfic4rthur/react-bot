@@ -1,6 +1,11 @@
-import { statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { extname, isAbsolute, relative, resolve } from "node:path";
-import { JOB_ATTACHMENT_EXTENSIONS, type OpenJobLinkInput, type OpenJobLinkResult } from "@openbot/contracts/ipc-jobs";
+import {
+  JOB_ATTACHMENT_EXTENSIONS,
+  type JobImagePreview,
+  type OpenJobLinkInput,
+  type OpenJobLinkResult,
+} from "@openbot/contracts/ipc-jobs";
 
 export interface JobLinkOpenerDependencies {
   folderOf(jobId: string): string | null;
@@ -67,4 +72,27 @@ export async function openJobLink(
   }
   dependencies.showItemInFolder(path);
   return "revealed";
+}
+
+const IMAGE_TYPES: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  bmp: "image/bmp",
+};
+
+const IMAGE_PREVIEW_LIMIT = 60 * 1024 * 1024;
+
+export function readJobImage(input: OpenJobLinkInput, folderOf: (jobId: string) => string | null): JobImagePreview {
+  const folder = folderOf(input.jobId);
+  if (!folder) return { dataUrl: null };
+  const root = resolve(folder);
+  const raw = linkPath(input.target);
+  const path = isAbsolute(raw) ? resolve(raw) : resolve(root, raw);
+  const type = IMAGE_TYPES[extname(path).slice(1).toLowerCase()];
+  if (!type || !isInside(root, path) || kindOf(path) !== "file") return { dataUrl: null };
+  if (statSync(path).size > IMAGE_PREVIEW_LIMIT) return { dataUrl: null };
+  return { dataUrl: `data:${type};base64,${readFileSync(path).toString("base64")}` };
 }

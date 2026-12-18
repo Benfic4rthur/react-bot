@@ -1,5 +1,6 @@
 import {
   type JobDetail,
+  type JobImagePreview,
   type JobProjectSummary,
   type JobProviderAvailability,
   type JobPushEvent,
@@ -128,4 +129,12 @@ export function decodeOpenJobLinkResult(value: unknown): OpenJobLinkResult {
   const result = OPEN_LINK_RESULTS.find((candidate) => candidate === value);
   if (!result) throw new Error("Invalid OpenJobLinkResult payload.");
   return result;
+}
+
+export function decodeJobImagePreview(value: unknown): JobImagePreview {
+  const record = requireRecord(value, "JobImagePreview");
+  if (record.dataUrl !== null && (!isString(record.dataUrl) || !record.dataUrl.startsWith("data:image/"))) {
+    throw new Error("Invalid JobImagePreview payload.");
+  }
+  return { dataUrl: record.dataUrl };
 }

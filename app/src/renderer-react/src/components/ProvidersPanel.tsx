@@ -5,6 +5,7 @@ import type {
   JobRoleModelConfigs,
   ReactBotUpdateState,
 } from "@openbot/contracts/ipc-jobs";
+
 import {
   ArrowLeft,
   AudioLines,
@@ -57,6 +58,7 @@ import { AgentRoleConfig } from "./AgentRoleConfig";
 import { GitHubMark } from "./GitHubRepoPicker";
 import { ReaderVoiceSettings } from "./ReaderVoiceSettings";
 import { SettingsSection } from "./SettingsSection";
+import { UpdateHeaderControl } from "./UpdateHeaderControl";
 
 interface ProvidersPanelProps {
   providers: ProviderQuotaSummary[];
@@ -176,6 +178,7 @@ export function ProvidersPanel({
         </div>
 
         <div className="flex items-center gap-2">
+          {onInstallUpdate && <UpdateHeaderControl updateState={updateState} onInstallUpdate={onInstallUpdate} />}
           {hasActiveJob && onReturnToJob && (
             <button
               type="button"
@@ -950,6 +953,16 @@ export function ProvidersPanel({
                                 ? (updateState.error ?? "Não foi possível verificar atualizações.")
                                 : "O ReactBot verifica automaticamente novas versões no GitHub, baixa em segundo plano e avisa quando estiver pronto para instalar."}
                 </p>
+                {(updateState?.phase === "downloading" || updateState?.phase === "installing") && (
+                  <div className="mt-2.5 h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-white/10">
+                    <div
+                      className={`h-full rounded-full bg-blue-400 transition-all ${updateState.phase === "installing" ? "animate-pulse" : ""}`}
+                      style={{
+                        width: `${updateState.phase === "installing" ? 100 : Math.max(4, updateState.downloadPercent ?? 0)}%`,
+                      }}
+                    />
+                  </div>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-2">

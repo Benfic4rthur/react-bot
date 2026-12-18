@@ -996,3 +996,7 @@ export function parseOpenJobLinkInput(value: unknown): OpenJobLinkInput {
   if (target.length > 2048) throw new Error("Link is too long.");
   return { jobId, target };
 }
+
+export interface JobImagePreview {
+  dataUrl: string | null;
+}

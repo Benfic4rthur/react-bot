@@ -172,6 +172,16 @@ export function JobWorkspacePage({
     },
     [detail.job.id],
   );
+  const openAttachment = useCallback((path: string) => void openLink(path), [openLink]);
+  const loadAttachmentImage = useCallback(
+    async (path: string): Promise<string | null> => {
+      const api = resolveDesktopJobsApi();
+      if (!api?.readJobImage) return null;
+      const preview = await api.readJobImage({ jobId: detail.job.id, target: path });
+      return preview.dataUrl;
+    },
+    [detail.job.id],
+  );
   const { job, stageRuns, timeline, changedFiles, testResults, reviews, approvals, providerStatus } = detail;
   const [composerText, setComposerText] = useState("");
   const attachmentDraft = useJobAttachmentDraft();
@@ -774,7 +784,11 @@ export function JobWorkspacePage({
                           <div key={event.id} className="flex items-start justify-end gap-3">
                             <div className="flex max-w-[85%] flex-col items-end">
                               <p className="mb-1 text-xs font-medium text-zinc-400">Você</p>
-                              <SentAttachmentList paths={splitJobMessageAttachments(message).attachmentPaths} />
+                              <SentAttachmentList
+                                paths={splitJobMessageAttachments(message).attachmentPaths}
+                                onOpenFile={openAttachment}
+                                onLoadImage={loadAttachmentImage}
+                              />
                               <div className="w-full rounded-2xl bg-[#25272c] px-4 py-3">
                                 <p className="whitespace-pre-wrap break-words text-sm leading-6 text-zinc-100">
                                   {splitJobMessageAttachments(message).text}
