@@ -398,6 +398,7 @@ import {
 import { decodeHostReleaseStatusFromMain } from "./host-release-decoding";
 import {
   decodeJobDetail,
+  decodeJobFilePreview,
   decodeJobImagePreview,
   decodeJobProjectSummary,
   decodeJobProviderAvailabilityList,
@@ -2075,6 +2076,9 @@ const openbotApi: OpenBotDesktopApi = {
     openGitHubRepo: decodeVoid,
     openJobLink: decodeOpenJobLinkResult,
     readJobImage: decodeJobImagePreview,
+    previewJobFile: decodeJobFilePreview,
+    openJobFileExternally: decodeOpenJobLinkResult,
+    releaseJobFilePreview: decodeVoid,
     getUpdateState: decodeReactBotUpdateState,
     checkForUpdates: decodeReactBotUpdateState,
     downloadAndInstallUpdate: decodeReactBotUpdateState,

@@ -1044,3 +1044,41 @@ function mergeQuota(a: JobQuotaSpend[] | null, b: JobQuotaSpend[] | null): JobQu
   }
   return [...merged].map(([windowMinutes, percent]) => ({ windowMinutes, percent }));
 }
+
+export const JOB_FILE_PREVIEW_KINDS = ["image", "pdf", "text", "external", "missing", "blocked"] as const;
+export type JobFilePreviewKind = (typeof JOB_FILE_PREVIEW_KINDS)[number];
+
+export interface JobFilePreview {
+  name: string;
+  kind: JobFilePreviewKind;
+  dataUrl: string | null;
+  pageUrl: string | null;
+  text: string | null;
+  truncated: boolean;
+}
+
+export interface JobFileSource {
+  jobId: string;
+  target: string | null;
+  name: string | null;
+  dataBase64: string | null;
+}
+
+export function parseJobFileSource(value: unknown): JobFileSource {
+  const record = requireRecord(value, "JobFileSource");
+  const jobId = requireNonEmptyString(record.jobId, "jobId");
+  if (typeof record.target === "string" && record.target.trim().length > 0) {
+    const target = record.target.trim();
+    if (target.length > 2048) throw new Error("Path is too long.");
+    return { jobId, target, name: null, dataBase64: null };
+  }
+  const name = requireNonEmptyString(record.name, "name").trim();
+  if (name.length > 255) throw new Error("Name is too long.");
+  if (typeof record.dataBase64 !== "string" || record.dataBase64.length === 0) {
+    throw new Error("Missing attachment data.");
+  }
+  if (record.dataBase64.length > Math.ceil((JOB_ATTACHMENT_LIMITS.bytesPerFile * 4) / 3) + 4) {
+    throw new Error("Attachment is too large.");
+  }
+  return { jobId, target: null, name, dataBase64: record.dataBase64 };
+}

@@ -1,11 +1,14 @@
 import {
   JOB_ATTACHMENT_EXTENSIONS,
   JOB_ATTACHMENT_LIMITS,
+  type JobFilePreview,
   type JobMessageAttachment,
   jobAttachmentExtension,
+  type OpenJobLinkResult,
 } from "@openbot/contracts/ipc-jobs";
-import { FileText, ImageIcon, Loader2, X } from "lucide-react";
+import { ExternalLink, FileText, ImageIcon, Loader2, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { MarkdownMessage } from "./MarkdownMessage";
 
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"]);
 
@@ -66,16 +69,37 @@ export function useJobAttachmentDraft() {
   };
 }
 
+export type FilePreviewSource = { target: string } | { name: string; dataBase64: string };
+
+export interface FilePreviewApi {
+  load(source: FilePreviewSource): Promise<JobFilePreview>;
+  openExternally(source: FilePreviewSource): Promise<OpenJobLinkResult>;
+  release(pageUrl: string): void;
+}
+
+interface OpenPreview {
+  name: string;
+  source: FilePreviewSource;
+  localImageUrl: string | null;
+}
+
 export function DraftAttachmentList({
   attachments,
   onRemove,
+  preview,
 }: {
   attachments: readonly DraftAttachment[];
   onRemove: (id: string) => void;
+  preview?: FilePreviewApi;
 }) {
-  const [preview, setPreview] = useState<{ name: string; url: string | null } | null>(null);
-  const onPreview = (name: string, url: string | null) => setPreview({ name, url });
+  const [open, setOpen] = useState<OpenPreview | null>(null);
   if (attachments.length === 0) return null;
+  const show = (attachment: DraftAttachment) =>
+    setOpen({
+      name: attachment.name,
+      source: { name: attachment.name, dataBase64: attachment.dataBase64 },
+      localImageUrl: attachment.previewUrl,
+    });
   return (
     <div className="flex flex-wrap items-center gap-2 px-1 pb-2">
       {attachments.map((attachment) =>
@@ -83,12 +107,12 @@ export function DraftAttachmentList({
           <span key={attachment.id} className="relative" title={attachment.name}>
             <button
               type="button"
-              onClick={() => onPreview(attachment.name, attachment.previewUrl)}
+              onClick={() => show(attachment)}
               aria-label={`Ver ${attachment.name}`}
               className="block cursor-zoom-in rounded-lg focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-300/60"
             >
               <img
-                src={attachment.previewUrl ?? undefined}
+                src={attachment.previewUrl}
                 alt={attachment.name}
                 className="h-12 w-16 rounded-lg border border-white/[0.12] object-cover"
               />
@@ -98,45 +122,43 @@ export function DraftAttachmentList({
         ) : (
           <span
             key={attachment.id}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#25272c] py-1 pl-2 pr-1 text-xs text-zinc-200"
+            className="inline-flex items-center gap-1 rounded-lg border border-white/[0.1] bg-[#25272c] py-1 pl-2 pr-1 text-xs text-zinc-200"
           >
-            <FileText className={`h-3.5 w-3.5 ${fileTone(attachment.name)}`} />
-            <span className="max-w-[180px] truncate">{attachment.name}</span>
-            <span className="text-zinc-500">{formatSize(attachment.size)}</span>
+            <button
+              type="button"
+              disabled={!preview}
+              onClick={() => show(attachment)}
+              title={`Ver ${attachment.name}`}
+              className="inline-flex items-center gap-1.5 rounded enabled:cursor-pointer enabled:hover:text-white"
+            >
+              <FileText className={`h-3.5 w-3.5 ${fileTone(attachment.name)}`} />
+              <span className="max-w-[180px] truncate">{attachment.name}</span>
+              <span className="text-zinc-500">{formatSize(attachment.size)}</span>
+            </button>
             <RemoveButton name={attachment.name} onClick={() => onRemove(attachment.id)} />
           </span>
         ),
       )}
-      {preview && <ImagePreviewDialog name={preview.name} url={preview.url} onClose={() => setPreview(null)} />}
+      {open && <FilePreviewDialog preview={open} api={preview} onClose={() => setOpen(null)} />}
     </div>
   );
 }
 
-export function SentAttachmentList({
-  paths,
-  onOpenFile,
-  onLoadImage,
-}: {
-  paths: readonly string[];
-  onOpenFile?: (path: string) => void;
-  onLoadImage?: (path: string) => Promise<string | null>;
-}) {
-  const [preview, setPreview] = useState<{ name: string; path: string } | null>(null);
+export function SentAttachmentList({ paths, preview }: { paths: readonly string[]; preview?: FilePreviewApi }) {
+  const [open, setOpen] = useState<OpenPreview | null>(null);
   if (paths.length === 0) return null;
   return (
     <div className="mb-1.5 flex flex-wrap justify-end gap-1.5">
       {paths.map((path) => {
         const name = displayName(path);
-        const image = isImageName(name) && name.split(".").pop()?.toLowerCase() !== "svg";
-        const Icon = image ? ImageIcon : FileText;
-        const clickable = image ? Boolean(onLoadImage) : Boolean(onOpenFile);
+        const Icon = isImageName(name) ? ImageIcon : FileText;
         return (
           <button
             key={path}
             type="button"
-            title={clickable ? (image ? `Ver ${name}` : `Abrir ${name}`) : path}
-            disabled={!clickable}
-            onClick={() => (image ? setPreview({ name, path }) : onOpenFile?.(path))}
+            title={preview ? `Ver ${name}` : path}
+            disabled={!preview}
+            onClick={() => setOpen({ name, source: { target: path }, localImageUrl: null })}
             className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#1c1e22] px-2 py-1 text-xs text-zinc-200 transition enabled:cursor-pointer enabled:hover:border-white/[0.2] enabled:hover:bg-[#25272c]"
           >
             <Icon className={`h-3.5 w-3.5 ${fileTone(name)}`} />
@@ -144,55 +166,54 @@ export function SentAttachmentList({
           </button>
         );
       })}
-      {preview && onLoadImage && (
-        <LoadedImagePreview
-          name={preview.name}
-          path={preview.path}
-          load={onLoadImage}
-          onClose={() => setPreview(null)}
-        />
-      )}
+      {open && <FilePreviewDialog preview={open} api={preview} onClose={() => setOpen(null)} />}
     </div>
   );
 }
 
-function LoadedImagePreview({
-  name,
-  path,
-  load,
+function FilePreviewDialog({
+  preview,
+  api,
   onClose,
 }: {
-  name: string;
-  path: string;
-  load: (path: string) => Promise<string | null>;
+  preview: OpenPreview;
+  api: FilePreviewApi | undefined;
   onClose: () => void;
 }) {
-  const [url, setUrl] = useState<string | null | undefined>(undefined);
+  const [loaded, setLoaded] = useState<JobFilePreview | null | undefined>(
+    preview.localImageUrl
+      ? {
+          name: preview.name,
+          kind: "image",
+          dataUrl: preview.localImageUrl,
+          pageUrl: null,
+          text: null,
+          truncated: false,
+        }
+      : undefined,
+  );
+  const [externalNote, setExternalNote] = useState<string | null>(null);
+
   useEffect(() => {
+    if (preview.localImageUrl || !api) return;
     let active = true;
-    void load(path)
-      .then((loaded) => {
-        if (active) setUrl(loaded);
+    let pageUrl: string | null = null;
+    void api
+      .load(preview.source)
+      .then((result) => {
+        pageUrl = result.pageUrl;
+        if (active) setLoaded(result);
+        else if (pageUrl) api.release(pageUrl);
       })
       .catch(() => {
-        if (active) setUrl(null);
+        if (active) setLoaded(null);
       });
     return () => {
       active = false;
+      if (pageUrl) api.release(pageUrl);
     };
-  }, [load, path]);
-  return <ImagePreviewDialog name={name} url={url} onClose={onClose} />;
-}
+  }, [api, preview]);
 
-function ImagePreviewDialog({
-  name,
-  url,
-  onClose,
-}: {
-  name: string;
-  url: string | null | undefined;
-  onClose: () => void;
-}) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
@@ -200,41 +221,164 @@ function ImagePreviewDialog({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
+
+  const openExternally = async () => {
+    if (!api) return;
+    const result = await api.openExternally(preview.source).catch((): OpenJobLinkResult => "blocked");
+    setExternalNote(
+      result === "opened"
+        ? "Aberto no programa padrão do Windows."
+        : result === "missing"
+          ? "O arquivo não foi encontrado. Ele pode ter sido apagado ou movido."
+          : "Não foi possível abrir este arquivo.",
+    );
+  };
+
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={name}
+      aria-label={preview.name}
       className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black/80 p-8 backdrop-blur-sm"
-      onClick={onClose}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
       onKeyDown={(event) => {
         if (event.key === "Escape") onClose();
       }}
     >
       <div className="flex w-full max-w-5xl items-center justify-between gap-3 text-sm text-zinc-200">
-        <span className="truncate">{name}</span>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Fechar prévia"
-          className="flex h-8 w-8 items-center justify-center rounded-full border border-white/[0.15] bg-[#1c1e22] text-zinc-200 hover:text-white"
-        >
-          <X className="h-4 w-4" />
-        </button>
+        <span className="truncate">{preview.name}</span>
+        <div className="flex items-center gap-2">
+          {api && (
+            <button
+              type="button"
+              onClick={() => void openExternally()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.15] bg-[#1c1e22] px-2.5 py-1.5 text-xs text-zinc-200 hover:text-white"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              Abrir no programa padrão
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fechar prévia"
+            className="flex h-8 w-8 items-center justify-center rounded-full border border-white/[0.15] bg-[#1c1e22] text-zinc-200 hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
       </div>
-      {url === undefined ? (
-        <Loader2 className="h-6 w-6 animate-spin text-zinc-300" />
-      ) : url === null ? (
-        <p className="text-sm text-zinc-400">Não foi possível abrir a imagem. Ela pode ter sido apagada ou movida.</p>
-      ) : (
-        <img
-          src={url}
-          alt={name}
-          className="max-h-[80vh] max-w-full rounded-lg border border-white/[0.12] object-contain shadow-2xl"
-        />
-      )}
+      {externalNote && <p className="text-xs text-zinc-400">{externalNote}</p>}
+      <PreviewBody preview={loaded} name={preview.name} />
     </div>
   );
+}
+
+function PreviewBody({ preview, name }: { preview: JobFilePreview | null | undefined; name: string }) {
+  if (preview === undefined) return <Loader2 className="h-6 w-6 animate-spin text-zinc-300" />;
+  if (preview === null || preview.kind === "missing") {
+    return (
+      <p className="text-sm text-zinc-400">Não foi possível abrir o arquivo. Ele pode ter sido apagado ou movido.</p>
+    );
+  }
+  if (preview.kind === "blocked") {
+    return <p className="text-sm text-zinc-400">Este arquivo não pode ser mostrado aqui.</p>;
+  }
+  if (preview.kind === "image" && preview.dataUrl) {
+    return (
+      <img
+        src={preview.dataUrl}
+        alt={name}
+        className="max-h-[80vh] max-w-full rounded-lg border border-white/[0.12] object-contain shadow-2xl"
+      />
+    );
+  }
+  if (preview.kind === "pdf" && preview.pageUrl) {
+    return (
+      <iframe
+        src={preview.pageUrl}
+        title={name}
+        className="h-[80vh] w-full max-w-5xl rounded-lg border border-white/[0.12] bg-white"
+      />
+    );
+  }
+  if (preview.kind === "text" && preview.text !== null) {
+    return <TextPreview name={name} text={preview.text} truncated={preview.truncated} />;
+  }
+  return (
+    <p className="max-w-md text-center text-sm text-zinc-300">
+      Este tipo de arquivo não tem prévia dentro do app. Use "Abrir no programa padrão" para ver no Word, Excel ou outro
+      programa do Windows.
+    </p>
+  );
+}
+
+const CSV_PREVIEW_ROWS = 300;
+
+function TextPreview({ name, text, truncated }: { name: string; text: string; truncated: boolean }) {
+  const extension = jobAttachmentExtension(name);
+  const separator = extension === "csv" ? csvSeparator(text) : extension === "tsv" ? "\t" : null;
+  return (
+    <div className="max-h-[80vh] w-full max-w-5xl overflow-auto rounded-lg border border-white/[0.12] bg-[#16171b] p-4">
+      {separator !== null ? (
+        <CsvTable text={text} separator={separator} />
+      ) : extension === "md" ? (
+        <MarkdownMessage text={text} />
+      ) : (
+        <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-5 text-zinc-200">{text}</pre>
+      )}
+      {truncated && <p className="mt-3 text-xs text-zinc-500">Mostrando só o começo do arquivo.</p>}
+    </div>
+  );
+}
+
+function CsvTable({ text, separator }: { text: string; separator: string }) {
+  const rows = text
+    .split(/\r?\n/u)
+    .filter((line) => line.trim().length > 0)
+    .slice(0, CSV_PREVIEW_ROWS + 1)
+    .map((line) => keyed(line.split(separator)));
+  const [header, ...body] = keyed(rows);
+  if (!header) return null;
+  return (
+    <table className="w-full border-collapse text-left text-xs text-zinc-200">
+      <thead>
+        <tr>
+          {header.value.map((cell) => (
+            <th key={cell.key} className="border-b border-white/[0.12] px-2 py-1.5 font-semibold">
+              {cell.value}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {body.map((row) => (
+          <tr key={row.key} className="odd:bg-white/[0.02]">
+            {row.value.map((cell) => (
+              <td key={cell.key} className="border-b border-white/[0.05] px-2 py-1">
+                {cell.value}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function keyed<T>(items: readonly T[]): Array<{ key: string; value: T }> {
+  let counter = 0;
+  return items.map((value) => {
+    counter += 1;
+    return { key: `k${counter}`, value };
+  });
+}
+
+function csvSeparator(text: string): string {
+  const firstLine = text.slice(0, text.indexOf("\n") < 0 ? text.length : text.indexOf("\n"));
+  return firstLine.split(";").length > firstLine.split(",").length ? ";" : ",";
 }
 
 export function filesFromClipboard(data: DataTransfer): File[] {

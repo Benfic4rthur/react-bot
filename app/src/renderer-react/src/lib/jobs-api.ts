@@ -4,6 +4,8 @@ import type {
   CreateJobInput,
   DecideJobApprovalInput,
   JobDetail,
+  JobFilePreview,
+  JobFileSource,
   JobImagePreview,
   JobProjectSummary,
   JobProviderAvailability,
@@ -62,6 +64,9 @@ export interface JobsApi {
   openGitHubRepo?(fullName: string): Promise<void>;
   openJobLink?(input: OpenJobLinkInput): Promise<OpenJobLinkResult>;
   readJobImage?(input: OpenJobLinkInput): Promise<JobImagePreview>;
+  previewJobFile?(source: JobFileSource): Promise<JobFilePreview>;
+  openJobFileExternally?(source: JobFileSource): Promise<OpenJobLinkResult>;
+  releaseJobFilePreview?(pageUrl: string): Promise<void>;
   getUpdateState?(): Promise<ReactBotUpdateState>;
   checkForUpdates?(): Promise<ReactBotUpdateState>;
   downloadAndInstallUpdate?(): Promise<ReactBotUpdateState>;

@@ -18,7 +18,7 @@ const WEB_LINK = /^https?:\/\//iu;
 const FILE_URL = /^file:\/\/\/?/iu;
 const LINE_SUFFIX = /(?:#L?\d+(?:-L?\d+)?|:\d+(?::\d+)?)$/iu;
 
-function linkPath(target: string): string {
+export function linkPath(target: string): string {
   let path = target.replace(/^<|>$/gu, "").trim();
   if (FILE_URL.test(path)) {
     path = path.replace(FILE_URL, "");
@@ -29,14 +29,14 @@ function linkPath(target: string): string {
   return path.replace(LINE_SUFFIX, "");
 }
 
-function isInside(folder: string, path: string): boolean {
+export function isInside(folder: string, path: string): boolean {
   const from = process.platform === "win32" ? folder.toLowerCase() : folder;
   const to = process.platform === "win32" ? path.toLowerCase() : path;
   const between = relative(from, to);
   return between === "" || (!between.startsWith("..") && !isAbsolute(between));
 }
 
-function kindOf(path: string): "file" | "folder" | null {
+export function kindOf(path: string): "file" | "folder" | null {
   try {
     const stats = statSync(path);
     if (stats.isDirectory()) return "folder";

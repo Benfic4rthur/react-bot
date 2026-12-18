@@ -6,6 +6,13 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.29] - 2026-12-18
+
+### Added
+
+- Prévia de qualquer anexo, antes de enviar (na caixa de texto) e depois de enviado (na conversa). Imagens aparecem grandes, PDF abre no leitor dentro do app (com páginas, zoom e impressão), CSV vira tabela, Markdown aparece formatado, e texto, JSON, XML, YAML, HTML e log aparecem como texto.
+- Word, Excel, PowerPoint e zip mostram o botão "Abrir no programa padrão", que abre o arquivo no programa do Windows. O botão também aparece nas outras prévias.
+
 ## [0.91.28] - 2026-12-18
 
 ### Changed

@@ -1,5 +1,7 @@
 import {
+  JOB_FILE_PREVIEW_KINDS,
   type JobDetail,
+  type JobFilePreview,
   type JobImagePreview,
   type JobProjectSummary,
   type JobProviderAvailability,
@@ -137,4 +139,23 @@ export function decodeJobImagePreview(value: unknown): JobImagePreview {
     throw new Error("Invalid JobImagePreview payload.");
   }
   return { dataUrl: record.dataUrl };
+}
+
+export function decodeJobFilePreview(value: unknown): JobFilePreview {
+  const record = requireRecord(value, "JobFilePreview");
+  const kinds: readonly unknown[] = JOB_FILE_PREVIEW_KINDS;
+  const nullableString = (entry: unknown) => entry === null || isString(entry);
+  if (
+    !isString(record.name) ||
+    !kinds.includes(record.kind) ||
+    !nullableString(record.dataUrl) ||
+    !nullableString(record.pageUrl) ||
+    !nullableString(record.text) ||
+    typeof record.truncated !== "boolean" ||
+    (isString(record.dataUrl) && !record.dataUrl.startsWith("data:image/")) ||
+    (isString(record.pageUrl) && !record.pageUrl.startsWith("openbot-visual://preview/"))
+  ) {
+    throw new Error("Invalid JobFilePreview payload.");
+  }
+  return validatedPayload<JobFilePreview>(value);
 }

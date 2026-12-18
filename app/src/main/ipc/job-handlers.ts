@@ -19,10 +19,16 @@ import {
   parseSetProjectGitHubRepoInput,
 } from "@openbot/contracts/ipc";
 import type { ReactBotUpdateState } from "@openbot/contracts/ipc-jobs";
-import { parseOpenJobLinkInput, parseReaderVoice, parseSynthesizeReaderInput } from "@openbot/contracts/ipc-jobs";
+import {
+  parseJobFileSource,
+  parseOpenJobLinkInput,
+  parseReaderVoice,
+  parseSynthesizeReaderInput,
+} from "@openbot/contracts/ipc-jobs";
 import { type BrowserWindow, shell } from "electron";
 import type { JobService } from "../../backend/jobs/job-service";
 import { pickFolder } from "../folder-dialog";
+import { openJobFileExternally, previewJobFile, releaseJobFilePreview } from "../job-file-preview";
 import { openJobLink, readJobImage } from "../job-link-opener";
 import type { ReactBotUpdater } from "../reactbot-updater";
 import type { ReaderSpeechService } from "../reader-speech-service";
@@ -166,6 +172,13 @@ export function jobIpcHandlers({
         return updater.getState();
       }),
       readJobImage: payloadHandler(parseOpenJobLinkInput, (input) => readJobImage(input, jobFolder)),
+      previewJobFile: payloadHandler(parseJobFileSource, (source) =>
+        previewJobFile(source, { folderOf: jobFolder, openPath: shell.openPath }),
+      ),
+      openJobFileExternally: payloadHandler(parseJobFileSource, (source) =>
+        openJobFileExternally(source, { folderOf: jobFolder, openPath: shell.openPath }),
+      ),
+      releaseJobFilePreview: payloadHandler(parseFilePreviewUrl, (url) => releaseJobFilePreview(url)),
       getSpeechState: payloadHandler(parseReaderVoice, (voice) => requireReader(readerSpeech).getState(voice)),
       prepareSpeech: payloadHandler(parseReaderVoice, (voice) => requireReader(readerSpeech).prepare(voice)),
       synthesizeSpeech: payloadHandler(parseSynthesizeReaderInput, (input) =>
@@ -193,4 +206,11 @@ function unavailableUpdateState(): ReactBotUpdateState {
 function requireReader(reader: ReaderSpeechService | undefined): ReaderSpeechService {
   if (!reader) throw new Error("A leitura em voz não está disponível.");
   return reader;
+}
+
+function parseFilePreviewUrl(value: unknown): string {
+  if (typeof value !== "string" || !value.startsWith("openbot-visual://preview/") || value.length > 200) {
+    throw new Error("Invalid preview address.");
+  }
+  return value;
 }

@@ -33,7 +33,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GitHubConnectorRepository, GitHubConnectorStatus } from "../lib/github-api";
 import { resolveDesktopJobsApi } from "../lib/jobs-api";
 import { useReaderPlayer } from "../lib/reader-player";
@@ -53,6 +53,8 @@ import { GitHubMark, GitHubRepoPicker } from "./GitHubRepoPicker";
 import { JobActivity, StageReceipt } from "./JobActivity";
 import {
   DraftAttachmentList,
+  type FilePreviewApi,
+  type FilePreviewSource,
   filesFromClipboard,
   JOB_ATTACHMENT_ACCEPT,
   SentAttachmentList,
@@ -173,16 +175,23 @@ export function JobWorkspacePage({
     },
     [detail.job.id],
   );
-  const openAttachment = useCallback((path: string) => void openLink(path), [openLink]);
-  const loadAttachmentImage = useCallback(
-    async (path: string): Promise<string | null> => {
-      const api = resolveDesktopJobsApi();
-      if (!api?.readJobImage) return null;
-      const preview = await api.readJobImage({ jobId: detail.job.id, target: path });
-      return preview.dataUrl;
-    },
-    [detail.job.id],
-  );
+  const filePreviewApi = useMemo((): FilePreviewApi | undefined => {
+    const api = resolveDesktopJobsApi();
+    const previewJobFile = api?.previewJobFile;
+    const openJobFileExternally = api?.openJobFileExternally;
+    const releaseJobFilePreview = api?.releaseJobFilePreview;
+    if (!previewJobFile || !openJobFileExternally || !releaseJobFilePreview) return undefined;
+    const jobId = detail.job.id;
+    const toSource = (source: FilePreviewSource) =>
+      "target" in source
+        ? { jobId, target: source.target, name: null, dataBase64: null }
+        : { jobId, target: null, name: source.name, dataBase64: source.dataBase64 };
+    return {
+      load: (source) => previewJobFile(toSource(source)),
+      openExternally: (source) => openJobFileExternally(toSource(source)),
+      release: (pageUrl) => void releaseJobFilePreview(pageUrl).catch(() => undefined),
+    };
+  }, [detail.job.id]);
   const { job, stageRuns, timeline, changedFiles, testResults, reviews, approvals, providerStatus } = detail;
   const [composerText, setComposerText] = useState("");
   const attachmentDraft = useJobAttachmentDraft();
@@ -790,8 +799,7 @@ export function JobWorkspacePage({
                               <p className="mb-1 text-xs font-medium text-zinc-400">Você</p>
                               <SentAttachmentList
                                 paths={splitJobMessageAttachments(message).attachmentPaths}
-                                onOpenFile={openAttachment}
-                                onLoadImage={loadAttachmentImage}
+                                preview={filePreviewApi}
                               />
                               <div className="w-full rounded-2xl bg-[#25272c] px-4 py-3">
                                 <p className="whitespace-pre-wrap break-words text-sm leading-6 text-zinc-100">
@@ -1078,7 +1086,11 @@ export function JobWorkspacePage({
               }}
               className="mx-auto flex max-w-3xl flex-col rounded-2xl border border-white/20 bg-[#1c1e22] p-3 shadow-sm focus-within:border-teal-400/70"
             >
-              <DraftAttachmentList attachments={attachmentDraft.attachments} onRemove={attachmentDraft.remove} />
+              <DraftAttachmentList
+                attachments={attachmentDraft.attachments}
+                onRemove={attachmentDraft.remove}
+                preview={filePreviewApi}
+              />
               <div className="flex items-end gap-2">
                 {isPreStart && (
                   <button
