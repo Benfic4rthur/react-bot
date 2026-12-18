@@ -2,12 +2,14 @@ import type {
   JobDetail,
   JobExecutionMode,
   JobKind,
+  JobMessageAttachment,
   JobRoleAssignments,
   JobRoleModelConfigs,
   JobStageId,
   JobTimelineEventKind,
   ReactBotUpdateState,
 } from "@openbot/contracts/ipc-jobs";
+import { splitJobMessageAttachments } from "@openbot/contracts/ipc-jobs";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -18,6 +20,7 @@ import {
   FileCode2,
   FolderOpen,
   PanelRight,
+  Paperclip,
   PauseCircle,
   Play,
   Plus,
@@ -45,6 +48,13 @@ import { AgentRoleConfig, findUnavailableAssignedRoles } from "./AgentRoleConfig
 import { DeleteJobDialog } from "./DeleteJobDialog";
 import { GitHubMark, GitHubRepoPicker } from "./GitHubRepoPicker";
 import { JobActivity, StageReceipt } from "./JobActivity";
+import {
+  DraftAttachmentList,
+  filesFromClipboard,
+  JOB_ATTACHMENT_ACCEPT,
+  SentAttachmentList,
+  useJobAttachmentDraft,
+} from "./JobAttachments";
 import { MarkdownMessage } from "./MarkdownMessage";
 import { TimelineItem } from "./TimelineItem";
 import { UpdateHeaderControl } from "./UpdateHeaderControl";
@@ -60,7 +70,7 @@ interface JobWorkspacePageProps {
   busy: boolean;
   onBack: () => void;
   onPickFolder: () => void;
-  onSendMessage: (text: string, onSent: () => void) => void;
+  onSendMessage: (text: string, onSent: () => void, attachments?: JobMessageAttachment[]) => void;
   onChangeRoles: (roleAssignments: JobRoleAssignments) => void;
   onChangeRoleModelConfigs: (roleModelConfigs: JobRoleModelConfigs) => void;
   onSaveProjectAgentConfig: () => void;
@@ -152,6 +162,8 @@ export function JobWorkspacePage({
 }: JobWorkspacePageProps) {
   const { job, stageRuns, timeline, changedFiles, testResults, reviews, approvals, providerStatus } = detail;
   const [composerText, setComposerText] = useState("");
+  const attachmentDraft = useJobAttachmentDraft();
+  const attachmentInputRef = useRef<HTMLInputElement>(null);
   const [draftTaskInput, setDraftTaskInput] = useState(job.draftTask || job.taskDescription);
   const [jobKind, setJobKind] = useState<JobKind>(job.jobKind);
   const [maintenanceTitle, setMaintenanceTitle] = useState("");
@@ -194,6 +206,7 @@ export function JobWorkspacePage({
   const publishing = job.githubPublishStatus === "publishing";
   const currentRuns = stageRuns.slice(stageRuns.map((run) => run.stage).lastIndexOf("gpt_plan"));
   const isPreStart = job.status === "awaiting_intake" || job.status === "awaiting_confirmation";
+  const canAttach = Boolean(job.projectPath ?? job.draftFolderPath);
   const isInterrupted = job.status === "paused_interrupted" || job.status === "failed";
   const isAwaitingApproval = job.status === "awaiting_approval";
   const selectedFolder = job.draftFolderPath ?? job.projectPath ?? "";
@@ -262,9 +275,17 @@ export function JobWorkspacePage({
   function handleSend(event: React.FormEvent) {
     event.preventDefault();
     const trimmed = composerText.trim();
-    if (!trimmed || busy || publishing) return;
+    const attachments = attachmentDraft.attachments;
+    if ((!trimmed && attachments.length === 0) || busy || publishing) return;
     setFilter("conversation");
-    onSendMessage(trimmed, () => setComposerText((draft) => (draft === composerText ? "" : draft)));
+    onSendMessage(
+      trimmed,
+      () => {
+        setComposerText((draft) => (draft === composerText ? "" : draft));
+        attachmentDraft.clear();
+      },
+      attachments.length > 0 ? attachments.map(({ name, dataBase64 }) => ({ name, dataBase64 })) : undefined,
+    );
   }
 
   return (
@@ -402,7 +423,10 @@ export function JobWorkspacePage({
         </div>
       </header>
 
-      <nav aria-label="Etapas do trabalho" className="border-b border-white/[0.07] bg-[#121316] px-5 py-2">
+      <nav
+        aria-label="Etapas do trabalho"
+        className="flex items-center gap-3 border-b border-white/[0.07] bg-[#121316] px-5 py-2"
+      >
         <ol className="flex flex-wrap items-center gap-x-1 gap-y-1.5 text-[11px]">
           {PIPELINE_STAGES.map((stage, index) => {
             const state = stageState(stage.id);
@@ -450,6 +474,9 @@ export function JobWorkspacePage({
             );
           })}
         </ol>
+        {job.status === "running" && job.currentStage && job.currentStage !== "user_approval" && (
+          <ActiveStageAgent agent={actorForStage(job.currentStage, job.roleAssignments)} stage={job.currentStage} />
+        )}
       </nav>
 
       <div className={`grid min-h-0 flex-1 grid-cols-1 ${showDetails ? "md:grid-cols-[1fr_360px]" : ""}`}>
@@ -725,9 +752,10 @@ export function JobWorkspacePage({
                           <div key={event.id} className="flex items-start justify-end gap-3">
                             <div className="flex max-w-[85%] flex-col items-end">
                               <p className="mb-1 text-xs font-medium text-zinc-400">Você</p>
+                              <SentAttachmentList paths={splitJobMessageAttachments(message).attachmentPaths} />
                               <div className="w-full rounded-2xl bg-[#25272c] px-4 py-3">
                                 <p className="whitespace-pre-wrap break-words text-sm leading-6 text-zinc-100">
-                                  {message}
+                                  {splitJobMessageAttachments(message).text}
                                 </p>
                               </div>
                               {canResend && (
@@ -984,60 +1012,110 @@ export function JobWorkspacePage({
             </div>
             <form
               onSubmit={handleSend}
-              className="mx-auto flex max-w-3xl items-end gap-2 rounded-2xl border border-white/20 bg-[#1c1e22] p-3 shadow-sm focus-within:border-teal-400/70"
+              onDragOver={(event) => {
+                if (canAttach) event.preventDefault();
+              }}
+              onDrop={(event) => {
+                if (!canAttach || event.dataTransfer.files.length === 0) return;
+                event.preventDefault();
+                void attachmentDraft.addFiles(filesFromClipboard(event.dataTransfer));
+              }}
+              className="mx-auto flex max-w-3xl flex-col rounded-2xl border border-white/20 bg-[#1c1e22] p-3 shadow-sm focus-within:border-teal-400/70"
             >
-              {isPreStart && (
-                <button
-                  type="button"
-                  onClick={onPickFolder}
-                  disabled={busy}
-                  title="Escolher pasta local do sistema"
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-zinc-300 transition hover:bg-white/[0.08] hover:text-white"
-                >
-                  <Plus className="h-4 w-4" />
-                </button>
-              )}
-              <textarea
-                rows={2}
-                aria-label="Mensagem"
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              <DraftAttachmentList attachments={attachmentDraft.attachments} onRemove={attachmentDraft.remove} />
+              <div className="flex items-end gap-2">
+                {isPreStart && (
+                  <button
+                    type="button"
+                    onClick={onPickFolder}
+                    disabled={busy}
+                    title="Escolher pasta local do sistema"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-zinc-300 transition hover:bg-white/[0.08] hover:text-white"
+                  >
+                    <Plus className="h-4 w-4" />
+                  </button>
+                )}
+                <textarea
+                  rows={2}
+                  aria-label="Mensagem"
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                      event.preventDefault();
+                      event.currentTarget.form?.requestSubmit();
+                    }
+                  }}
+                  disabled={publishing}
+                  value={composerText}
+                  onChange={(event) => setComposerText(event.target.value)}
+                  onPaste={(event) => {
+                    if (!canAttach || event.clipboardData.files.length === 0) return;
                     event.preventDefault();
-                    event.currentTarget.form?.requestSubmit();
+                    void attachmentDraft.addFiles(filesFromClipboard(event.clipboardData));
+                  }}
+                  placeholder={
+                    isPreStart
+                      ? `Escreva para ${coordinatorLabel} (Coordenação)...`
+                      : isAwaitingPlanApproval
+                        ? `Responder a ${coordinatorLabel} para ajustar o plano ou tirar dúvidas...`
+                        : isFinished
+                          ? job.jobKind === "maintenance"
+                            ? "Converse com o Orquestrador, tire uma dúvida ou peça uma alteração..."
+                            : "Pedir mais alguma coisa neste trabalho..."
+                          : "Registrar uma observação no histórico..."
                   }
-                }}
-                disabled={publishing}
-                value={composerText}
-                onChange={(event) => setComposerText(event.target.value)}
-                placeholder={
-                  isPreStart
-                    ? `Escreva para ${coordinatorLabel} (Coordenação)...`
-                    : isAwaitingPlanApproval
-                      ? `Responder a ${coordinatorLabel} para ajustar o plano ou tirar dúvidas...`
-                      : isFinished
-                        ? job.jobKind === "maintenance"
-                          ? "Converse com o Orquestrador, tire uma dúvida ou peça uma alteração..."
-                          : "Pedir mais alguma coisa neste trabalho..."
-                        : "Registrar uma observação no histórico..."
-                }
-                className="max-h-40 min-w-0 flex-1 resize-y bg-transparent px-1 text-sm leading-6 text-zinc-100 placeholder:text-zinc-400 focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={busy || publishing || composerText.trim().length === 0}
-                aria-label="Enviar mensagem"
-                className="flex h-9 shrink-0 items-center gap-1 rounded-xl bg-teal-300 px-3 text-xs font-semibold text-zinc-950 hover:bg-teal-200 disabled:bg-white/10 disabled:text-zinc-400"
-              >
-                {isAwaitingPlanApproval
-                  ? "Responder"
-                  : isFinished
-                    ? "Enviar pedido"
-                    : isPreStart
-                      ? "Enviar"
-                      : "Registrar nota"}
-                <ArrowUp className="h-4 w-4" />
-              </button>
+                  className="max-h-40 min-w-0 flex-1 resize-y bg-transparent px-1 text-sm leading-6 text-zinc-100 placeholder:text-zinc-400 focus:outline-none"
+                />
+                {canAttach && (
+                  <>
+                    <input
+                      ref={attachmentInputRef}
+                      type="file"
+                      multiple
+                      accept={JOB_ATTACHMENT_ACCEPT}
+                      className="hidden"
+                      aria-label="Escolher arquivos para anexar"
+                      onChange={(event) => {
+                        const files = Array.from(event.currentTarget.files ?? []);
+                        event.currentTarget.value = "";
+                        void attachmentDraft.addFiles(files);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => attachmentInputRef.current?.click()}
+                      disabled={busy || publishing}
+                      aria-label="Anexar arquivos"
+                      title="Anexar arquivos (PDF, Word, imagens…). Também dá para arrastar ou colar com Ctrl+V"
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-zinc-300 transition hover:bg-white/[0.08] hover:text-white disabled:opacity-50"
+                    >
+                      <Paperclip className="h-4 w-4" />
+                    </button>
+                  </>
+                )}
+                <button
+                  type="submit"
+                  disabled={
+                    busy || publishing || (composerText.trim().length === 0 && attachmentDraft.attachments.length === 0)
+                  }
+                  aria-label="Enviar mensagem"
+                  className="flex h-9 shrink-0 items-center gap-1 rounded-xl bg-teal-300 px-3 text-xs font-semibold text-zinc-950 hover:bg-teal-200 disabled:bg-white/10 disabled:text-zinc-400"
+                >
+                  {isAwaitingPlanApproval
+                    ? "Responder"
+                    : isFinished
+                      ? "Enviar pedido"
+                      : isPreStart
+                        ? "Enviar"
+                        : "Registrar nota"}
+                  <ArrowUp className="h-4 w-4" />
+                </button>
+              </div>
             </form>
+            {attachmentDraft.error && (
+              <p role="alert" className="mx-auto mt-1.5 max-w-3xl px-1 text-xs text-red-300">
+                {attachmentDraft.error}
+              </p>
+            )}
             <p className="mx-auto mt-1.5 max-w-3xl px-1 text-xs text-zinc-400">
               {publishing
                 ? "Aguarde o fim da publicação para continuar."
@@ -1394,22 +1472,46 @@ function AgentCrewStatus({
       aria-label="Estado dos agentes"
       className={`mx-auto mb-2 flex max-w-3xl items-center gap-3 rounded-xl border px-3 py-2 text-xs ${working ? "border-blue-400/30 bg-blue-500/[0.06]" : "border-white/[0.07] bg-[#16171b]"}`}
     >
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-end gap-1.5">
         {crew.map((agent) => (
           <AgentAvatar
             key={agent}
             agent={agent}
-            size={22}
+            size={working && agent === activeActor ? 30 : 22}
             mood={working && agent === activeActor ? "working" : "sleeping"}
           />
         ))}
       </div>
       <span className={working ? "text-zinc-100" : "text-zinc-400"}>
         {working
-          ? `${providerLabel(activeActor)} trabalhando · ${activeStageLabel}`
+          ? crew.length > 1
+            ? `${providerLabel(activeActor)} está trabalhando em ${activeStageLabel.toLowerCase()}, os outros estão em repouso`
+            : `${providerLabel(activeActor)} está trabalhando em ${activeStageLabel.toLowerCase()}`
           : waitingFor === "approval"
             ? "Agentes em repouso · aguardando sua decisão"
             : "Agentes em repouso · aguardando seu próximo pedido"}
+      </span>
+    </div>
+  );
+}
+
+const STAGE_VERBS: Partial<Record<JobStageId, string>> = {
+  gpt_plan: "planejando",
+  claude_implement: "implementando",
+  antigravity_review: "revisando",
+  gpt_evaluate: "avaliando",
+};
+
+function ActiveStageAgent({ agent, stage }: { agent: ReturnType<typeof actorForStage>; stage: JobStageId }) {
+  return (
+    <div
+      role="status"
+      aria-label="Agente ativo"
+      className="ml-auto flex shrink-0 items-center gap-2 rounded-full border border-blue-400/30 bg-blue-500/[0.08] py-1 pl-1.5 pr-3 text-xs text-zinc-100"
+    >
+      <AgentAvatar agent={agent} size={28} mood="working" />
+      <span>
+        {providerLabel(agent)} {STAGE_VERBS[stage] ?? "trabalhando"}…
       </span>
     </div>
   );

@@ -1,0 +1,52 @@
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { JOB_ATTACHMENTS_HEADER, type JobMessageAttachment } from "@openbot/contracts/ipc-jobs";
+
+const ATTACHMENTS_FOLDER = [".reactbot", "anexos"] as const;
+
+export function saveJobAttachments(
+  projectFolder: string,
+  attachments: readonly JobMessageAttachment[],
+  now: Date,
+): string[] {
+  const folder = join(projectFolder, ...ATTACHMENTS_FOLDER);
+  mkdirSync(folder, { recursive: true });
+  excludeFromGit(projectFolder);
+  const stamp = now.toISOString().replace(/[-:]/gu, "").replace("T", "-").slice(0, 15);
+  return attachments.map((attachment) => {
+    const path = uniquePath(folder, `${stamp}-${attachment.name}`);
+    writeFileSync(path, Buffer.from(attachment.dataBase64, "base64"), { flag: "wx" });
+    return path;
+  });
+}
+
+export function withAttachmentList(text: string, paths: readonly string[]): string {
+  if (paths.length === 0) return text;
+  const list = [JOB_ATTACHMENTS_HEADER, ...paths.map((path) => `- ${path}`)].join("\n");
+  return text ? `${text}\n\n${list}` : list;
+}
+
+function uniquePath(folder: string, fileName: string): string {
+  const dot = fileName.lastIndexOf(".");
+  const base = dot > 0 ? fileName.slice(0, dot) : fileName;
+  const extension = dot > 0 ? fileName.slice(dot) : "";
+  let candidate = join(folder, fileName);
+  let copy = 2;
+  while (existsSync(candidate)) {
+    candidate = join(folder, `${base} (${copy})${extension}`);
+    copy += 1;
+  }
+  return candidate;
+}
+
+function excludeFromGit(projectFolder: string): void {
+  const gitFolder = join(projectFolder, ".git");
+  if (!existsSync(gitFolder) || !statSync(gitFolder).isDirectory()) return;
+  const infoFolder = join(gitFolder, "info");
+  const excludeFile = join(infoFolder, "exclude");
+  const current = existsSync(excludeFile) ? readFileSync(excludeFile, "utf8") : "";
+  if (current.split(/\r?\n/u).some((line) => line.trim() === ".reactbot/")) return;
+  mkdirSync(infoFolder, { recursive: true });
+  const separator = current.length > 0 && !current.endsWith("\n") ? "\n" : "";
+  writeFileSync(excludeFile, `${current}${separator}.reactbot/\n`);
+}

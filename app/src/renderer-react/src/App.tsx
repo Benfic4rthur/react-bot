@@ -596,9 +596,9 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
                   },
                 )
               }
-              onSendMessage={(text, onSent) =>
+              onSendMessage={(text, onSent, attachments) =>
                 void runAction(
-                  () => api.sendMessage({ jobId: activeJob.job.id, text }),
+                  () => api.sendMessage({ jobId: activeJob.job.id, text, ...(attachments ? { attachments } : {}) }),
                   (detail) => {
                     onSent();
                     setActiveJob(detail);

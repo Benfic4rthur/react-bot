@@ -398,9 +398,69 @@ export interface ListJobsInput {
   projectId?: string;
 }
 
+export interface JobMessageAttachment {
+  name: string;
+  dataBase64: string;
+}
+
 export interface SendJobMessageInput {
   jobId: string;
   text: string;
+  attachments?: JobMessageAttachment[] | undefined;
+}
+
+export const JOB_ATTACHMENT_LIMITS = { files: 10, bytesPerFile: 25 * 1024 * 1024 } as const;
+
+export const JOB_ATTACHMENT_EXTENSIONS: readonly string[] = [
+  "pdf",
+  "doc",
+  "docx",
+  "odt",
+  "rtf",
+  "txt",
+  "md",
+  "csv",
+  "tsv",
+  "json",
+  "xml",
+  "yaml",
+  "yml",
+  "html",
+  "log",
+  "xls",
+  "xlsx",
+  "ods",
+  "ppt",
+  "pptx",
+  "odp",
+  "png",
+  "jpg",
+  "jpeg",
+  "gif",
+  "webp",
+  "bmp",
+  "svg",
+  "zip",
+];
+
+export const JOB_ATTACHMENTS_HEADER =
+  "Anexos do usuário (arquivos salvos na pasta do projeto; leia-os antes de responder):";
+
+export function jobAttachmentExtension(name: string): string {
+  const dot = name.lastIndexOf(".");
+  return dot < 0 ? "" : name.slice(dot + 1).toLowerCase();
+}
+
+export function splitJobMessageAttachments(text: string): { text: string; attachmentPaths: string[] } {
+  const index = text.lastIndexOf(JOB_ATTACHMENTS_HEADER);
+  if (index < 0) return { text, attachmentPaths: [] };
+  const attachmentPaths = text
+    .slice(index + JOB_ATTACHMENTS_HEADER.length)
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith("- "))
+    .map((line) => line.slice(2).trim());
+  return { text: text.slice(0, index).trimEnd(), attachmentPaths };
 }
 
 export interface PickJobFolderInput {
@@ -691,10 +751,38 @@ export function parseListJobsInput(value: unknown): ListJobsInput | undefined {
 
 export function parseSendJobMessageInput(value: unknown): SendJobMessageInput {
   const record = requireRecord(value, "SendJobMessageInput");
+  const attachments = parseJobMessageAttachments(record.attachments);
+  const text = isString(record.text) ? record.text.trim() : "";
+  if (!text && attachments.length === 0) throw new Error("Expected non-empty text.");
   return {
     jobId: requireNonEmptyString(record.jobId, "jobId"),
-    text: requireNonEmptyString(record.text, "text"),
+    text,
+    ...(attachments.length > 0 ? { attachments } : {}),
   };
+}
+
+function parseJobMessageAttachments(value: unknown): JobMessageAttachment[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new Error("Expected attachments array.");
+  if (value.length > JOB_ATTACHMENT_LIMITS.files) {
+    throw new Error(`Envie no máximo ${JOB_ATTACHMENT_LIMITS.files} anexos por mensagem.`);
+  }
+  return value.map((item: unknown) => {
+    const record = requireRecord(item, "attachment");
+    const name = requireNonEmptyString(record.name, "attachment name");
+    if (name.length > 160 || /[\\/:*?"<>|\p{Cc}]/u.test(name) || name.startsWith(".")) {
+      throw new Error(`Nome de anexo inválido: ${name.slice(0, 80)}`);
+    }
+    if (!JOB_ATTACHMENT_EXTENSIONS.includes(jobAttachmentExtension(name))) {
+      throw new Error(`Tipo de arquivo não suportado: ${name}`);
+    }
+    const dataBase64 = requireNonEmptyString(record.dataBase64, "attachment data");
+    if (!/^[A-Za-z0-9+/]+={0,2}$/u.test(dataBase64)) throw new Error(`Conteúdo inválido no anexo ${name}.`);
+    if (Math.floor((dataBase64.length * 3) / 4) > JOB_ATTACHMENT_LIMITS.bytesPerFile) {
+      throw new Error(`O anexo ${name} passa de 25 MB.`);
+    }
+    return { name, dataBase64 };
+  });
 }
 
 export function parsePickJobFolderInput(value: unknown): PickJobFolderInput {

@@ -6,6 +6,18 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.16] - 2026-12-18
+
+### Added
+
+- Attach files to a job message: PDF, Word, spreadsheets, text and images. Use the clip button, drag files onto the message box, or paste an image with Ctrl+V. Files are saved in the project under `.reactbot/anexos` (kept out of git), and the agents get their paths.
+- Your messages show their attachments in the conversation.
+- The stage bar shows the agent of the running stage, awake and working ("GPT (Codex) planejando…").
+
+### Changed
+
+- In the agents strip, the working agent is larger and moving, and the text reads "<agent> está trabalhando em <etapa>, os outros estão em repouso".
+
 ## [0.91.15] - 2026-12-18
 
 ### Added

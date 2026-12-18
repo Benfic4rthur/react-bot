@@ -35,6 +35,7 @@ import {
   type SetProjectAgentConfigInput,
   type SetProjectGitHubRepoInput,
 } from "@openbot/contracts/ipc-jobs";
+import { saveJobAttachments, withAttachmentList } from "./job-attachments";
 import { JobDatabase } from "./job-database";
 import { type JobStageContext, type JobStageExecutor, LocalSandboxStageExecutor } from "./job-executor";
 
@@ -554,9 +555,18 @@ export class JobService {
 
   sendMessage(input: SendJobMessageInput): JobDetail {
     const job = this.#requireJob(input.jobId);
-    const text = input.text.trim();
-    if (!text) throw new Error("Escreva uma mensagem antes de enviar.");
     const now = this.#now();
+    const attachments = input.attachments ?? [];
+    const attachmentFolder = job.projectPath ?? job.draftFolderPath;
+    if (attachments.length > 0 && !attachmentFolder) {
+      throw new Error("Escolha a pasta do trabalho antes de anexar arquivos.");
+    }
+    const attachmentPaths =
+      attachments.length > 0 && attachmentFolder
+        ? saveJobAttachments(attachmentFolder, attachments, new Date(now))
+        : [];
+    const text = withAttachmentList(input.text.trim(), attachmentPaths);
+    if (!text) throw new Error("Escreva uma mensagem antes de enviar.");
     const coordinatorId = job.roleAssignments.plan;
     const coordinatorLabel = jobProviderDisplayName(coordinatorId);
 
