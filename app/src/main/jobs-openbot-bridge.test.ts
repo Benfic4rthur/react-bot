@@ -1,10 +1,12 @@
 import { EventEmitter } from "node:events";
-import type {
-  AgentEvent,
-  AgentModelOption,
-  AgentProviderStatus,
-  AgentSummary,
-  ConversationSnapshot,
+import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
+import {
+  type AgentEvent,
+  type AgentModelOption,
+  type AgentProviderStatus,
+  type AgentSummary,
+  type ConversationSnapshot,
+  isAvatarSeed,
 } from "@openbot/contracts/ipc";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
@@ -22,7 +24,14 @@ function createFakeEnvironment(options?: {
   const agents: AgentSummary[] = [];
   const messagesByAgent = new Map<string, ConversationSnapshot["messages"]>();
   const sentPrompts: Array<{ agentId: string; text: string }> = [];
-  const createdInputs: Array<{ name: string; provider?: string; model?: string; reasoningEffort?: string }> = [];
+  const createdInputs: Array<{
+    name: string;
+    description?: string;
+    avatarSeed?: string;
+    provider?: string;
+    model?: string;
+    reasoningEffort?: string;
+  }> = [];
   const updatedInputs: Array<{ agentId: string; model?: string; reasoningEffort?: string }> = [];
 
   const models: AgentModelOption[] = [
@@ -103,8 +112,21 @@ function createFakeEnvironment(options?: {
       callOrder.push("createAgent");
       return Effect.fail(new Error("Initial message is required."));
     },
-    createAgentProfile: (input: { name: string; provider?: string; model?: string; reasoningEffort?: string }) => {
+    createAgentProfile: (input: {
+      name: string;
+      description?: string;
+      avatarSeed: string;
+      provider?: string;
+      model?: string;
+      reasoningEffort?: string;
+    }) => {
       callOrder.push("createAgentProfile");
+      if (!isAvatarSeed(input.avatarSeed)) {
+        return Effect.fail(new Error("Invalid avatar seed."));
+      }
+      if ((input.description ?? "").length > INPUT_LIMITS.agentDescription) {
+        return Effect.fail(new Error("Agent description is too long."));
+      }
       createdInputs.push({ ...input });
       const id = `agent_${agents.length + 1}`;
       const summary = {

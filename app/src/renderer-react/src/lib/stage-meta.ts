@@ -141,6 +141,7 @@ export const STATUS_META: Record<JobStatus, { label: string; badgeClass: string;
 
 export function providerLabel(providerId: string): string {
   if (providerId === "gpt" || providerId === "codex") return "GPT (Codex)";
+  if (providerId === "claude") return "Claude Code";
   if (providerId === "user") return "Você";
   if (providerId === "system") return "Sistema";
   return isAgentProvider(providerId) ? (JOB_PROVIDER_DISPLAY_NAMES[providerId] ?? providerId) : providerId;

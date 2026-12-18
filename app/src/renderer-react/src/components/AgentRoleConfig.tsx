@@ -192,14 +192,14 @@ export function AgentRoleConfig({
               >
                 {providerList.map((option) => (
                   <option key={option.providerId} value={option.providerId} className="bg-[#16171a] text-zinc-100">
-                    {option.label}
+                    {providerLabel(option.providerId)}
                     {option.available ? "" : " (indisponível)"}
                   </option>
                 ))}
               </select>
 
               {onChangeModelConfigs && (
-                <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-[minmax(0,1fr)_104px]">
                   <div>
                     <label
                       htmlFor={`${idPrefix}-${item.role}-model`}
@@ -297,33 +297,29 @@ function buildEffortOptions(
   return base;
 }
 
+const ALLOWED_PROVIDER_IDS: readonly AgentProviderId[] = ["codex", "claude", "antigravity"];
+
 function buildProviderOptions(
   providers: readonly JobProviderAvailability[],
   assignments: JobRoleAssignments,
 ): JobProviderAvailability[] {
-  const list: JobProviderAvailability[] = [...providers];
-  const requiredIds: AgentProviderId[] = [
-    "codex",
-    "claude",
-    "antigravity",
-    assignments.plan,
-    assignments.implement,
-    assignments.review,
-    assignments.evaluate,
-  ];
-  for (const id of requiredIds) {
-    if (!list.some((entry) => entry.providerId === id)) {
-      list.push({
-        role: id === "codex" ? "gpt" : id === "claude" ? "claude" : id === "antigravity" ? "antigravity" : "other",
-        providerId: id,
-        label: providerLabel(id),
-        available: false,
-        reason: "Provedor não detectado no ambiente.",
-        models: [],
-      });
-    }
+  const orderedIds: AgentProviderId[] = [...ALLOWED_PROVIDER_IDS];
+  for (const assignedId of [assignments.plan, assignments.implement, assignments.review, assignments.evaluate]) {
+    if (!orderedIds.includes(assignedId)) orderedIds.push(assignedId);
   }
-  return list;
+  const byId = new Map(providers.map((entry) => [entry.providerId, entry]));
+  return orderedIds.map((id) => {
+    const existing = byId.get(id);
+    if (existing) return existing;
+    return {
+      role: id === "codex" ? "gpt" : id === "claude" ? "claude" : id === "antigravity" ? "antigravity" : "other",
+      providerId: id,
+      label: providerLabel(id),
+      available: false,
+      reason: "Provedor não detectado no ambiente.",
+      models: [],
+    };
+  });
 }
 
 export function findUnavailableAssignedRoles(

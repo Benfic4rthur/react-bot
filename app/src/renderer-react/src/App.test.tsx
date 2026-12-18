@@ -24,6 +24,7 @@ function createTestApi(
   folderQueue: string[],
   options?: {
     unavailableProviders?: readonly AgentProviderId[];
+    extraProviders?: readonly AgentProviderId[];
     githubStatus?: GitHubConnectorStatus;
     githubRepositories?: GitHubConnectorRepository[];
   },
@@ -36,6 +37,7 @@ function createTestApi(
     sandboxExecutor: new LocalSandboxStageExecutor({
       stepDelayMs: 5,
       unavailableProviders: options?.unavailableProviders,
+      extraProviders: options?.extraProviders,
     }),
   });
 
@@ -160,7 +162,9 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
   it("exige tarefa + pasta + confirmação, permite trocar os agentes por etapa e exibe rótulos por função", async () => {
     const glintSample = createSampleFolder("sample-glint");
     const natContSample = createSampleFolder("sample-natcont");
-    const { api, providersApi, githubApi, service } = createTestApi([glintSample, natContSample]);
+    const { api, providersApi, githubApi, service } = createTestApi([glintSample, natContSample], {
+      extraProviders: ["grok", "cursor", "opencode"],
+    });
 
     try {
       render(<App api={api} providersApi={providersApi} githubApi={githubApi} />);
@@ -173,10 +177,16 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
       const confirmBtn = confirmStartButton();
       expect(confirmBtn).toBeDisabled();
 
-      fireEvent.change(screen.getByLabelText("Coordenação e planejamento"), { target: { value: "claude" } });
+      const planSelect = screen.getByLabelText("Coordenação e planejamento");
+      expect(
+        within(planSelect)
+          .getAllByRole("option")
+          .map((option) => option.textContent),
+      ).toEqual(["GPT (Codex)", "Claude Code", "Antigravity"]);
+      fireEvent.change(planSelect, { target: { value: "claude" } });
       fireEvent.change(screen.getByLabelText("Implementação e testes"), { target: { value: "codex" } });
       await waitFor(() => {
-        expect(within(stagePill("Planejamento")).getByTitle("Planejamento · Claude")).toBeInTheDocument();
+        expect(within(stagePill("Planejamento")).getByTitle("Planejamento · Claude Code")).toBeInTheDocument();
         expect(within(stagePill("Implementação")).getByTitle("Implementação · GPT (Codex)")).toBeInTheDocument();
       });
 

@@ -1,3 +1,4 @@
+import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import {
   type AgentEvent,
   type AgentModelOption,
@@ -15,6 +16,15 @@ import type { OpenBotLiveBridge } from "../backend/jobs/job-executor";
 import type { AgentFolders } from "./agent-folders";
 
 const LIVE_TURN_TIMEOUT_MS = 10 * 60 * 1_000;
+
+function buildAvatarSeed(jobId: string, role: string, providerId: string): string {
+  const sanitized = `${jobId}-${role}-${providerId}`
+    .toLowerCase()
+    .replace(/[^a-z0-9:-]+/gu, "-")
+    .replace(/^-+|-+$/gu, "")
+    .slice(0, 128);
+  return sanitized.length > 0 ? sanitized : "reactbot-agent";
+}
 
 const EFFORT_RANK: Record<AgentReasoningEffort, number> = {
   none: 0,
@@ -113,11 +123,18 @@ export function createOpenBotLiveBridge(service: AgentService, folders: AgentFol
 
       if (!agentId) {
         const shortJob = input.jobId.slice(0, 10);
+        const agentName =
+          `${label} · ${input.role} · ${input.projectName} · ${shortJob}`.slice(0, 48).trim() || "ReactBot";
+        const agentDescription =
+          `Agente isolado (${label}, papel ${input.role}) do trabalho ${input.jobId} no projeto ${input.projectName} (${input.projectPath}).`.slice(
+            0,
+            INPUT_LIMITS.agentDescription,
+          );
         const created = await runCauseEffect(
           service.createAgentProfile({
-            name: `${label} · ${input.role} · ${input.projectName} · ${shortJob}`.slice(0, 48),
-            description: `Agente isolado (${label}, papel ${input.role}) do trabalho ${input.jobId} no projeto ${input.projectName} (${input.projectPath}).`,
-            avatarSeed: `${input.jobId}-${input.role}-${input.providerId}`,
+            name: agentName,
+            description: agentDescription,
+            avatarSeed: buildAvatarSeed(input.jobId, input.role, input.providerId),
             avatarHue: null,
             provider: input.providerId,
             ...(runtime.model ? { model: runtime.model } : {}),

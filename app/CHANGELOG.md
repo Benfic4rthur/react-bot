@@ -6,6 +6,24 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.8] - 2026-12-17
+
+### Changed
+
+- Limited agent role dropdowns to **GPT (Codex)**, **Claude Code**, and **Antigravity**
+  (keeping any other provider only if an older job already has it saved), and gave the
+  **Model** selector more horizontal width inside the **Details** sidebar.
+
+### Fixed
+
+- Fixed `Invalid avatar seed.` when creating isolated live OpenBot agents by sanitizing
+  `avatarSeed` (replacing underscores and disallowed characters to match `AVATAR_SEED_PATTERN`)
+  and clamping the agent description length to `INPUT_LIMITS.agentDescription`.
+- Improved the Windows updater (`ReactBotUpdate.exe`) to show a compact dark progress window
+  (without opening a console), pass `--force-run` to the NSIS installer so it reopens ReactBot
+  in the foreground via Explorer, request `ShowWindow = 1` on launch, fall back to launching
+  explicitly when needed, and log relaunch status or errors to `last-update.log`.
+
 ## [0.91.7] - 2026-12-17
 
 ### Changed

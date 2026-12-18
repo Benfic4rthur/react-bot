@@ -14,6 +14,8 @@ execFileSync(
     "/codepage:65001",
     "/reference:System.Management.dll",
     "/reference:System.IO.Compression.FileSystem.dll",
+    "/reference:System.Windows.Forms.dll",
+    "/reference:System.Drawing.dll",
     `/out:${join("out-react", "ReactBotUpdate.exe")}`,
     join("build-reactbot", "ReactBotUpdate.cs"),
   ],
