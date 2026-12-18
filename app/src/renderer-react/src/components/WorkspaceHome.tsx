@@ -6,7 +6,19 @@ import type {
   JobSummary,
   ReactBotUpdateState,
 } from "@openbot/contracts/ipc-jobs";
-import { ArrowRight, ChevronRight, Clock, Folder, Gauge, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import {
+  ArrowRight,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  Folder,
+  Gauge,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import type { GitHubConnectorRepository, GitHubConnectorStatus } from "../lib/github-api";
 import {
@@ -90,6 +102,14 @@ export function WorkspaceHome({
   const [contextMenu, setContextMenu] = useState<{ job: JobSummary; x: number; y: number } | null>(null);
   const [pendingDeleteJob, setPendingDeleteJob] = useState<JobSummary | null>(null);
   const [showProjectAgents, setShowProjectAgents] = useState(false);
+  const [quotaExpanded, setQuotaExpanded] = useState(() => readStoredBoolean(QUOTA_EXPANDED_STORAGE_KEY, false));
+
+  function toggleQuotaExpanded() {
+    setQuotaExpanded((current) => {
+      writeStoredBoolean(QUOTA_EXPANDED_STORAGE_KEY, !current);
+      return !current;
+    });
+  }
 
   useEffect(() => {
     if (!contextMenu) return;
@@ -461,6 +481,17 @@ export function WorkspaceHome({
                 />
               </section>
             )}
+            <div className="-mb-3 flex items-center">
+              <button
+                type="button"
+                onClick={toggleQuotaExpanded}
+                aria-expanded={quotaExpanded}
+                className="inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-xs font-medium text-zinc-400 transition hover:text-zinc-200"
+              >
+                {quotaExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                Franquias
+              </button>
+            </div>
             <section aria-label="Provedores e franquias" className="grid grid-cols-1 gap-3 md:grid-cols-3">
               {providers.map((provider) => {
                 const ringEntries = provider.ringWindows.map((win) => ({
@@ -471,6 +502,41 @@ export function WorkspaceHome({
                   color: quotaToneColor(win.remainingPercent, provider.accentHex),
                 }));
                 const isProviderWorking = activeProviderIds.has(provider.id);
+                const statusLine = provider.available
+                  ? provider.windows.length > 0
+                    ? `${provider.windows.length} janela(s) ativa(s)`
+                    : "Conectado · ver detalhes"
+                  : providerStateLabel(provider);
+                if (!quotaExpanded) {
+                  const compactTitle = [
+                    provider.name,
+                    ...provider.windows.map(
+                      (win) =>
+                        `${win.shortLabel}: ${win.remainingPercent}%${win.resetText ? ` · ${win.resetText}` : ""}`,
+                    ),
+                  ].join("\n");
+                  return (
+                    <button
+                      key={provider.id}
+                      type="button"
+                      onClick={() => onOpenProviders(provider.id)}
+                      title={provider.windows.length > 0 ? compactTitle : `${provider.name}\n${statusLine}`}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-[#16171b] px-3 py-2 text-left transition hover:border-white/[0.15] hover:bg-[#1a1c21]"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <AgentAvatar agent={provider.id} size={26} mood={isProviderWorking ? "working" : "sleeping"} />
+                        <span className="truncate text-sm font-medium text-zinc-100">{provider.name}</span>
+                      </div>
+                      <ProviderQuotaRings
+                        entries={ringEntries}
+                        available={provider.available}
+                        fallbackColor={provider.accentHex}
+                        size={28}
+                        strokeWidth={2.5}
+                      />
+                    </button>
+                  );
+                }
                 return (
                   <button
                     key={provider.id}
@@ -483,13 +549,7 @@ export function WorkspaceHome({
                         <AgentAvatar agent={provider.id} size={36} mood={isProviderWorking ? "working" : "sleeping"} />
                         <div className="min-w-0">
                           <div className="truncate text-sm font-medium text-zinc-100">{provider.name}</div>
-                          <div className="truncate text-[11px] text-zinc-400">
-                            {provider.available
-                              ? provider.windows.length > 0
-                                ? `${provider.windows.length} janela(s) ativa(s)`
-                                : "Conectado · ver detalhes"
-                              : providerStateLabel(provider)}
-                          </div>
+                          <div className="truncate text-[11px] text-zinc-400">{statusLine}</div>
                         </div>
                       </div>
                       <ProviderQuotaRings
@@ -719,4 +779,21 @@ export function WorkspaceHome({
       />
     </div>
   );
+}
+
+const QUOTA_EXPANDED_STORAGE_KEY = "reactbot.homeQuotaExpanded";
+
+function readStoredBoolean(key: string, fallback: boolean): boolean {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === "true") return true;
+    if (raw === "false") return false;
+  } catch {}
+  return fallback;
+}
+
+function writeStoredBoolean(key: string, value: boolean): void {
+  try {
+    window.localStorage.setItem(key, value ? "true" : "false");
+  } catch {}
 }

@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.12] - 2026-12-18
+
+### Changed
+
+- The home screen shows the provider quotas as a compact strip (agent, name and rings; details on the tooltip). Click **Franquias** to open the full cards. The app keeps the choice.
+
 ## [0.91.11] - 2026-12-18
 
 ### Changed

@@ -343,6 +343,7 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
     try {
       render(<App api={api} providersApi={liveProvidersApi} githubApi={githubApi} />);
 
+      fireEvent.click(await screen.findByRole("button", { name: "Franquias" }));
       const providerCards = await screen.findByRole("region", { name: "Provedores e franquias" });
 
       const gptCard = await within(providerCards).findByRole("button", { name: /^GPT/ });
