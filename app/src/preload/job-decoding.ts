@@ -86,7 +86,9 @@ export function decodeReactBotUpdateState(value: unknown): ReactBotUpdateState {
 
 export function decodeJobPushEvent(value: unknown): JobPushEvent {
   const record = requireRecord(value, "JobPushEvent");
-  if (record.type !== "workspace-updated" && record.type !== "job-updated") {
+  if (record.type === "open-job" && (!isString(record.jobId) || !record.jobId.trim()))
+    throw new Error("Missing jobId.");
+  if (record.type !== "workspace-updated" && record.type !== "job-updated" && record.type !== "open-job") {
     throw new Error("Invalid JobPushEvent type.");
   }
   if (record.jobId !== undefined && !isString(record.jobId)) {

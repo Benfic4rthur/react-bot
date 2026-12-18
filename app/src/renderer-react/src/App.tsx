@@ -164,11 +164,14 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
     } catch {}
   }, [githubApi]);
 
+  const loadGeneration = useRef(0);
   const loadJob = useCallback(
     async (jobId: string) => {
       if (!api) return;
       try {
+        const generation = ++loadGeneration.current;
         const detail = await api.getJob(jobId);
+        if (generation !== loadGeneration.current) return;
         setActiveJob(detail);
       } catch (error) {
         setErrorMessage(toErrorMessage(error));
@@ -231,6 +234,15 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
     if (!api) return;
     return api.onEvent((event) => {
       void loadWorkspace();
+      if (event.type === "open-job" && event.jobId) {
+        setSection("workspace");
+        if (event.jobId !== activeJobId) {
+          loadGeneration.current++;
+          setActiveJob(null);
+          setActiveJobId(event.jobId);
+          return;
+        }
+      }
       if (activeJobId && (!event.jobId || event.jobId === activeJobId)) {
         void loadJob(activeJobId);
       }
@@ -238,7 +250,7 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
         void loadUsageOnly(false);
       }
     });
-  }, [api, activeJobId, loadWorkspace, loadJob, loadUsageOnly]);
+  }, [api, activeJobId, loadWorkspace, loadJob, loadUsageOnly, setActiveJob]);
 
   useEffect(() => {
     const awaitingIds = workspace.jobs
@@ -587,6 +599,7 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
             />
           ) : activeJob ? (
             <JobWorkspacePage
+              key={activeJob.job.id}
               detail={activeJob}
               githubStatus={githubStatus}
               githubRepositories={githubRepositories}

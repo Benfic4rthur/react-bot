@@ -567,7 +567,7 @@ export interface ReactBotUpdateState {
 }
 
 export interface JobPushEvent {
-  type: "workspace-updated" | "job-updated";
+  type: "workspace-updated" | "job-updated" | "open-job";
   jobId?: string;
 }
 

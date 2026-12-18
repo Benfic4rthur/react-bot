@@ -13,7 +13,11 @@ export default defineConfig({
         test: {
           name: "jobs-backend",
           environment: "node",
-          include: ["src/backend/jobs/**/*.test.ts", "src/main/jobs-openbot-bridge.test.ts"],
+          include: [
+            "src/backend/jobs/**/*.test.ts",
+            "src/main/jobs-openbot-bridge.test.ts",
+            "src/main/reactbot-tray.test.ts",
+          ],
         },
       },
       {

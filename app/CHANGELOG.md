@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.42] - 2026-12-18
+
+### Added
+
+- Com o ReactBot na bandeja do Windows, o robô aparece quando um trabalho termina, precisa de aprovação ou é interrompido por um erro. Clique nele para abrir a conversa correspondente.
+
 ## [0.91.41] - 2026-12-18
 
 ### Changed

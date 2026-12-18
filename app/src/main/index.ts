@@ -181,6 +181,7 @@ import { removeOrcaPaneEnvironment } from "./orca-pane-environment";
 import { forwardOwnerTransferReloads } from "./owner-transfer-reloads";
 import { flushMainLog, startMainLog } from "./provider-log";
 import { appDisplayName, appProtocolScheme, isReactBotApp, windowsAppUserModelId } from "./reactbot-identity";
+import { createTrayPopup } from "./reactbot-tray-popup";
 import { ReactBotUpdater } from "./reactbot-updater";
 import { spawnReaderSpeechHost } from "./reader-speech-host-process";
 import { ReaderSpeechService } from "./reader-speech-service";
@@ -1358,10 +1359,22 @@ function registerIpcHandlers({
       });
     })(),
   });
+  const popup =
+    process.platform === "win32" && isReactBotApp()
+      ? createTrayPopup({
+          main: () => windowHolder.current,
+          bounds: () => backgroundTray?.getBounds(),
+          icon: () => (appIconColorImage ?? nativeImage.createFromPath(appIconPath)).resize({ width: 144 }).toDataURL(),
+          open: (jobId) => reopenMainWindow(undefined, jobId),
+          onError: (error) => logger.error("ReactBot tray popup:", toLogValue(error)),
+        })
+      : null;
+  if (popup) app.once("before-quit", popup.dispose);
   const stopJobsForwarding = jobs.subscribe((event) => {
     for (const window of BrowserWindow.getAllWindows()) {
       sendToRenderer(window, IPC_ENDPOINTS.jobs.event, event);
     }
+    if (popup && event.jobId && !isQuitting) popup.update(event.jobId, jobs.db.getJobSummary(event.jobId));
   });
   app.once("will-quit", stopJobsForwarding);
 }
@@ -2465,11 +2478,12 @@ function loadMenuBarIcon(): NativeImage | null {
   return null;
 }
 
-function reopenMainWindow(page?: "settings" | "updates"): void {
+function reopenMainWindow(page?: "settings" | "updates", jobId?: string): void {
   void windows
     .ensureMainWindow()
     .then((window) => {
       showMainWindow(window);
+      if (jobId) sendToRenderer(window, IPC_ENDPOINTS.jobs.event, { type: "open-job", jobId });
       if (page === "settings") sendToRenderer(window, IPC_ENDPOINTS.app.openSettings);
       if (page === "updates") sendToRenderer(window, IPC_ENDPOINTS.app.openUpdateSettings);
     })

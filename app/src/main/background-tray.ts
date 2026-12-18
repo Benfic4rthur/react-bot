@@ -1,9 +1,10 @@
 import type { AppTranslate } from "@openbot/i18n";
 import { Menu, type MenuItemConstructorOptions, type NativeImage, nativeImage, Tray } from "electron";
-import { appDisplayName, isReactBotApp } from "./reactbot-identity";
 import { type ComputerUseTraySession, computerUseTrayItems, computerUseTrayLabels } from "./computer-use-tray-menu";
+import { appDisplayName, isReactBotApp } from "./reactbot-identity";
 
 export interface BackgroundTray {
+  getBounds: () => Electron.Rectangle | undefined;
   sync: (keepRunningInBackground: boolean) => void;
   relabel: () => void;
   setIcon: (icon: NativeImage) => void;
@@ -146,6 +147,7 @@ export function createBackgroundTray(options: {
   }
 
   return {
+    getBounds: () => tray?.getBounds(),
     sync: (next) => {
       keepRunningInBackground = next;
       update();

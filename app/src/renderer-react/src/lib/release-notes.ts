@@ -6,6 +6,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.91.42",
+    date: "18/12/2026",
+    items: [
+      "Com o ReactBot na bandeja do Windows, o robô aparece quando um trabalho termina, precisa de aprovação ou é interrompido por um erro. Clique nele para abrir a conversa correspondente.",
+    ],
+  },
+  {
     version: "0.91.41",
     date: "18/12/2026",
     items: [
