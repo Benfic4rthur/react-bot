@@ -6,6 +6,11 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.91.38",
+    date: "18/12/2026",
+    items: ["O agente parado na linha das etapas voltou a aparecer dormindo, com os zZ."],
+  },
+  {
     version: "0.91.37",
     date: "18/12/2026",
     items: [

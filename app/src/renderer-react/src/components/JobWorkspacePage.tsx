@@ -574,7 +574,7 @@ export function JobWorkspacePage({
             return (
               <span title={summary} data-state={state} className="flex min-w-0 items-center gap-1.5">
                 {stage.id === botStage && actor !== "user" && (
-                  <AgentAvatar agent={actor} size={20} mood={job.status === "running" ? "working" : "sleeping"} />
+                  <AgentAvatar agent={actor} size={22} mood={job.status === "running" ? "working" : "sleeping"} />
                 )}
                 <span
                   className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 ${

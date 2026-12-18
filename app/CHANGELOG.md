@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.38] - 2026-12-18
+
+### Fixed
+
+- Na linha das etapas da tela Minimalista, o agente parado voltou a mostrar a animação de dormindo (os "zZ"), como na tela Detalhada.
+
 ## [0.91.37] - 2026-12-18
 
 ### Added
