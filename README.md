@@ -38,12 +38,17 @@
 <div align="center">
 
 **Workspace Home — Live 5h & Weekly Quotas, Official Provider Rings, Projects & Jobs**  
-<img src="app/assets/reactbot-home-preview.png" alt="ReactBot Home workspace with live 5h and Weekly quotas and official provider logos" width="100%" />
+<img src="app/assets/reactbot-home-preview.png" alt="ReactBot Home workspace with live 5h and Weekly quotas, projects grouped by folder and recent jobs" width="100%" />
 
 <br />
 
-**Settings — Customizable Animated Avatars, Approval Chime & GitHub Integration (Public & Private Repos)**  
-<img src="app/assets/reactbot-settings-preview.png" alt="ReactBot Settings with animated mascot customization, user avatar, approval chime, and GitHub connection" width="100%" />
+**Job Conversation — Built-in Preview of the Local Site, Read Aloud, Voice Dictation & Attachments**  
+<img src="app/assets/reactbot-job-preview.png" alt="ReactBot job conversation with the local site open in the preview panel next to the chat" width="100%" />
+
+<br />
+
+**Settings — Connected Providers, Animated Avatars, Read Aloud, Voice Dictation & GitHub Integration**  
+<img src="app/assets/reactbot-settings-preview.png" alt="ReactBot Settings with connected providers, avatar customization, read-aloud voice and voice dictation options" width="100%" />
 
 </div>
 
@@ -82,6 +87,11 @@ Every job pauses before execution until you explicitly confirm the task descript
 - **Customizable animated avatars & approval sound:** Customize the color, silhouette, and expression of GPT, Claude, Antigravity, and **your own Approval avatar** (mascot drawing, uploaded photo, or initials). Active agents animate while working, idle agents snooze with cartoon `z Z Z` and drool, and an optional periodic chime notifies you whenever a job is waiting for your approval.
 - **Automatic updates via GitHub Releases:** ReactBot checks for updates on startup and from **Settings**. The updater runs without a terminal and verifies the installed version. Installations in Program Files use the installer and may require Windows administrator approval. Other installations prefer the ZIP package.
 - **Fast workspace management:** All projects and drafts appear in the left sidebar; right-click any job card or sidebar item to open/configure or delete with smart confirmation guards.
+- **Built-in preview of local sites:** When an agent answers with a local address such as `http://localhost:5173`, the page opens in a panel next to the conversation, with Reload, "Open in external browser" and Close. Agents start the project server and give the address when you ask to see the result.
+- **Attachments:** Attach PDFs, Word files, spreadsheets, images and other files with the paperclip, drag and drop, or Ctrl+V. Click any attachment to preview it inside the app, before or after sending. Large files show a progress bar. You can attach files before choosing a folder: they are kept in an app folder for that job and deleted with the job.
+- **Read aloud and voice dictation (offline):** The Listen button reads any answer with a local voice (no emojis read out). The microphone next to the paperclip writes what you say into the text box while you talk (Parakeet, runs on your computer). In **Settings > Ditado por voz** (voice dictation) you choose whether you send the request yourself or it is sent after 3 seconds of silence.
+- **Time, tokens and quota per request:** While agents work, the strip above the text box shows the time since your request and the tokens spent so far. The last answer of each request shows the total next to Listen: time, tokens and how much of the 5h and weekly quotas it used.
+- **What's new:** **Settings > Novidades** (what's new) lists, in plain words, what changed in each version.
 
 ### Build from source (Windows)
 
@@ -139,6 +149,11 @@ Todo trabalho fica pausado antes de iniciar até você confirmar a tarefa, a pas
 - **Rostinhos animados, bots dormindo (`Zzz`), seu avatar e aviso sonoro:** Personalize cor, formato e expressão de cada agente e do **seu avatar na etapa de Aprovação** (desenho, foto própria ou inicial). O agente ativo anima enquanto trabalha, os bots em espera cochilam babando com `z Z Z` saindo da cabeça, e o **aviso sonoro periódico configurável** alerta quando chegar a sua vez de aprovar.
 - **Atualizações automáticas via GitHub Releases:** O ReactBot procura novas versões ao iniciar e em **Configurações**. O atualizador roda sem abrir o terminal e verifica a versão instalada. Em Arquivos de Programas, ele usa o instalador e o Windows pode pedir autorização de administrador. Nas demais pastas, ele dá preferência ao ZIP.
 - **Gestão rápida na barra lateral e menu de botão direito:** Trabalhos e rascunhos aparecem direto na barra lateral, com botão de **Configurações** acessível também dentro de cada trabalho e exclusão via botão direito com confirmação inteligente.
+- **Prévia do site local dentro do app:** Quando o agente responde com um endereço local, como `http://localhost:5173`, a página abre num painel ao lado da conversa, com Recarregar, "Abrir no navegador externo" e Fechar. Se você pedir para ver o resultado, o agente inicia o servidor do projeto e passa o endereço.
+- **Anexos:** Anexe PDF, Word, planilhas, imagens e outros arquivos pelo clipe, arrastando ou com Ctrl+V. Clique em qualquer anexo para ver a prévia dentro do app, antes ou depois de enviar. Arquivos grandes mostram barra de progresso. Dá para anexar antes de escolher a pasta: os anexos ficam numa pasta do app para aquele trabalho e são apagados junto com ele.
+- **Leitura em voz e ditado (sem internet):** O botão Ouvir lê qualquer resposta com uma voz local (sem ler emojis). O microfone ao lado do clipe escreve na caixa o que você fala, enquanto você fala (Parakeet, roda no seu computador). Em **Configurações > Ditado por voz** você escolhe se envia o pedido você mesmo ou se ele é enviado após 3 segundos de silêncio.
+- **Tempo, tokens e franquia por pedido:** Enquanto os agentes trabalham, a faixa acima da caixa de texto mostra o tempo desde o seu pedido e os tokens gastos até agora. A última resposta de cada pedido mostra o total ao lado do Ouvir: tempo, tokens e quanto gastou das franquias de 5h e semanal.
+- **Novidades:** Em **Configurações > Novidades** você vê, em poucas palavras, o que mudou em cada versão.
 
 ### Compilar a partir do código-fonte (Windows)
 
