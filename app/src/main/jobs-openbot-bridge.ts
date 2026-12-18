@@ -1,21 +1,31 @@
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import {
+  type AccountUsage,
+  type AccountUsageLimit,
+  type AccountUsageWindow,
   type AgentEvent,
   type AgentModelOption,
   type AgentProviderId,
   type AgentProviderStatus,
   type AgentReasoningEffort,
+  type AgentRuntimeSnapshot,
   DEFAULT_JOB_REASONING_EFFORT,
   type JobModelOption,
   jobProviderDisplayName,
   pickLatestProviderModel,
+  usageQuotaForModel,
 } from "@openbot/contracts/ipc";
+import type { CauseCode } from "@openbot/telemetry";
+import type { FailureSignal } from "../backend/agent/failure-signal";
+import { isUsageLimitDiagnostic } from "../backend/agent/provider-diagnostics";
 import type { AgentService } from "../backend/agent-service";
 import { runCauseEffect } from "../backend/effect-boundary";
 import type { OpenBotLiveBridge } from "../backend/jobs/job-executor";
 import type { AgentFolders } from "./agent-folders";
 
 const LIVE_TURN_TIMEOUT_MS = 10 * 60 * 1_000;
+const POST_TURN_LIMIT_WAIT_MS = 150;
+const USAGE_LOOKUP_TIMEOUT_MS = 1_500;
 
 function buildAvatarSeed(jobId: string, role: string, providerId: string): string {
   const sanitized = `${jobId}-${role}-${providerId}`
@@ -81,6 +91,265 @@ function resolveRequestedRuntime(
   };
 }
 
+function toEpochMs(value: number): number {
+  return value > 1e12 ? value : value * 1_000;
+}
+
+function formatResetCountdown(resetsAt: number | null, now = Date.now()): string | null {
+  if (resetsAt === null || !Number.isFinite(resetsAt)) return null;
+  const diffMs = toEpochMs(resetsAt) - now;
+  if (diffMs <= 0) return null;
+  const totalMinutes = Math.ceil(diffMs / 60_000);
+  if (totalMinutes < 60) return `em ${totalMinutes} min`;
+  const hours = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  if (hours < 24) return mins > 0 ? `em ${hours}h ${mins}m` : `em ${hours}h`;
+  const days = Math.floor(hours / 24);
+  const remHours = hours % 24;
+  return remHours > 0 ? `em ${days}d ${remHours}h` : `em ${days}d`;
+}
+
+function formatWindowLabel(minutes: number | null): string | null {
+  if (minutes === null || minutes <= 0) return null;
+  if (minutes < 60) return `janela de ${Math.round(minutes)} min`;
+  const hours = Math.round(minutes / 60);
+  if (hours === 5) return "janela de 5h";
+  if (hours < 24) return `janela de ${hours}h`;
+  const days = Math.round(hours / 24);
+  return days === 7 ? "janela semanal" : `janela de ${days} dias`;
+}
+
+function alternativeProvidersText(providerId: AgentProviderId): string {
+  if (providerId === "codex") return "Claude Code ou Antigravity";
+  if (providerId === "claude") return "GPT (Codex) ou Antigravity";
+  if (providerId === "antigravity") return "GPT (Codex) ou Claude Code";
+  return "outro provedor";
+}
+
+function formatQuotaExhaustedMessage(
+  providerId: AgentProviderId,
+  label: string,
+  windowLabel: string | null,
+  resetsAt: number | null,
+): string {
+  const resetText = formatResetCountdown(resetsAt);
+  const details = [windowLabel ? `${windowLabel} esgotada` : null, resetText ? `renova ${resetText}` : null]
+    .filter((item): item is string => item !== null)
+    .join("; ");
+  const suffix = details.length > 0 ? ` (${details})` : "";
+  const alternatives = alternativeProvidersText(providerId);
+  return `Sem franquia disponível em ${label} no momento${suffix}. Troque este papel para ${alternatives} no painel Detalhes e clique em Retomar trabalho, ou aguarde a renovação.`;
+}
+
+function pickLimitForProvider(
+  limits: readonly AccountUsageLimit[],
+  providerId: AgentProviderId,
+): AccountUsageLimit | null {
+  const direct = limits.find((entry) => entry.id === providerId && !entry.accountId);
+  if (direct) return direct;
+  const byId = limits.find((entry) => entry.id === providerId || entry.id.startsWith(`${providerId}:`));
+  if (byId) return byId;
+  if (providerId === "codex") {
+    return (
+      limits.find((entry) => entry.id.toLowerCase().includes("codex") || entry.id.toLowerCase().includes("gpt")) ?? null
+    );
+  }
+  return limits.find((entry) => entry.id.toLowerCase().includes(providerId)) ?? null;
+}
+
+function matchingGroupWindows(limit: AccountUsageLimit, model: string | null): AccountUsageWindow[] {
+  if (!limit.groups || limit.groups.length === 0) {
+    return [limit.primary, limit.secondary, limit.tertiary ?? null].filter(
+      (window): window is AccountUsageWindow => window !== null,
+    );
+  }
+  const hasNamedModels = limit.groups.some((group) => group.models.length > 0);
+  if (model && hasNamedModels) {
+    const matched = usageQuotaForModel(limit, model);
+    if (matched && (matched.primary || matched.secondary)) {
+      return [matched.primary, matched.secondary].filter((window): window is AccountUsageWindow => window !== null);
+    }
+  }
+  let namePattern: RegExp | null = null;
+  if (!model || /gemini/iu.test(model)) namePattern = /gemini/iu;
+  else if (/claude/iu.test(model)) namePattern = /claude/iu;
+  else if (/gpt|codex|\bo[134]\b/iu.test(model)) namePattern = /gpt|codex/iu;
+  if (!namePattern) return [];
+  const windows: AccountUsageWindow[] = [];
+  for (const group of limit.groups) {
+    if (!namePattern.test(group.name)) continue;
+    if (group.primary) windows.push(group.primary);
+    if (group.secondary) windows.push(group.secondary);
+  }
+  return windows;
+}
+
+function findExhaustedWindow(
+  usage: AccountUsage | null,
+  providerId: AgentProviderId,
+  model: string | null,
+  now = Date.now(),
+): { windowLabel: string | null; resetsAt: number | null } | null {
+  if (!usage || usage.limits.length === 0) return null;
+  const limit = pickLimitForProvider(usage.limits, providerId);
+  if (!limit || limit.readFailed) return null;
+  const windows = matchingGroupWindows(limit, model);
+  let chosen: AccountUsageWindow | null = null;
+  for (const window of windows) {
+    if (window.usedPercent < 100) continue;
+    if (window.resetsAt !== null && toEpochMs(window.resetsAt) <= now) continue;
+    if (!chosen) {
+      chosen = window;
+      continue;
+    }
+    if (
+      window.resetsAt !== null &&
+      (chosen.resetsAt === null || toEpochMs(window.resetsAt) > toEpochMs(chosen.resetsAt))
+    ) {
+      chosen = window;
+    }
+  }
+  if (!chosen) return null;
+  return {
+    windowLabel: formatWindowLabel(chosen.windowDurationMins),
+    resetsAt: chosen.resetsAt,
+  };
+}
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T | null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), timeoutMs);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(null);
+      },
+    );
+  });
+}
+
+async function readExhaustedWindow(
+  service: AgentService,
+  providerId: AgentProviderId,
+  model: string | null,
+  agentId: string | undefined,
+  cachedUsage: AccountUsage | null,
+): Promise<{ windowLabel: string | null; resetsAt: number | null } | null> {
+  const fromCached = findExhaustedWindow(cachedUsage, providerId, model);
+  if (fromCached) return fromCached;
+  if (agentId) {
+    const scoped = await withTimeout(runCauseEffect(service.getUsage(agentId)), USAGE_LOOKUP_TIMEOUT_MS);
+    const fromScoped = findExhaustedWindow(scoped, providerId, model);
+    if (fromScoped) return fromScoped;
+  }
+  const all = await withTimeout(runCauseEffect(service.getUsage()), USAGE_LOOKUP_TIMEOUT_MS);
+  return findExhaustedWindow(all, providerId, model);
+}
+
+interface RuntimeUsageLimitMatch {
+  limited: boolean;
+  resetsAt: number | null;
+  hasActiveTurn: boolean;
+}
+
+function isRuntimeSnapshotLimited(
+  snapshot: AgentRuntimeSnapshot,
+  service: AgentService,
+  providerId: AgentProviderId,
+  model: string | null,
+  agentId: string | undefined,
+  accountId: string | undefined,
+  now = Date.now(),
+): RuntimeUsageLimitMatch {
+  const hasActiveTurn = agentId ? snapshot.activeTurns.some((turn) => turn.agentId === agentId) : false;
+  const isFutureOrUnknown = (resetsAt: number | null) => resetsAt === null || toEpochMs(resetsAt) > now;
+  if (agentId) {
+    const direct = snapshot.usageLimits?.find((entry) => entry.agentId === agentId);
+    if (direct && isFutureOrUnknown(direct.resetsAt)) {
+      return { limited: true, resetsAt: direct.resetsAt, hasActiveTurn };
+    }
+  }
+  const modelMatch = snapshot.usageLimitedModels?.find(
+    (entry) =>
+      entry.provider === providerId &&
+      (!model || !entry.model || entry.model === model) &&
+      (!accountId || !entry.providerAccountId || entry.providerAccountId === accountId),
+  );
+  if (!modelMatch) {
+    return { limited: false, resetsAt: null, hasActiveTurn };
+  }
+  let resetsAt: number | null = null;
+  if (snapshot.usageLimits && snapshot.usageLimits.length > 0) {
+    const matchingAgentIds = new Set(
+      service
+        .listAgents()
+        .filter((agent) => agent.provider === providerId && (!model || agent.model === model))
+        .map((agent) => agent.id),
+    );
+    const peer = snapshot.usageLimits.find((entry) => matchingAgentIds.has(entry.agentId));
+    if (peer) resetsAt = peer.resetsAt;
+  }
+  return {
+    limited: isFutureOrUnknown(resetsAt),
+    resetsAt,
+    hasActiveTurn,
+  };
+}
+
+function readRuntimeUsageLimit(
+  service: AgentService,
+  providerId: AgentProviderId,
+  model: string | null,
+  agentId: string | undefined,
+  accountId: string | undefined,
+): RuntimeUsageLimitMatch {
+  try {
+    return isRuntimeSnapshotLimited(service.getRuntimeSnapshot(), service, providerId, model, agentId, accountId);
+  } catch {
+    return { limited: false, resetsAt: null, hasActiveTurn: false };
+  }
+}
+
+function listQueuedDeliveryIds(service: AgentService, agentId: string): string[] | null {
+  try {
+    return service
+      .listQueue(agentId)
+      .deliveries.filter((delivery) => delivery.status === "queued")
+      .map((delivery) => delivery.id);
+  } catch {
+    return null;
+  }
+}
+
+async function cleanupFailedTurn(
+  service: AgentService,
+  agentId: string,
+  sentDeliveryIds: readonly string[],
+  deleteCreatedAgent: boolean,
+): Promise<void> {
+  const queued = listQueuedDeliveryIds(service, agentId);
+  const toCancel = queued ?? [...sentDeliveryIds];
+  for (const deliveryId of toCancel) {
+    await runCauseEffect(service.cancelQueuedMessage(agentId, deliveryId)).catch(() => undefined);
+  }
+  if (deleteCreatedAgent) {
+    await runCauseEffect(service.deleteAgent(agentId)).catch(() => undefined);
+  }
+}
+
+interface TurnOutcome {
+  status: "completed" | "failed" | "interrupted";
+  lastErrorMessage: string | null;
+  lastFailureCause: CauseCode | null;
+  usageLimitReached: { resetsAt: number | null } | null;
+  sawQueuedDelivery: boolean;
+  latestUsage: AccountUsage | null;
+}
+
 export function createOpenBotLiveBridge(service: AgentService, folders: AgentFolders): OpenBotLiveBridge {
   return {
     getProviderStatuses(): AgentProviderStatus[] {
@@ -112,7 +381,6 @@ export function createOpenBotLiveBridge(service: AgentService, folders: AgentFol
       const existingAgent = input.existingAgentId
         ? service.listAgents().find((agent) => agent.id === input.existingAgentId)
         : undefined;
-      let agentId = existingAgent?.id;
       const runtime = resolveRequestedRuntime(
         availableModels,
         input.providerId,
@@ -120,6 +388,31 @@ export function createOpenBotLiveBridge(service: AgentService, folders: AgentFol
         input.reasoningEffort,
         existingAgent?.model ?? null,
       );
+      const effectiveModel = runtime.model ?? existingAgent?.model ?? null;
+      const existingAccountId = existingAgent?.providerAccountId ?? undefined;
+
+      const preflightLimit = readRuntimeUsageLimit(
+        service,
+        input.providerId,
+        effectiveModel,
+        existingAgent?.id,
+        existingAccountId,
+      );
+      if (preflightLimit.limited) {
+        const exhausted = await readExhaustedWindow(service, input.providerId, effectiveModel, existingAgent?.id, null);
+        throw new Error(
+          formatQuotaExhaustedMessage(
+            input.providerId,
+            label,
+            exhausted?.windowLabel ?? null,
+            preflightLimit.resetsAt ?? exhausted?.resetsAt ?? null,
+          ),
+        );
+      }
+
+      let agentId = existingAgent?.id;
+      let agentAccountId = existingAccountId;
+      let createdInThisCall = false;
 
       if (!agentId) {
         const shortJob = input.jobId.slice(0, 10);
@@ -142,11 +435,18 @@ export function createOpenBotLiveBridge(service: AgentService, folders: AgentFol
           }),
         );
         agentId = created.id;
-        const folderChange = await folders.add(agentId, input.projectPath);
-        if (folderChange.outcome === "refused") {
-          throw new Error(
-            `Não foi possível vincular a pasta "${input.projectPath}" ao agente ${label} (${folderChange.refusal}).`,
-          );
+        agentAccountId = created.providerAccountId ?? undefined;
+        createdInThisCall = true;
+        try {
+          const folderChange = await folders.add(agentId, input.projectPath);
+          if (folderChange.outcome === "refused") {
+            throw new Error(
+              `Não foi possível vincular a pasta "${input.projectPath}" ao agente ${label} (${folderChange.refusal}).`,
+            );
+          }
+        } catch (error) {
+          await cleanupFailedTurn(service, agentId, [], true);
+          throw error;
         }
       } else if (existingAgent) {
         const nextModel = runtime.model && runtime.model !== existingAgent.model ? runtime.model : undefined;
@@ -170,50 +470,141 @@ export function createOpenBotLiveBridge(service: AgentService, folders: AgentFol
       const seenMessageIds = new Set(previousSnapshot.messages.map((message) => message.id));
 
       let cleanupWait = () => {};
-      const turnPromise = new Promise<void>((resolveTurn, rejectTurn) => {
+      let markSentAndCheckHeld = () => {};
+      const activeAgentId = agentId;
+
+      const turnPromise = new Promise<TurnOutcome>((resolveTurn, rejectTurn) => {
+        let settled = false;
+        let sent = false;
+        let turnStarted = false;
         let lastErrorMessage: string | null = null;
-        const timer = setTimeout(() => {
+        let lastFailureCause: CauseCode | null = null;
+        let usageLimitReached: { resetsAt: number | null } | null = null;
+        let sawQueuedDelivery = false;
+        let latestUsage: AccountUsage | null = null;
+        let finishedStatus: "failed" | "interrupted" | null = null;
+        let settleDelayTimer: ReturnType<typeof setTimeout> | null = null;
+
+        const finish = (outcomeStatus: "completed" | "failed" | "interrupted") => {
+          if (settled) return;
+          settled = true;
           cleanup();
-          rejectTurn(new Error(`Tempo limite excedido aguardando resposta de ${label}.`));
+          resolveTurn({
+            status: outcomeStatus,
+            lastErrorMessage,
+            lastFailureCause,
+            usageLimitReached,
+            sawQueuedDelivery,
+            latestUsage,
+          });
+        };
+
+        const fail = (error: Error) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          rejectTurn(error);
+        };
+
+        const timer = setTimeout(() => {
+          fail(new Error(`Tempo limite excedido aguardando resposta de ${label}.`));
         }, LIVE_TURN_TIMEOUT_MS);
 
         const onAbort = () => {
-          cleanup();
-          rejectTurn(new Error("aborted"));
+          fail(new Error("aborted"));
+        };
+
+        const onFailure = (failure: FailureSignal) => {
+          if (failure.agentId && failure.agentId !== activeAgentId) return;
+          if (!failure.agentId && failure.provider && failure.provider !== input.providerId) return;
+          lastFailureCause = failure.causeCode;
         };
 
         const onEvent = (event: AgentEvent) => {
-          if (event.type === "error" && event.agentId === agentId && event.message.trim().length > 0) {
+          if (event.type === "usage-changed") {
+            latestUsage = event.usage;
+            return;
+          }
+          if (event.type === "turn-started" && event.agentId === activeAgentId) {
+            turnStarted = true;
+            return;
+          }
+          if (event.type === "queue-changed" && event.snapshot.agentId === activeAgentId) {
+            if (event.snapshot.deliveries.some((delivery) => delivery.status === "queued")) {
+              sawQueuedDelivery = true;
+            }
+            return;
+          }
+          if (
+            event.type === "usage-limit-reached" &&
+            (event.agentId === activeAgentId || event.provider === input.providerId)
+          ) {
+            usageLimitReached = { resetsAt: event.resetsAt };
+            if (finishedStatus !== null) {
+              finish(finishedStatus);
+            } else if (sent && !turnStarted) {
+              finish("interrupted");
+            }
+            return;
+          }
+          if (event.type === "error" && event.agentId === activeAgentId && event.message.trim().length > 0) {
             lastErrorMessage = event.message.trim();
             return;
           }
-          if (event.type === "turn-progress" && event.agentId === agentId && event.error?.trim()) {
+          if (event.type === "turn-progress" && event.agentId === activeAgentId && event.error?.trim()) {
             lastErrorMessage = event.error.trim();
             return;
           }
-          if (event.type === "turn-completed" && event.agentId === agentId) {
+          if (event.type === "turn-completed" && event.agentId === activeAgentId) {
             if (event.continues) return;
-            cleanup();
             if (event.status === "failed" || event.status === "interrupted") {
-              rejectTurn(
-                new Error(
-                  lastErrorMessage
-                    ? `Turno de ${label} terminou com status ${event.status}: ${lastErrorMessage}`
-                    : `Turno de ${label} terminou com status ${event.status}.`,
-                ),
-              );
+              if (finishedStatus !== null) return;
+              const terminalStatus = event.status;
+              finishedStatus = terminalStatus;
+              if (usageLimitReached !== null) {
+                finish(terminalStatus);
+                return;
+              }
+              const shouldWaitForLimitEvent = terminalStatus === "interrupted" || lastFailureCause === "usage_limit";
+              if (!shouldWaitForLimitEvent) {
+                finish(terminalStatus);
+                return;
+              }
+              settleDelayTimer = setTimeout(() => {
+                finish(terminalStatus);
+              }, POST_TURN_LIMIT_WAIT_MS);
             } else {
-              resolveTurn();
+              finish("completed");
             }
           }
         };
 
         const cleanup = () => {
           clearTimeout(timer);
+          if (settleDelayTimer !== null) {
+            clearTimeout(settleDelayTimer);
+            settleDelayTimer = null;
+          }
           input.signal.removeEventListener("abort", onAbort);
           service.off("event", onEvent);
+          service.off("failure", onFailure);
         };
         cleanupWait = cleanup;
+        markSentAndCheckHeld = () => {
+          sent = true;
+          if (settled || turnStarted || finishedStatus !== null) return;
+          const postSendLimit = readRuntimeUsageLimit(
+            service,
+            input.providerId,
+            effectiveModel,
+            activeAgentId,
+            agentAccountId,
+          );
+          if (postSendLimit.limited && !postSendLimit.hasActiveTurn) {
+            usageLimitReached = { resetsAt: postSendLimit.resetsAt };
+            finish("interrupted");
+          }
+        };
 
         if (input.signal.aborted) {
           onAbort();
@@ -221,22 +612,82 @@ export function createOpenBotLiveBridge(service: AgentService, folders: AgentFol
         }
         input.signal.addEventListener("abort", onAbort, { once: true });
         service.on("event", onEvent);
+        service.on("failure", onFailure);
       });
 
+      let sentDeliveryIds: string[] = [];
       try {
-        await runCauseEffect(
+        const receipt = await runCauseEffect(
           service.sendMessage({
             agentId,
             text: input.prompt,
           }),
         );
+        sentDeliveryIds = receipt.deliveries.map((delivery) => delivery.id);
+        markSentAndCheckHeld();
       } catch (error) {
         cleanupWait();
         void turnPromise.catch(() => {});
+        await cleanupFailedTurn(service, agentId, sentDeliveryIds, createdInThisCall);
         throw error;
       }
 
-      await turnPromise;
+      let outcome: TurnOutcome;
+      try {
+        outcome = await turnPromise;
+      } catch (error) {
+        await cleanupFailedTurn(service, agentId, sentDeliveryIds, createdInThisCall);
+        throw error;
+      }
+
+      if (outcome.status === "failed" || outcome.status === "interrupted") {
+        const runtimeLimit = readRuntimeUsageLimit(service, input.providerId, effectiveModel, agentId, agentAccountId);
+        const queuedNow = listQueuedDeliveryIds(service, agentId);
+        const hasQueuedDelivery = outcome.sawQueuedDelivery || (queuedNow !== null && queuedNow.length > 0);
+        let isUsageLimit =
+          outcome.usageLimitReached !== null ||
+          runtimeLimit.limited ||
+          outcome.lastFailureCause === "usage_limit" ||
+          (outcome.lastErrorMessage !== null && isUsageLimitDiagnostic(outcome.lastErrorMessage));
+
+        const exhausted =
+          isUsageLimit || (outcome.status === "interrupted" && hasQueuedDelivery)
+            ? await readExhaustedWindow(service, input.providerId, effectiveModel, agentId, outcome.latestUsage)
+            : null;
+        if (!isUsageLimit && outcome.status === "interrupted" && hasQueuedDelivery && exhausted !== null) {
+          isUsageLimit = true;
+        }
+
+        await cleanupFailedTurn(service, agentId, sentDeliveryIds, createdInThisCall);
+
+        if (isUsageLimit) {
+          const resetsAt = outcome.usageLimitReached?.resetsAt ?? runtimeLimit.resetsAt ?? exhausted?.resetsAt ?? null;
+          throw new Error(
+            formatQuotaExhaustedMessage(input.providerId, label, exhausted?.windowLabel ?? null, resetsAt),
+          );
+        }
+
+        if (outcome.lastFailureCause === "rate_limit") {
+          const alternatives = alternativeProvidersText(input.providerId);
+          throw new Error(
+            `Limite temporário de requisições atingido em ${label}. Aguarde alguns instantes e clique em Retomar trabalho, ou troque este papel para ${alternatives} no painel Detalhes.`,
+          );
+        }
+
+        if (outcome.status === "interrupted") {
+          throw new Error(
+            outcome.lastErrorMessage
+              ? `A execução de ${label} foi interrompida antes de concluir: ${outcome.lastErrorMessage}`
+              : `A execução de ${label} foi interrompida antes de concluir. Tente retomar o trabalho ou trocar o agente no painel Detalhes.`,
+          );
+        }
+
+        throw new Error(
+          outcome.lastErrorMessage
+            ? `Falha ao executar ${label}: ${outcome.lastErrorMessage}`
+            : `Falha ao executar ${label} sem detalhes retornados pelo provedor.`,
+        );
+      }
 
       const updatedSnapshot = await runCauseEffect(service.readConversation(agentId));
       const replies = updatedSnapshot.messages

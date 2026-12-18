@@ -1,13 +1,17 @@
 import { EventEmitter } from "node:events";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import {
+  type AccountUsage,
   type AgentEvent,
   type AgentModelOption,
   type AgentProviderStatus,
+  type AgentRuntimeSnapshot,
   type AgentSummary,
   type ConversationSnapshot,
   isAvatarSeed,
+  type QueueSnapshot,
 } from "@openbot/contracts/ipc";
+import type { CauseCode } from "@openbot/telemetry";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { AgentService } from "../backend/agent-service";
@@ -16,14 +20,40 @@ import { createOpenBotLiveBridge } from "./jobs-openbot-bridge";
 
 function createFakeEnvironment(options?: {
   folderOutcome?: "added" | "refused";
-  turnStatus?: "completed" | "failed";
+  turnStatus?: "completed" | "failed" | "interrupted";
   errorMessage?: string;
+  failureCause?: CauseCode;
+  requeueOnTurnEnd?: boolean;
+  emitUsageLimitAfterMs?: { delayMs: number; resetsAt: number | null; provider?: "codex" | "claude" | "antigravity" };
+  runtimeSnapshot?: Partial<AgentRuntimeSnapshot>;
+  runtimeSnapshotAfterTurn?: Partial<AgentRuntimeSnapshot>;
+  usage?: AccountUsage;
+  scopedUsage?: AccountUsage;
+  emitUsageChanged?: AccountUsage;
+  holdOnSend?: boolean;
+  failOnlyOnSendIndex?: number;
 }) {
   const emitter = new EventEmitter();
   const callOrder: string[] = [];
   const agents: AgentSummary[] = [];
   const messagesByAgent = new Map<string, ConversationSnapshot["messages"]>();
+  const queuedByAgent = new Map<string, string[]>();
+  const cancelledDeliveries: Array<{ agentId: string; deliveryId: string }> = [];
+  const deletedAgents: string[] = [];
   const sentPrompts: Array<{ agentId: string; text: string }> = [];
+  let sendCount = 0;
+  let currentRuntime: AgentRuntimeSnapshot = {
+    agents: [],
+    activeTurns: [],
+    work: [],
+    latestMessages: [],
+    attentionComplete: true,
+    pendingPrompts: [],
+    pendingApprovals: [],
+    pendingBrowserTakeovers: [],
+    failedTurns: [],
+    ...options?.runtimeSnapshot,
+  };
   const createdInputs: Array<{
     name: string;
     description?: string;
@@ -106,6 +136,42 @@ function createFakeEnvironment(options?: {
 
   const service = {
     getStatus: () => ({ providers }),
+    getRuntimeSnapshot: () => currentRuntime,
+    getUsage: (agentId?: string) =>
+      Effect.succeed(agentId && options?.scopedUsage ? options.scopedUsage : (options?.usage ?? { limits: [] })),
+    listQueue: (agentId: string): QueueSnapshot => ({
+      agentId,
+      deliveries: (queuedByAgent.get(agentId) ?? []).map((id, index) => ({
+        id,
+        recipientAgentId: agentId,
+        messageId: id,
+        text: "",
+        attachments: [],
+        replyToMessageId: null,
+        status: "queued",
+        position: index + 1,
+        turnId: null,
+        error: null,
+        createdAt: new Date().toISOString(),
+        sender: { kind: "user" },
+      })),
+    }),
+    cancelQueuedMessage: (agentId: string, deliveryId: string) => {
+      cancelledDeliveries.push({ agentId, deliveryId });
+      const current = queuedByAgent.get(agentId) ?? [];
+      queuedByAgent.set(
+        agentId,
+        current.filter((id) => id !== deliveryId),
+      );
+      return Effect.void;
+    },
+    deleteAgent: (agentId: string) => {
+      deletedAgents.push(agentId);
+      const idx = agents.findIndex((entry) => entry.id === agentId);
+      if (idx >= 0) agents.splice(idx, 1);
+      queuedByAgent.delete(agentId);
+      return Effect.void;
+    },
     listModels: () => [...models],
     listAgents: () => [...agents],
     createAgent: () => {
@@ -163,7 +229,11 @@ function createFakeEnvironment(options?: {
     sendMessage: (input: { agentId: string; text: string }) => {
       callOrder.push("sendMessage");
       sentPrompts.push(input);
+      sendCount += 1;
+      const shouldFailThisSend =
+        options?.failOnlyOnSendIndex === undefined || options.failOnlyOnSendIndex === sendCount;
       const list = messagesByAgent.get(input.agentId) ?? [];
+      const deliveryId = `del_${sendCount}`;
       const userId = `msg_user_${list.length + 1}`;
       const assistantId = `msg_assistant_${list.length + 2}`;
       list.push({
@@ -172,8 +242,33 @@ function createFakeEnvironment(options?: {
         text: input.text,
         createdAt: new Date().toISOString(),
       } as ConversationSnapshot["messages"][number]);
+      if (shouldFailThisSend && options?.holdOnSend) {
+        queuedByAgent.set(input.agentId, [...(queuedByAgent.get(input.agentId) ?? []), deliveryId]);
+        if (options.runtimeSnapshotAfterTurn) {
+          currentRuntime = { ...currentRuntime, ...options.runtimeSnapshotAfterTurn };
+        }
+        return Effect.succeed({
+          messageId: userId,
+          deliveries: [{ id: deliveryId, recipientAgentId: input.agentId, status: "queued" as const, position: 1 }],
+        });
+      }
       queueMicrotask(() => {
-        if (options?.errorMessage) {
+        if (shouldFailThisSend && options?.emitUsageChanged) {
+          emitter.emit("event", {
+            type: "usage-changed",
+            usage: options.emitUsageChanged,
+          } as AgentEvent);
+        }
+        if (shouldFailThisSend && options?.failureCause) {
+          emitter.emit("failure", {
+            code: "agent_error",
+            agentId: input.agentId,
+            causeCode: options.failureCause,
+            turnId: `turn_${sendCount}`,
+            severity: "error",
+          });
+        }
+        if (shouldFailThisSend && options?.errorMessage) {
           emitter.emit("event", {
             type: "error",
             agentId: input.agentId,
@@ -181,23 +276,51 @@ function createFakeEnvironment(options?: {
             message: options.errorMessage,
           } as AgentEvent);
         }
-        if ((options?.turnStatus ?? "completed") === "completed") {
+        const effectiveStatus = shouldFailThisSend ? (options?.turnStatus ?? "completed") : "completed";
+        if (effectiveStatus === "completed") {
           list.push({
             id: assistantId,
             author: "assistant",
             text: "NADA A FAZER\nVersão validada com sucesso: 1.4.2.",
             createdAt: new Date().toISOString(),
           } as ConversationSnapshot["messages"][number]);
+        } else if (options?.requeueOnTurnEnd) {
+          queuedByAgent.set(input.agentId, [...(queuedByAgent.get(input.agentId) ?? []), deliveryId]);
+          emitter.emit("event", {
+            type: "queue-changed",
+            snapshot: {
+              agentId: input.agentId,
+              deliveries: [{ id: deliveryId, status: "queued" }],
+            },
+          } as AgentEvent);
+        }
+        if (shouldFailThisSend && options?.runtimeSnapshotAfterTurn) {
+          currentRuntime = { ...currentRuntime, ...options.runtimeSnapshotAfterTurn };
         }
         emitter.emit("event", {
           type: "turn-completed",
           agentId: input.agentId,
           threadId: "thread_1",
-          turnId: "turn_1",
-          status: options?.turnStatus ?? "completed",
+          turnId: `turn_${sendCount}`,
+          status: effectiveStatus,
         } as AgentEvent);
+        if (shouldFailThisSend && options?.emitUsageLimitAfterMs) {
+          const { delayMs, resetsAt, provider } = options.emitUsageLimitAfterMs;
+          setTimeout(() => {
+            emitter.emit("event", {
+              type: "usage-limit-reached",
+              agentId: input.agentId,
+              provider: provider ?? "codex",
+              resetsAt,
+              agentCount: 1,
+            } as AgentEvent);
+          }, delayMs);
+        }
       });
-      return Effect.succeed({ deliveries: [] });
+      return Effect.succeed({
+        messageId: userId,
+        deliveries: [{ id: deliveryId, recipientAgentId: input.agentId, status: "starting" as const, position: null }],
+      });
     },
     on: (event: string, listener: (...args: unknown[]) => void) => emitter.on(event, listener),
     off: (event: string, listener: (...args: unknown[]) => void) => emitter.off(event, listener),
@@ -223,7 +346,17 @@ function createFakeEnvironment(options?: {
     },
   } as unknown as AgentFolders;
 
-  return { service, folders, callOrder, sentPrompts, createdInputs, updatedInputs, emitter };
+  return {
+    service,
+    folders,
+    callOrder,
+    sentPrompts,
+    createdInputs,
+    updatedInputs,
+    cancelledDeliveries,
+    deletedAgents,
+    emitter,
+  };
 }
 
 describe("createOpenBotLiveBridge", () => {
@@ -280,8 +413,8 @@ describe("createOpenBotLiveBridge", () => {
     expect(callOrder).toEqual(["sendMessage"]);
   });
 
-  it("fails clearly when the project folder cannot be attached", async () => {
-    const { service, folders } = createFakeEnvironment({ folderOutcome: "refused" });
+  it("fails clearly and deletes the freshly created agent when the project folder cannot be attached", async () => {
+    const { service, folders, deletedAgents } = createFakeEnvironment({ folderOutcome: "refused" });
     const bridge = createOpenBotLiveBridge(service, folders);
     const controller = new AbortController();
 
@@ -296,9 +429,31 @@ describe("createOpenBotLiveBridge", () => {
         signal: controller.signal,
       }),
     ).rejects.toThrow("Não foi possível vincular a pasta");
+    expect(deletedAgents).toEqual(["agent_1"]);
   });
 
-  it("surfaces agent error details when a live turn fails", async () => {
+  it("surfaces agent error details when a live turn fails for a generic reason", async () => {
+    const { service, folders } = createFakeEnvironment({
+      turnStatus: "failed",
+      errorMessage: "Connection reset by peer",
+    });
+    const bridge = createOpenBotLiveBridge(service, folders);
+    const controller = new AbortController();
+
+    await expect(
+      bridge.runIsolatedProviderTurn({
+        jobId: "job_1234567890",
+        role: "plan",
+        providerId: "codex",
+        projectName: "SampleApp",
+        projectPath: "C:\\temp\\sample-app",
+        prompt: "Valida a versão.",
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow("Connection reset by peer");
+  });
+
+  it("translates quota exhaustion errors reported as failed turns into a clear Portuguese message", async () => {
     const { service, folders } = createFakeEnvironment({
       turnStatus: "failed",
       errorMessage: "Quota exceeded for provider",
@@ -316,7 +471,254 @@ describe("createOpenBotLiveBridge", () => {
         prompt: "Valida a versão.",
         signal: controller.signal,
       }),
-    ).rejects.toThrow("Quota exceeded for provider");
+    ).rejects.toThrow(/Sem franquia disponível em GPT \(Codex\) no momento.*Claude Code ou Antigravity/u);
+  });
+
+  it("explains interrupted requeued usage-limit turns, includes reset window, cancels queued delivery, and deletes newly created agent", async () => {
+    const resetsAt = Math.floor(Date.now() / 1_000) + 90 * 60;
+    const { service, folders, cancelledDeliveries, deletedAgents } = createFakeEnvironment({
+      turnStatus: "interrupted",
+      failureCause: "usage_limit",
+      requeueOnTurnEnd: true,
+      usage: {
+        limits: [
+          {
+            id: "codex",
+            primary: { usedPercent: 100, windowDurationMins: 300, resetsAt },
+            secondary: { usedPercent: 36, windowDurationMins: 10080, resetsAt: resetsAt + 86_400 },
+          },
+        ],
+      },
+    });
+    const bridge = createOpenBotLiveBridge(service, folders);
+    const controller = new AbortController();
+
+    let caught: Error | null = null;
+    try {
+      await bridge.runIsolatedProviderTurn({
+        jobId: "job_quota_1",
+        role: "plan",
+        providerId: "codex",
+        projectName: "SampleApp",
+        projectPath: "C:\\temp\\sample-app",
+        prompt: "Qual a última versão?",
+        signal: controller.signal,
+      });
+    } catch (error) {
+      caught = error instanceof Error ? error : new Error(String(error));
+    }
+
+    expect(caught?.message).toContain("Sem franquia disponível em GPT (Codex) no momento");
+    expect(caught?.message).toContain("janela de 5h esgotada");
+    expect(caught?.message).toMatch(/renova em 1h (?:29|30)m/u);
+    expect(caught?.message).not.toContain("status interrupted");
+    expect(cancelledDeliveries).toEqual([{ agentId: "agent_1", deliveryId: "del_1" }]);
+    expect(deletedAgents).toEqual(["agent_1"]);
+  });
+
+  it("captures usage-limit-reached emitted shortly after turn-completed interrupted", async () => {
+    const resetsAt = Math.floor(Date.now() / 1_000) + 25 * 60;
+    const { service, folders } = createFakeEnvironment({
+      turnStatus: "interrupted",
+      requeueOnTurnEnd: true,
+      emitUsageLimitAfterMs: { delayMs: 25, resetsAt, provider: "codex" },
+    });
+    const bridge = createOpenBotLiveBridge(service, folders);
+    const controller = new AbortController();
+
+    await expect(
+      bridge.runIsolatedProviderTurn({
+        jobId: "job_quota_late",
+        role: "plan",
+        providerId: "codex",
+        projectName: "SampleApp",
+        projectPath: "C:\\temp\\sample-app",
+        prompt: "Qual a última versão?",
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow(/Sem franquia disponível em GPT \(Codex\) no momento \(renova em (?:24|25) min\)/u);
+  });
+
+  it("fails immediately without creating an agent or sending when the runtime snapshot already marks the model usage-limited", async () => {
+    const resetsAt = Math.floor(Date.now() / 1_000) + 45 * 60;
+    const { service, folders, callOrder } = createFakeEnvironment({
+      runtimeSnapshot: {
+        usageLimitedModels: [{ provider: "codex", model: "gpt-6.3-astra" }],
+      },
+      usage: {
+        limits: [
+          {
+            id: "codex",
+            primary: { usedPercent: 100, windowDurationMins: 300, resetsAt },
+            secondary: { usedPercent: 20, windowDurationMins: 10080, resetsAt: resetsAt + 86_400 },
+          },
+        ],
+      },
+    });
+    const bridge = createOpenBotLiveBridge(service, folders);
+    const controller = new AbortController();
+
+    await expect(
+      bridge.runIsolatedProviderTurn({
+        jobId: "job_preflight",
+        role: "plan",
+        providerId: "codex",
+        projectName: "SampleApp",
+        projectPath: "C:\\temp\\sample-app",
+        prompt: "Planejar.",
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow(/Sem franquia disponível em GPT \(Codex\) no momento.*janela de 5h esgotada/u);
+    expect(callOrder).toEqual([]);
+  });
+
+  it("cancels queued delivery without deleting a reused agent when a subsequent turn hits usage limit", async () => {
+    const resetsAt = Math.floor(Date.now() / 1_000) + 60 * 60;
+    const { service, folders, cancelledDeliveries, deletedAgents } = createFakeEnvironment({
+      turnStatus: "interrupted",
+      failureCause: "usage_limit",
+      requeueOnTurnEnd: true,
+      failOnlyOnSendIndex: 2,
+      usage: {
+        limits: [
+          {
+            id: "codex",
+            primary: { usedPercent: 100, windowDurationMins: 300, resetsAt },
+            secondary: null,
+          },
+        ],
+      },
+    });
+    const bridge = createOpenBotLiveBridge(service, folders);
+    const controller = new AbortController();
+
+    const first = await bridge.runIsolatedProviderTurn({
+      jobId: "job_reuse_quota",
+      role: "plan",
+      providerId: "codex",
+      projectName: "SampleApp",
+      projectPath: "C:\\temp\\sample-app",
+      prompt: "Primeiro pedido.",
+      signal: controller.signal,
+    });
+
+    await expect(
+      bridge.runIsolatedProviderTurn({
+        jobId: "job_reuse_quota",
+        role: "plan",
+        providerId: "codex",
+        projectName: "SampleApp",
+        projectPath: "C:\\temp\\sample-app",
+        existingAgentId: first.agentId,
+        prompt: "Segundo pedido.",
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow("Sem franquia disponível em GPT (Codex)");
+
+    expect(cancelledDeliveries).toEqual([{ agentId: "agent_1", deliveryId: "del_2" }]);
+    expect(deletedAgents).toEqual([]);
+  });
+
+  it("does not misclassify an Antigravity Gemini interruption as quota exhaustion when only Claude and GPT models are at 0%", async () => {
+    const resetsAt = Math.floor(Date.now() / 1_000) + 60 * 60;
+    const { service, folders } = createFakeEnvironment({
+      turnStatus: "interrupted",
+      requeueOnTurnEnd: true,
+      usage: {
+        limits: [
+          {
+            id: "antigravity",
+            primary: null,
+            secondary: null,
+            groups: [
+              {
+                name: "Gemini Models",
+                models: ["gemini-4-neon"],
+                primary: { usedPercent: 50, windowDurationMins: 300, resetsAt },
+                secondary: null,
+              },
+              {
+                name: "Claude and GPT models",
+                models: ["claude-opus-5-5"],
+                primary: { usedPercent: 100, windowDurationMins: 300, resetsAt },
+                secondary: null,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const bridge = createOpenBotLiveBridge(service, folders);
+    const controller = new AbortController();
+
+    await expect(
+      bridge.runIsolatedProviderTurn({
+        jobId: "job_ag_interrupted",
+        role: "review",
+        providerId: "antigravity",
+        model: "gemini-4-neon",
+        projectName: "SampleApp",
+        projectPath: "C:\\temp\\sample-app",
+        prompt: "Revisar.",
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow("A execução de Antigravity foi interrompida antes de concluir.");
+  });
+
+  it("shows a friendly Portuguese message for non-quota interruptions and rate limits", async () => {
+    const interruptedEnv = createFakeEnvironment({ turnStatus: "interrupted" });
+    const interruptedBridge = createOpenBotLiveBridge(interruptedEnv.service, interruptedEnv.folders);
+    await expect(
+      interruptedBridge.runIsolatedProviderTurn({
+        jobId: "job_int",
+        role: "plan",
+        providerId: "codex",
+        projectName: "SampleApp",
+        projectPath: "C:\\temp\\sample-app",
+        prompt: "Oi",
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toThrow("A execução de GPT (Codex) foi interrompida antes de concluir.");
+
+    const rateEnv = createFakeEnvironment({ turnStatus: "failed", failureCause: "rate_limit" });
+    const rateBridge = createOpenBotLiveBridge(rateEnv.service, rateEnv.folders);
+    await expect(
+      rateBridge.runIsolatedProviderTurn({
+        jobId: "job_rate",
+        role: "plan",
+        providerId: "claude",
+        projectName: "SampleApp",
+        projectPath: "C:\\temp\\sample-app",
+        prompt: "Oi",
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toThrow("Limite temporário de requisições atingido em Claude.");
+    expect(rateEnv.cancelledDeliveries).toEqual([]);
+  });
+
+  it("stops immediately instead of timing out if the agent becomes usage-limited while sending", async () => {
+    const resetsAt = Math.floor(Date.now() / 1_000) + 120 * 60;
+    const { service, folders, cancelledDeliveries, deletedAgents } = createFakeEnvironment({
+      holdOnSend: true,
+      runtimeSnapshotAfterTurn: {
+        usageLimits: [{ agentId: "agent_1", resetsAt }],
+      },
+    });
+    const bridge = createOpenBotLiveBridge(service, folders);
+
+    await expect(
+      bridge.runIsolatedProviderTurn({
+        jobId: "job_hold_send",
+        role: "plan",
+        providerId: "codex",
+        projectName: "SampleApp",
+        projectPath: "C:\\temp\\sample-app",
+        prompt: "Oi",
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toThrow(/Sem franquia disponível em GPT \(Codex\) no momento \(renova em (?:1h 59m|2h)\)/u);
+    expect(cancelledDeliveries).toEqual([{ agentId: "agent_1", deliveryId: "del_1" }]);
+    expect(deletedAgents).toEqual(["agent_1"]);
   });
 
   it("exposes available models, applies requested model/effort on creation, clamps unsupported effort, and updates reused agents", async () => {

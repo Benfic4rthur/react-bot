@@ -1735,6 +1735,7 @@ export class JobService {
       if (signal.aborted || this.#disposed) return;
       const message = error instanceof Error ? error.message : String(error);
       const now = this.#now();
+      const isQuotaExhausted = message.startsWith("Sem franquia disponível em ");
       this.db.transaction(() => {
         this.db.interruptOpenStageRuns(jobId, now);
         this.db.updateJob(jobId, {
@@ -1747,9 +1748,13 @@ export class JobService {
           kind: "system_notice",
           actor: "system",
           stage,
-          title: `Falha na etapa ${stageDisplayName(stage)}`,
-          body: `${message}\n\nVocê pode corrigir o ambiente/provedor ou alternar o modo de execução e retomar o trabalho a partir desta etapa.`,
-          metadata: { error: message, failedStage: stage },
+          title: isQuotaExhausted
+            ? `Franquia esgotada em ${stageDisplayName(stage)}`
+            : `Falha na etapa ${stageDisplayName(stage)}`,
+          body: isQuotaExhausted
+            ? message
+            : `${message}\n\nVocê pode corrigir o ambiente/provedor ou alternar o modo de execução e retomar o trabalho a partir desta etapa.`,
+          metadata: { error: message, failedStage: stage, ...(isQuotaExhausted ? { quotaExhausted: true } : {}) },
           createdAt: now,
         });
       });

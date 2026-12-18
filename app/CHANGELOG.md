@@ -6,6 +6,14 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.9] - 2026-12-17
+
+### Fixed
+
+- Fixed cryptic `Turno de <provedor> terminou com status interrupted.` errors when a provider hits its usage limit (e.g., Codex 5-hour quota exhausted). `createOpenBotLiveBridge` now inspects `failure` (`usage_limit` / `rate_limit`), `usage-limit-reached`, `usage-changed`, `getRuntimeSnapshot()`, and scoped usage windows (using `usageQuotaForModel` so unrelated groups like Antigravity's `Claude and GPT models` do not trigger false positives on Gemini models) to display a clear Portuguese message with the exhausted window, reset countdown, and alternative providers.
+- Prevented stuck queued deliveries and orphaned isolated agents when a live turn fails, is interrupted, is refused a folder, or hits a usage limit: queued deliveries are cancelled via `cancelQueuedMessage`, freshly created agents are removed via `deleteAgent` (reused agents keep their conversation history), and pre-flight / post-send checks abort immediately instead of timing out when `UsageLimitGate` already holds the model.
+- Updated `job-service.ts` to record quota-exhaustion notices with the title `Franquia esgotada em <etapa>` without duplicating generic recovery boilerplate.
+
 ## [0.91.8] - 2026-12-17
 
 ### Changed
