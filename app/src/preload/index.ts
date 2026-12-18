@@ -407,6 +407,8 @@ import {
   decodeJobWorkspaceOverview,
   decodePickJobFolderResult,
   decodeReactBotUpdateState,
+  decodeReaderSpeechState,
+  decodeSynthesizedReaderSpeech,
 } from "./job-decoding";
 import { decodeMacAutomationResults } from "./mac-automation-decoding";
 import {
@@ -2073,6 +2075,9 @@ const openbotApi: OpenBotDesktopApi = {
     checkForUpdates: decodeReactBotUpdateState,
     downloadAndInstallUpdate: decodeReactBotUpdateState,
     downloadUpdateInBackground: decodeReactBotUpdateState,
+    getSpeechState: decodeReaderSpeechState,
+    prepareSpeech: decodeReaderSpeechState,
+    synthesizeSpeech: decodeSynthesizedReaderSpeech,
     event: decodeJobPushEvent,
     updateEvent: decodeReactBotUpdateState,
   }),

@@ -7,6 +7,7 @@ import type {
 } from "@openbot/contracts/ipc-jobs";
 import {
   ArrowLeft,
+  AudioLines,
   Bell,
   BellOff,
   Check,
@@ -54,6 +55,7 @@ import {
 import { AgentAvatar, ProviderQuotaRings } from "./AgentAvatar";
 import { AgentRoleConfig } from "./AgentRoleConfig";
 import { GitHubMark } from "./GitHubRepoPicker";
+import { ReaderVoiceSettings } from "./ReaderVoiceSettings";
 import { SettingsSection } from "./SettingsSection";
 
 interface ProvidersPanelProps {
@@ -711,6 +713,15 @@ export function ProvidersPanel({
                 </button>
               </div>
             </div>
+          </SettingsSection>
+
+          <SettingsSection
+            storageKey="reader-voice"
+            icon={<AudioLines className="h-4 w-4 text-zinc-300" />}
+            title="Leitura em voz"
+            subtitle="Voz usada no botão Ouvir das respostas. Tudo roda no seu computador, sem internet depois de baixar."
+          >
+            <ReaderVoiceSettings />
           </SettingsSection>
 
           <SettingsSection

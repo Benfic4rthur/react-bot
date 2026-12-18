@@ -182,6 +182,8 @@ import { forwardOwnerTransferReloads } from "./owner-transfer-reloads";
 import { flushMainLog, startMainLog } from "./provider-log";
 import { appDisplayName, appProtocolScheme, isReactBotApp, windowsAppUserModelId } from "./reactbot-identity";
 import { ReactBotUpdater } from "./reactbot-updater";
+import { spawnReaderSpeechHost } from "./reader-speech-host-process";
+import { ReaderSpeechService } from "./reader-speech-service";
 import { notifyRemoteControlStarted } from "./remote-control-question";
 import { watchRemoteHostDirectory } from "./remote-server-host-directory";
 import { predatesRemoteChatContent } from "./remote-server-summaries";
@@ -1342,9 +1344,16 @@ function registerIpcHandlers({
         reactBotUpdater.dispose();
         reactBotUpdater.installPendingUpdateOnQuit();
       });
+      const readerSpeech = new ReaderSpeechService({
+        root: join(app.getPath("userData"), "leitura-em-voz"),
+        platform: process.platform,
+        spawnHost: spawnReaderSpeechHost,
+      });
+      app.once("will-quit", () => readerSpeech.dispose());
       return jobIpcHandlers({
         jobs,
         updater: reactBotUpdater,
+        readerSpeech,
         getMainWindow: getDialogParent,
       });
     })(),

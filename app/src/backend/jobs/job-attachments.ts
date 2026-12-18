@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { JOB_ATTACHMENTS_HEADER, type JobMessageAttachment } from "@openbot/contracts/ipc-jobs";
 
 const ATTACHMENTS_FOLDER = [".reactbot", "anexos"] as const;
@@ -49,4 +49,13 @@ function excludeFromGit(projectFolder: string): void {
   mkdirSync(infoFolder, { recursive: true });
   const separator = current.length > 0 && !current.endsWith("\n") ? "\n" : "";
   writeFileSync(excludeFile, `${current}${separator}.reactbot/\n`);
+}
+
+export function deleteJobAttachments(projectFolder: string, paths: readonly string[]): void {
+  const folder = resolve(projectFolder, ...ATTACHMENTS_FOLDER);
+  for (const path of paths) {
+    const target = resolve(path);
+    if (dirname(target) !== folder) continue;
+    rmSync(target, { force: true });
+  }
 }

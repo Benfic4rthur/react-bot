@@ -34,8 +34,9 @@ import {
   type SetJobRoleModelConfigsInput,
   type SetProjectAgentConfigInput,
   type SetProjectGitHubRepoInput,
+  splitJobMessageAttachments,
 } from "@openbot/contracts/ipc-jobs";
-import { saveJobAttachments, withAttachmentList } from "./job-attachments";
+import { deleteJobAttachments, saveJobAttachments, withAttachmentList } from "./job-attachments";
 import { JobDatabase } from "./job-database";
 import { type JobStageContext, type JobStageExecutor, LocalSandboxStageExecutor } from "./job-executor";
 
@@ -1089,7 +1090,14 @@ export class JobService {
       active.abort.abort();
       this.#activeRuns.delete(jobId);
     }
+    const job = this.db.getJobSummary(jobId);
+    const attachmentPaths = this.db
+      .listTimelineEvents(jobId)
+      .filter((event) => event.kind === "user_message")
+      .flatMap((event) => splitJobMessageAttachments(event.body).attachmentPaths);
     this.db.deleteJob(jobId);
+    const folder = job?.projectPath ?? job?.draftFolderPath;
+    if (folder) deleteJobAttachments(folder, attachmentPaths);
     this.#emit({ type: "workspace-updated", jobId });
   }
 

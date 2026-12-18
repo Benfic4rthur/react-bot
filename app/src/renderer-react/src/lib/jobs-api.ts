@@ -15,6 +15,8 @@ import type {
   PickJobFolderInput,
   PickJobFolderResult,
   ReactBotUpdateState,
+  ReaderSpeechState,
+  ReaderVoice,
   SendJobMessageInput,
   SetJobExecutionModeInput,
   SetJobFolderInput,
@@ -23,6 +25,8 @@ import type {
   SetJobRoleModelConfigsInput,
   SetProjectAgentConfigInput,
   SetProjectGitHubRepoInput,
+  SynthesizedReaderSpeech,
+  SynthesizeReaderInput,
 } from "@openbot/contracts/ipc-jobs";
 import type { OpenBotGitHubWindow } from "./github-api";
 import type { OpenBotProvidersWindow } from "./providers-api";
@@ -57,6 +61,9 @@ export interface JobsApi {
   checkForUpdates?(): Promise<ReactBotUpdateState>;
   downloadAndInstallUpdate?(): Promise<ReactBotUpdateState>;
   downloadUpdateInBackground?(): Promise<ReactBotUpdateState>;
+  getSpeechState?(voice: ReaderVoice): Promise<ReaderSpeechState>;
+  prepareSpeech?(voice: ReaderVoice): Promise<ReaderSpeechState>;
+  synthesizeSpeech?(input: SynthesizeReaderInput): Promise<SynthesizedReaderSpeech>;
   onEvent(listener: (event: JobPushEvent) => void): () => void;
   onUpdateEvent?(listener: (state: ReactBotUpdateState) => void): () => void;
 }

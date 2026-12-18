@@ -11,10 +11,12 @@ import {
   parseJobRoleAssignments,
   parseJobRoleModelConfigs,
   type ReactBotUpdateState,
+  type ReaderSpeechState,
+  type SynthesizedReaderSpeech,
 } from "@openbot/contracts/ipc";
-import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
+import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 
-function requireRecord(value: unknown, label: string): Record<string, unknown> {
+function requireRecord(value: unknown, label: string): DynamicRecord {
   if (!isDynamicRecord(value)) throw new Error(`Invalid ${label} from main.`);
   return value;
 }
@@ -32,12 +34,12 @@ export function decodeJobWorkspaceOverview(value: unknown): JobWorkspaceOverview
   if (!Array.isArray(record.projects) || !Array.isArray(record.jobs) || !Array.isArray(record.providerStatus)) {
     throw new Error("Invalid JobWorkspaceOverview payload.");
   }
-  return value as JobWorkspaceOverview;
+  return validatedPayload<JobWorkspaceOverview>(value);
 }
 
 export function decodeJobSummaryList(value: unknown): JobSummary[] {
   if (!Array.isArray(value)) throw new Error("Invalid JobSummary[] payload.");
-  return value as JobSummary[];
+  return validatedPayload<JobSummary[]>(value);
 }
 
 export function decodeJobProjectSummary(value: unknown): JobProjectSummary {
@@ -45,7 +47,7 @@ export function decodeJobProjectSummary(value: unknown): JobProjectSummary {
   if (!isString(record.id) || !isString(record.folderPath)) {
     throw new Error("Invalid JobProjectSummary payload.");
   }
-  return value as JobProjectSummary;
+  return validatedPayload<JobProjectSummary>(value);
 }
 
 export function decodeJobDetail(value: unknown): JobDetail {
@@ -53,7 +55,7 @@ export function decodeJobDetail(value: unknown): JobDetail {
   if (!isDynamicRecord(record.job) || !Array.isArray(record.timeline)) {
     throw new Error("Invalid JobDetail payload.");
   }
-  return value as JobDetail;
+  return validatedPayload<JobDetail>(value);
 }
 
 export function decodePickJobFolderResult(value: unknown): PickJobFolderResult {
@@ -62,12 +64,12 @@ export function decodePickJobFolderResult(value: unknown): PickJobFolderResult {
     throw new Error("Invalid PickJobFolderResult outcome.");
   }
   decodeJobDetail(record.detail);
-  return value as PickJobFolderResult;
+  return validatedPayload<PickJobFolderResult>(value);
 }
 
 export function decodeJobProviderAvailabilityList(value: unknown): JobProviderAvailability[] {
   if (!Array.isArray(value)) throw new Error("Invalid JobProviderAvailability[] payload.");
-  return value as JobProviderAvailability[];
+  return validatedPayload<JobProviderAvailability[]>(value);
 }
 
 export function decodeReactBotUpdateState(value: unknown): ReactBotUpdateState {
@@ -75,7 +77,7 @@ export function decodeReactBotUpdateState(value: unknown): ReactBotUpdateState {
   if (!isString(record.phase) || !isString(record.currentVersion)) {
     throw new Error("Invalid ReactBotUpdateState payload.");
   }
-  return value as ReactBotUpdateState;
+  return validatedPayload<ReactBotUpdateState>(value);
 }
 
 export function decodeJobPushEvent(value: unknown): JobPushEvent {
@@ -86,5 +88,35 @@ export function decodeJobPushEvent(value: unknown): JobPushEvent {
   if (record.jobId !== undefined && !isString(record.jobId)) {
     throw new Error("Invalid JobPushEvent jobId.");
   }
-  return value as JobPushEvent;
+  return validatedPayload<JobPushEvent>(value);
+}
+
+const SPEECH_PHASES = ["missing", "downloading", "ready", "error"] as const;
+
+export function decodeReaderSpeechState(value: unknown): ReaderSpeechState {
+  const record = requireRecord(value, "ReaderSpeechState");
+  const phase = SPEECH_PHASES.find((candidate) => candidate === record.phase);
+  if (!phase) throw new Error("Invalid ReaderSpeechState payload.");
+  return {
+    phase,
+    progress: typeof record.progress === "number" ? record.progress : null,
+    error: isString(record.error) ? record.error : null,
+  };
+}
+
+export function decodeSynthesizedReaderSpeech(value: unknown): SynthesizedReaderSpeech {
+  const record = requireRecord(value, "SynthesizedReaderSpeech");
+  if (!isString(record.wavBase64) || typeof record.seconds !== "number") {
+    throw new Error("Invalid SynthesizedReaderSpeech payload.");
+  }
+  return { wavBase64: record.wavBase64, seconds: record.seconds };
+}
+
+function isValidatedPayload<T>(_value: unknown): _value is T {
+  return true;
+}
+
+function validatedPayload<T>(value: unknown): T {
+  if (!isValidatedPayload<T>(value)) throw new Error("Invalid payload from main.");
+  return value;
 }

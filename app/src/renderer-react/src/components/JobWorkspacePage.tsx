@@ -35,6 +35,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { GitHubConnectorRepository, GitHubConnectorStatus } from "../lib/github-api";
+import { useReaderPlayer } from "../lib/reader-player";
 import {
   actorForStage,
   formatRoleRuntimeSummary,
@@ -56,6 +57,7 @@ import {
   useJobAttachmentDraft,
 } from "./JobAttachments";
 import { MarkdownMessage } from "./MarkdownMessage";
+import { ReplyActions } from "./ReplyActions";
 import { TimelineItem } from "./TimelineItem";
 import { UpdateHeaderControl } from "./UpdateHeaderControl";
 
@@ -160,6 +162,7 @@ export function JobWorkspacePage({
   onDeleteJob,
   onOpenGitHubRepo,
 }: JobWorkspacePageProps) {
+  const reader = useReaderPlayer();
   const { job, stageRuns, timeline, changedFiles, testResults, reviews, approvals, providerStatus } = detail;
   const [composerText, setComposerText] = useState("");
   const attachmentDraft = useJobAttachmentDraft();
@@ -739,6 +742,9 @@ export function JobWorkspacePage({
                       isPreStart,
                       job.status === "running",
                     );
+                    const lastReplyId = timeline.findLast(
+                      (event) => event.actor !== "user" && conversationText(event, pendingApproval?.id, isPreStart),
+                    )?.id;
                     return timeline.map((event, index) => {
                       if (
                         event.kind === "stage_completed" &&
@@ -793,7 +799,11 @@ export function JobWorkspacePage({
                           <AgentAvatar agent={event.actor} size={24} />
                           <div className="min-w-0 flex-1">
                             <p className="mb-1 text-xs font-medium text-zinc-400">{providerLabel(event.actor)}</p>
-                            <MarkdownMessage text={message} />
+                            <MarkdownMessage
+                              text={message}
+                              activeBlock={reader.key === event.id ? reader.block : null}
+                            />
+                            <ReplyActions messageKey={event.id} text={message} prefetch={event.id === lastReplyId} />
                           </div>
                         </div>
                       );

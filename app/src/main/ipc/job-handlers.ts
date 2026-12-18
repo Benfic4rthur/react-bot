@@ -19,19 +19,27 @@ import {
   parseSetProjectGitHubRepoInput,
 } from "@openbot/contracts/ipc";
 import type { ReactBotUpdateState } from "@openbot/contracts/ipc-jobs";
+import { parseReaderVoice, parseSynthesizeReaderInput } from "@openbot/contracts/ipc-jobs";
 import { type BrowserWindow, shell } from "electron";
 import type { JobService } from "../../backend/jobs/job-service";
 import { pickFolder } from "../folder-dialog";
 import type { ReactBotUpdater } from "../reactbot-updater";
+import type { ReaderSpeechService } from "../reader-speech-service";
 import { handler, type IpcGroupHandlers, payloadHandler } from "./define-ipc-group";
 
 export interface JobIpcDependencies {
   jobs: JobService;
   updater?: ReactBotUpdater;
+  readerSpeech?: ReaderSpeechService;
   getMainWindow: () => BrowserWindow | null;
 }
 
-export function jobIpcHandlers({ jobs, updater, getMainWindow }: JobIpcDependencies): Pick<IpcGroupHandlers, "jobs"> {
+export function jobIpcHandlers({
+  jobs,
+  updater,
+  readerSpeech,
+  getMainWindow,
+}: JobIpcDependencies): Pick<IpcGroupHandlers, "jobs"> {
   return {
     jobs: {
       getWorkspace: handler(() => jobs.getWorkspace()),
@@ -144,6 +152,11 @@ export function jobIpcHandlers({ jobs, updater, getMainWindow }: JobIpcDependenc
         void updater.downloadInBackground().catch(() => undefined);
         return updater.getState();
       }),
+      getSpeechState: payloadHandler(parseReaderVoice, (voice) => requireReader(readerSpeech).getState(voice)),
+      prepareSpeech: payloadHandler(parseReaderVoice, (voice) => requireReader(readerSpeech).prepare(voice)),
+      synthesizeSpeech: payloadHandler(parseSynthesizeReaderInput, (input) =>
+        requireReader(readerSpeech).synthesize(input),
+      ),
     },
   };
 }
@@ -161,4 +174,9 @@ function unavailableUpdateState(): ReactBotUpdateState {
     checkedAt: null,
     error: "Atualizador indisponível.",
   };
+}
+
+function requireReader(reader: ReaderSpeechService | undefined): ReaderSpeechService {
+  if (!reader) throw new Error("A leitura em voz não está disponível.");
+  return reader;
 }

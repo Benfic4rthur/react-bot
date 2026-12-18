@@ -514,6 +514,8 @@ import type {
   PickJobFolderInput,
   PickJobFolderResult,
   ReactBotUpdateState,
+  ReaderSpeechState,
+  ReaderVoice,
   SendJobMessageInput,
   SetJobExecutionModeInput,
   SetJobFolderInput,
@@ -522,6 +524,8 @@ import type {
   SetJobRoleModelConfigsInput,
   SetProjectAgentConfigInput,
   SetProjectGitHubRepoInput,
+  SynthesizedReaderSpeech,
+  SynthesizeReaderInput,
 } from "./ipc-jobs";
 import type { LibraryFolderAction, LibraryFoldersSnapshot } from "./ipc-library-folders";
 import type { LinkAccountStatus } from "./ipc-link-account";
@@ -2550,6 +2554,9 @@ export const IPC_ENDPOINTS = {
     checkForUpdates: request<undefined, ReactBotUpdateState>()("jobs:check-for-updates"),
     downloadAndInstallUpdate: request<undefined, ReactBotUpdateState>()("jobs:download-and-install-update"),
     downloadUpdateInBackground: request<undefined, ReactBotUpdateState>()("jobs:download-update-in-background"),
+    getSpeechState: request<ReaderVoice, ReaderSpeechState>()("jobs:get-speech-state"),
+    prepareSpeech: request<ReaderVoice, ReaderSpeechState>()("jobs:prepare-speech"),
+    synthesizeSpeech: request<SynthesizeReaderInput, SynthesizedReaderSpeech>()("jobs:synthesize-speech"),
     event: event<JobPushEvent>()("jobs:event"),
     updateEvent: event<ReactBotUpdateState>()("jobs:update-event"),
   },

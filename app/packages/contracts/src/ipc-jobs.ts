@@ -932,3 +932,52 @@ export function parseSetProjectAgentConfigInput(value: unknown): SetProjectAgent
         : parseJobRoleModelConfigs(record.roleModelConfigs),
   };
 }
+
+export const READER_VOICES = ["alex", "santa", "douglas"] as const;
+export type ReaderVoice = (typeof READER_VOICES)[number];
+export const DEFAULT_READER_VOICE: ReaderVoice = "alex";
+export const READER_TEXT_LIMIT = 2000;
+
+export interface ReaderSpeechState {
+  phase: "missing" | "downloading" | "ready" | "error";
+  progress: number | null;
+  error: string | null;
+}
+
+export const READER_STYLES = ["normal", "heading", "quote"] as const;
+export type ReaderStyle = (typeof READER_STYLES)[number];
+
+export interface SynthesizeReaderInput {
+  text: string;
+  voice: ReaderVoice;
+  style: ReaderStyle;
+  pauseMs: number;
+}
+
+export interface SynthesizedReaderSpeech {
+  wavBase64: string;
+  seconds: number;
+}
+
+export function isReaderVoice(value: unknown): value is ReaderVoice {
+  return typeof value === "string" && READER_VOICES.some((voice) => voice === value);
+}
+
+export function parseSynthesizeReaderInput(value: unknown): SynthesizeReaderInput {
+  const record = requireRecord(value, "SynthesizeReaderInput");
+  const text = requireNonEmptyString(record.text, "text");
+  if (text.length > READER_TEXT_LIMIT) throw new Error("Speech text is too long.");
+  if (!isReaderVoice(record.voice)) throw new Error("Unknown speech voice.");
+  const style = READER_STYLES.find((candidate) => candidate === record.style);
+  if (!style) throw new Error("Unknown speech style.");
+  const pauseMs = record.pauseMs;
+  if (typeof pauseMs !== "number" || !Number.isInteger(pauseMs) || pauseMs < 0 || pauseMs > 2000) {
+    throw new Error("Invalid speech pause.");
+  }
+  return { text, voice: record.voice, style, pauseMs };
+}
+
+export function parseReaderVoice(value: unknown): ReaderVoice {
+  if (!isReaderVoice(value)) throw new Error("Unknown speech voice.");
+  return value;
+}

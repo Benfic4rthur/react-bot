@@ -1,17 +1,27 @@
-import { Marked, type Token, type Tokens } from "marked";
+import type { Token, Tokens } from "marked";
 import type { ReactNode } from "react";
+import { isListToken, isTableToken, markdownBlocks } from "../lib/markdown-blocks";
 
-const markdown = new Marked({ gfm: true, breaks: true });
-
-const NOTHING_TO_DO_LINE = /^[\s*`'"_#-]*NADA A FAZER[\s*`'"_.:!-]*$/iu;
-
-export function MarkdownMessage({ text }: { text: string }) {
-  const visible = text
-    .split(/\r?\n/u)
-    .filter((line) => !NOTHING_TO_DO_LINE.test(line))
-    .join("\n");
-  const tokens = markdown.lexer(visible);
-  return <div className="space-y-3 break-words text-sm leading-6 text-zinc-100">{renderBlocks(tokens)}</div>;
+export function MarkdownMessage({ text, activeBlock }: { text: string; activeBlock?: number | null }) {
+  let index = -1;
+  const blocks = markdownBlocks(text).map((token) => {
+    index += 1;
+    const rendered = renderBlock(token, index);
+    if (rendered === null || activeBlock === undefined || activeBlock === null) return rendered;
+    return (
+      <div
+        key={`block-${index}`}
+        className={
+          index === activeBlock
+            ? "-mx-2 rounded-lg bg-sky-400/[0.08] px-2 py-1 ring-1 ring-sky-300/25 transition-colors"
+            : "transition-colors"
+        }
+      >
+        {rendered}
+      </div>
+    );
+  });
+  return <div className="space-y-3 break-words text-sm leading-6 text-zinc-100">{blocks}</div>;
 }
 
 function renderBlocks(tokens: Token[] | undefined): ReactNode[] {
@@ -157,12 +167,4 @@ function keyed<T>(items: readonly T[], prefix: string): Array<{ item: T; id: str
     position += 1;
     return { item, id: `${prefix}-${position}` };
   });
-}
-
-function isListToken(token: Token): token is Tokens.List {
-  return token.type === "list";
-}
-
-function isTableToken(token: Token): token is Tokens.Table {
-  return token.type === "table";
 }

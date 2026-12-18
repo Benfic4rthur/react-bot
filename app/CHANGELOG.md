@@ -6,6 +6,18 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.20] - 2026-12-18
+
+### Added
+
+- Copiar e Ouvir embaixo de cada resposta dos agentes. O Ouvir lê a resposta em voz brasileira, no próprio computador: títulos com pausa, tabelas linha a linha ("Coluna: valor"), fluxogramas narrados, citações em outra voz e código pulado. Tem pausar, voltar e pular trecho, velocidade, e destaca o bloco que está sendo lido.
+- A última resposta já começa a ser preparada em áudio em segundo plano, para tocar na hora ao clicar.
+- Nova seção "Leitura em voz" nas Configurações, para escolher entre Alex (padrão), Santa e Douglas. A voz é baixada uma vez (360 MB para Alex e Santa, 76 MB para Douglas).
+
+### Changed
+
+- Ao apagar um trabalho, os anexos enviados nele também são apagados da pasta do projeto.
+
 ## [0.91.19] - 2026-12-18
 
 ### Added

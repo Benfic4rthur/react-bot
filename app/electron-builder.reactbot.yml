@@ -35,6 +35,7 @@ asarUnpack:
   - out-react/main/agent-database-host.js
   - out-react/main/voice-transcription-host.js
   - out-react/main/voice-speech-host.js
+  - out-react/main/reader-speech-host.js
   - out-react/main/process-launcher-host.js
   - node_modules/effect/**/*
   - node_modules/@koromix/koffi-*/**/*

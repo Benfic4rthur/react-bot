@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { parseSendJobMessageInput, splitJobMessageAttachments } from "@openbot/contracts/ipc-jobs";
 import { afterEach, describe, expect, it } from "vitest";
-import { saveJobAttachments, withAttachmentList } from "./job-attachments";
+import { deleteJobAttachments, saveJobAttachments, withAttachmentList } from "./job-attachments";
 
 const folders: string[] = [];
 
@@ -53,5 +53,20 @@ describe("job attachments", () => {
       parseSendJobMessageInput({ jobId: "job_1", text: "x", attachments: [{ name: "run.exe", dataBase64: "AA==" }] }),
     ).toThrow();
     expect(() => parseSendJobMessageInput({ jobId: "job_1", text: " " })).toThrow();
+  });
+
+  it("deletes only the job's own attachment files", () => {
+    const project = projectFolder();
+    const now = new Date("2026-12-18T01:42:05Z");
+    const [mine] = saveJobAttachments(project, [{ name: "mine.pdf", dataBase64: "AA==" }], now);
+    const [other] = saveJobAttachments(project, [{ name: "other.pdf", dataBase64: "AA==" }], now);
+    const outside = join(project, "keep.txt");
+    writeFileSync(outside, "x");
+
+    deleteJobAttachments(project, [mine ?? "", outside]);
+
+    expect(existsSync(mine ?? "")).toBe(false);
+    expect(existsSync(other ?? "")).toBe(true);
+    expect(existsSync(outside)).toBe(true);
   });
 });
