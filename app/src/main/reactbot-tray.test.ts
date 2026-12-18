@@ -1,5 +1,8 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { popupBounds, TrayQueue } from "./reactbot-tray";
+import { badgeText, drawBadge, popupBounds, TrayQueue } from "./reactbot-tray";
 
 describe("ReactBot tray", () => {
   const running = { status: "running", title: "Revisar", projectName: "Demo" } as const;
@@ -39,6 +42,52 @@ describe("ReactBot tray", () => {
     expect([...queue.pending.keys()]).toEqual(["a"]);
     queue.update("a", null, true);
     expect(queue.pending.size).toBe(0);
+  });
+  it("restores unread conversations without replaying balloons or saving message text", () => {
+    const dir = mkdtempSync(join(tmpdir(), "reactbot-tray-test-"));
+    try {
+      const storage = {
+        file: join(dir, "alerts.json"),
+        lookup: (id: string) => (id === "deleted" ? null : done),
+        changed: () => {},
+        onError: (e: unknown) => {
+          throw e;
+        },
+      };
+      const first = new TrayQueue(storage);
+      for (const id of ["a", "b", "deleted"]) {
+        first.update(id, running, true);
+        first.update(id, done, true);
+        first.pending.clear();
+        first.update(id, done, true);
+      }
+      expect(first.unread.size).toBe(3);
+      expect(readFileSync(storage.file, "utf8")).not.toContain(done.title);
+      const next = new TrayQueue(storage);
+      expect(next.pending.size).toBe(0);
+      expect([...next.unread.keys()]).toEqual(["a", "b"]);
+      next.viewed("b");
+      expect([...new TrayQueue(storage).unread.keys()]).toEqual(["a"]);
+      next.update("a", running, true);
+      expect(new TrayQueue(storage).unread.size).toBe(0);
+      writeFileSync(storage.file, "invalid");
+      const errors: unknown[] = [];
+      expect(new TrayQueue({ ...storage, onError: (e) => errors.push(e) }).unread.size).toBe(0);
+      expect(errors).toHaveLength(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it.each([1, 2])("renders distinct 1 through 9 and caps the badge at 9+ at scale %i", (scale) => {
+    const draw = (count: number) => {
+      const pixels = Buffer.alloc(16 * 16 * scale * scale * 4);
+      drawBadge(pixels, scale, count);
+      return pixels.toString("hex");
+    };
+    expect(draw(0)).toMatch(/^0+$/);
+    expect(new Set(Array.from({ length: 11 }, (_, i) => draw(i))).size).toBe(11);
+    expect(badgeText(10)).toBe("9+");
+    expect(draw(10)).toBe(draw(500));
   });
   it("keeps the popup on a secondary display and handles a hidden tray icon", () => {
     const area = { x: -1280, y: 0, width: 1280, height: 720 };

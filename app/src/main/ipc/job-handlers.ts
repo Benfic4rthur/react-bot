@@ -36,6 +36,7 @@ import { handler, type IpcGroupHandlers, payloadHandler } from "./define-ipc-gro
 
 export interface JobIpcDependencies {
   jobs: JobService;
+  markJobViewed?: (id: string) => void;
   updater?: ReactBotUpdater;
   readerSpeech?: ReaderSpeechService;
   getMainWindow: () => BrowserWindow | null;
@@ -43,6 +44,7 @@ export interface JobIpcDependencies {
 
 export function jobIpcHandlers({
   jobs,
+  markJobViewed,
   updater,
   readerSpeech,
   getMainWindow,
@@ -55,6 +57,7 @@ export function jobIpcHandlers({
     jobs: {
       getWorkspace: handler(() => jobs.getWorkspace()),
       listJobs: payloadHandler(parseListJobsInput, (input) => jobs.listJobs(input)),
+      markJobViewed: payloadHandler(parseJobId, (id) => markJobViewed?.(id)),
       getJob: payloadHandler(parseJobId, (jobId) => jobs.getJob(jobId)),
       createJob: payloadHandler(parseCreateJobInput, (input) => jobs.createJob(input)),
       sendMessage: payloadHandler(parseSendJobMessageInput, (input) => jobs.sendMessage(input)),

@@ -164,6 +164,31 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
     } catch {}
   }, [githubApi]);
 
+  const visibleJobId =
+    section === "workspace" && activeJob?.job.status !== "running" && activeJob?.job.id === activeJobId
+      ? activeJobId
+      : null;
+  useEffect(() => {
+    if (!visibleJobId || !api?.markJobViewed) return;
+    let timer: number | undefined;
+    const check = () => {
+      window.clearTimeout(timer);
+      if (document.visibilityState === "visible") {
+        timer = window.setTimeout(() => {
+          if (document.visibilityState === "visible") void api.markJobViewed?.(visibleJobId).catch(() => undefined);
+        }, 400);
+      }
+    };
+    check();
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("focus", check);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("focus", check);
+    };
+  }, [api, visibleJobId]);
+
   const loadGeneration = useRef(0);
   const loadJob = useCallback(
     async (jobId: string) => {

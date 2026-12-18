@@ -2530,6 +2530,7 @@ export const IPC_ENDPOINTS = {
   jobs: {
     getWorkspace: request<undefined, JobWorkspaceOverview>()("jobs:get-workspace"),
     listJobs: request<ListJobsInput | undefined, JobSummary[]>()("jobs:list-jobs"),
+    markJobViewed: request<string, void>()("jobs:mark-viewed"),
     getJob: request<string, JobDetail>()("jobs:get-job"),
     createJob: request<CreateJobInput | undefined, JobDetail>()("jobs:create-job"),
     sendMessage: request<SendJobMessageInput, JobDetail>()("jobs:send-message"),

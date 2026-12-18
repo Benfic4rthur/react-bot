@@ -681,6 +681,7 @@ const windows = createMainWindowController({
 let appIconColorImage: NativeImage | undefined;
 const dockShowsBundleIcon = process.platform === "darwin" && app.isPackaged && appVariant === "production";
 let backgroundTray: BackgroundTray | null = null;
+let trayPopup: ReturnType<typeof createTrayPopup> | null = null;
 
 function applyAppIconColor(color: AppLogoColor, chosen: boolean): void {
   const worktreeIcon = developmentWorktreeIcon();
@@ -1353,15 +1354,22 @@ function registerIpcHandlers({
       app.once("will-quit", () => readerSpeech.dispose());
       return jobIpcHandlers({
         jobs,
+        markJobViewed: (id) => {
+          const window = windowHolder.current;
+          if (window?.isVisible() && !window.isMinimized()) trayPopup?.viewed(id);
+        },
         updater: reactBotUpdater,
         readerSpeech,
         getMainWindow: getDialogParent,
       });
     })(),
   });
-  const popup =
+  trayPopup =
     process.platform === "win32" && isReactBotApp()
       ? createTrayPopup({
+          file: join(app.getPath("userData"), "reactbot-tray-unread.json"),
+          lookup: (id) => jobs.db.getJobSummary(id),
+          changed: () => backgroundTray?.setAlerts(trayPopup?.alerts() ?? []),
           main: () => windowHolder.current,
           bounds: () => backgroundTray?.getBounds(),
           icon: () => (appIconColorImage ?? nativeImage.createFromPath(appIconPath)).resize({ width: 144 }).toDataURL(),
@@ -1369,6 +1377,7 @@ function registerIpcHandlers({
           onError: (error) => logger.error("ReactBot tray popup:", toLogValue(error)),
         })
       : null;
+  const popup = trayPopup;
   if (popup) app.once("before-quit", popup.dispose);
   const stopJobsForwarding = jobs.subscribe((event) => {
     for (const window of BrowserWindow.getAllWindows()) {
@@ -2129,6 +2138,7 @@ if (!hasSingleInstanceLock) {
             : null,
         translate: language.translate,
         open: () => reopenMainWindow(),
+        openJob: (id) => reopenMainWindow(undefined, id),
         askScreen,
         quit: () => quitFor("tray"),
         stopRemoteControl: () => {
@@ -2144,6 +2154,7 @@ if (!hasSingleInstanceLock) {
           ),
       });
       const tray = backgroundTray;
+      if (trayPopup) tray.setAlerts(trayPopup.alerts());
       const syncBackground = () => {
         tray.sync(isReactBotApp() || appBehavior.keepRunningInBackground);
         if (!localServerChild) hideMacDockWithoutWindow(appBehavior.hidesDockWithoutWindow);

@@ -34,13 +34,16 @@ img{width:74px;border-radius:50%;align-self:end;animation:rise .46s ease-out bot
 }
 
 export function createTrayPopup(options: {
+  file: string;
+  lookup: (id: string) => JobSummary | null;
+  changed: () => void;
   main: () => BrowserWindow | null | undefined;
   bounds: () => Electron.Rectangle | undefined;
   icon: () => string;
   open: (id: string) => void;
   onError: (error: unknown) => void;
 }) {
-  const queue = new TrayQueue();
+  const queue = new TrayQueue(options);
   let current: { id: string; win: BrowserWindow } | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
@@ -122,6 +125,11 @@ export function createTrayPopup(options: {
     }
   }
   return {
+    alerts: () => Array.from(queue.unread.values()),
+    viewed(id: string) {
+      queue.viewed(id);
+      next();
+    },
     update(id: string, job: JobSummary | null) {
       queue.update(id, job, hidden());
       next();

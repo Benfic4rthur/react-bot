@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.43] - 2026-12-18
+
+### Added
+
+- O ícone do ReactBot na bandeja do Windows mostra quantas conversas têm avisos não lidos, mesmo após reiniciar. Clique para abrir a conversa ou escolher uma na lista. O robô animado continua aparecendo por 15 segundos.
+
 ## [0.91.42] - 2026-12-18
 
 ### Added

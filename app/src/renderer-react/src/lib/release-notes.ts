@@ -6,6 +6,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.91.43",
+    date: "18/12/2026",
+    items: [
+      "O ícone do ReactBot na bandeja do Windows mostra quantas conversas têm avisos não lidos, mesmo após reiniciar. Clique para abrir a conversa ou escolher uma na lista. O robô animado continua aparecendo por 15 segundos.",
+    ],
+  },
+  {
     version: "0.91.42",
     date: "18/12/2026",
     items: [

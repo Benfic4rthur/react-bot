@@ -3,7 +3,10 @@ import { Menu, type MenuItemConstructorOptions, type NativeImage, nativeImage, T
 import { type ComputerUseTraySession, computerUseTrayItems, computerUseTrayLabels } from "./computer-use-tray-menu";
 import { appDisplayName, isReactBotApp } from "./reactbot-identity";
 
+import { drawBadge, type TrayAlert } from "./reactbot-tray";
+
 export interface BackgroundTray {
+  setAlerts: (alerts: readonly TrayAlert[]) => void;
   getBounds: () => Electron.Rectangle | undefined;
   sync: (keepRunningInBackground: boolean) => void;
   relabel: () => void;
@@ -68,6 +71,7 @@ export function createBackgroundTray(options: {
   menuBar: MacMenuBar | null;
   translate: AppTranslate;
   open: () => void;
+  openJob?: (id: string) => void;
   askScreen: (() => void) | null;
   quit: () => void;
   stopRemoteControl: () => void;
@@ -75,6 +79,23 @@ export function createBackgroundTray(options: {
 }): BackgroundTray {
   let tray: Tray | null = null;
   let icon = options.icon;
+  let alerts: readonly TrayAlert[] = [];
+  function onClick() {
+    if (!alerts.length || !options.openJob) return options.open();
+    if (alerts.length === 1 && alerts[0]) return options.openJob(alerts[0].id);
+    const menu = Menu.buildFromTemplate([
+      { label: alerts.length + " conversas com avisos", enabled: false },
+      { type: "separator" },
+      ...alerts.map(({ project, title, message, id }) => ({
+        label: [project.slice(0, 24), title.slice(0, 42), message]
+          .join(" · ")
+          .replaceAll("&", "&&")
+          .replace(/\s+/g, " "),
+        click: () => options.openJob?.(id),
+      })),
+    ]);
+    tray?.popUpContextMenu(menu);
+  }
   let keepRunningInBackground = false;
   let remoteControl: readonly string[] = [];
   let computerUse: readonly ComputerUseTraySession[] = [];
@@ -86,7 +107,13 @@ export function createBackgroundTray(options: {
     const controlled = remoteControl.length > 0;
     tray.setToolTip(
       reactBot
-        ? appDisplayName()
+        ? alerts.length
+          ? appDisplayName() +
+            " · " +
+            (alerts.length === 1 && alerts[0]
+              ? alerts[0].project.slice(0, 45) + " · " + alerts[0].message
+              : alerts.length + " conversas com avisos")
+          : appDisplayName()
         : options.translate(controlled ? "remoteDesktop.host.trayTooltip" : "menu.trayTooltip"),
     );
     const remoteItems: MenuItemConstructorOptions[] = controlled
@@ -140,13 +167,20 @@ export function createBackgroundTray(options: {
       return;
     }
     if (!tray) {
-      tray = new Tray(options.menuBar?.icon ?? trayIcon(icon));
-      if (!options.menuBar) tray.on("click", options.open);
+      tray = new Tray(options.menuBar?.icon ?? trayIcon(icon, alerts.length));
+      if (!options.menuBar) tray.on("click", onClick);
     }
     relabel();
   }
 
   return {
+    setAlerts: (next) => {
+      alerts = next;
+      if (tray && !options.menuBar) {
+        tray.setImage(trayIcon(icon, alerts.length));
+        relabel();
+      }
+    },
     getBounds: () => tray?.getBounds(),
     sync: (next) => {
       keepRunningInBackground = next;
@@ -155,7 +189,7 @@ export function createBackgroundTray(options: {
     relabel,
     setIcon: (next) => {
       icon = next;
-      if (!options.menuBar?.icon) tray?.setImage(trayIcon(icon));
+      if (!options.menuBar?.icon) tray?.setImage(trayIcon(icon, alerts.length));
     },
     setRemoteControl: (memberNames) => {
       remoteControl = [...memberNames];
@@ -174,12 +208,21 @@ export function createBackgroundTray(options: {
   };
 }
 
-function trayIcon(source: NativeImage): NativeImage {
+function trayIcon(source: NativeImage, count: number): NativeImage {
   const size = process.platform === "win32" ? 16 : 32;
-  const icon = source.resize({ width: size, height: size, quality: "best" });
+  function render(scale: number) {
+    const width = size * scale;
+    const resized = source.resize({ width, height: width, quality: "best" });
+    if (!count || resized.isEmpty() || process.platform !== "win32") return resized;
+    const pixels = resized.toBitmap({ scaleFactor: 1 });
+    if (pixels.length !== width * width * 4) return resized;
+    drawBadge(pixels, scale, count);
+    return nativeImage.createFromBitmap(pixels, { width, height: width });
+  }
+  const icon = render(1);
   icon.addRepresentation({
     scaleFactor: 2,
-    buffer: source.resize({ width: size * 2, height: size * 2, quality: "best" }).toPNG(),
+    buffer: render(2).toPNG(),
   });
   return icon;
 }

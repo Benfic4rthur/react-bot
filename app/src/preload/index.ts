@@ -2051,6 +2051,7 @@ const openbotApi: OpenBotDesktopApi = {
   jobs: bridgeGroup(IPC_ENDPOINTS.jobs, {
     getWorkspace: decodeJobWorkspaceOverview,
     listJobs: decodeJobSummaryList,
+    markJobViewed: decodeVoid,
     getJob: decodeJobDetail,
     createJob: decodeJobDetail,
     sendMessage: decodeJobDetail,

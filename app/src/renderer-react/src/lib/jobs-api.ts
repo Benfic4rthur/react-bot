@@ -40,6 +40,7 @@ import type { OpenBotProvidersWindow } from "./providers-api";
 export interface JobsApi {
   getWorkspace(): Promise<JobWorkspaceOverview>;
   listJobs(input?: ListJobsInput): Promise<JobSummary[]>;
+  markJobViewed?(jobId: string): Promise<void>;
   getJob(jobId: string): Promise<JobDetail>;
   createJob(input?: CreateJobInput): Promise<JobDetail>;
   sendMessage(input: SendJobMessageInput): Promise<JobDetail>;
