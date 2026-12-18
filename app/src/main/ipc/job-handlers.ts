@@ -19,10 +19,11 @@ import {
   parseSetProjectGitHubRepoInput,
 } from "@openbot/contracts/ipc";
 import type { ReactBotUpdateState } from "@openbot/contracts/ipc-jobs";
-import { parseReaderVoice, parseSynthesizeReaderInput } from "@openbot/contracts/ipc-jobs";
+import { parseOpenJobLinkInput, parseReaderVoice, parseSynthesizeReaderInput } from "@openbot/contracts/ipc-jobs";
 import { type BrowserWindow, shell } from "electron";
 import type { JobService } from "../../backend/jobs/job-service";
 import { pickFolder } from "../folder-dialog";
+import { openJobLink } from "../job-link-opener";
 import type { ReactBotUpdater } from "../reactbot-updater";
 import type { ReaderSpeechService } from "../reader-speech-service";
 import { handler, type IpcGroupHandlers, payloadHandler } from "./define-ipc-group";
@@ -98,6 +99,17 @@ export function jobIpcHandlers({
       deleteJob: payloadHandler(parseJobId, (jobId) => jobs.deleteJob(jobId)),
       openGitHubRepo: payloadHandler(parseGitHubRepoFullName, (fullName) =>
         shell.openExternal(`https://github.com/${fullName}`),
+      ),
+      openJobLink: payloadHandler(parseOpenJobLinkInput, (input) =>
+        openJobLink(input, {
+          folderOf: (jobId) => {
+            const { job } = jobs.getJob(jobId);
+            return job.projectPath ?? job.draftFolderPath;
+          },
+          openExternal: (url) => shell.openExternal(url),
+          openPath: (path) => shell.openPath(path),
+          showItemInFolder: (path) => shell.showItemInFolder(path),
+        }),
       ),
       getUpdateState: handler(() =>
         updater

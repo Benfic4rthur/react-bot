@@ -7,6 +7,7 @@ import {
   type JobRoleModelConfigs,
   type JobSummary,
   type JobWorkspaceOverview,
+  type OpenJobLinkResult,
   type PickJobFolderResult,
   parseJobRoleAssignments,
   parseJobRoleModelConfigs,
@@ -119,4 +120,12 @@ function isValidatedPayload<T>(_value: unknown): _value is T {
 function validatedPayload<T>(value: unknown): T {
   if (!isValidatedPayload<T>(value)) throw new Error("Invalid payload from main.");
   return value;
+}
+
+const OPEN_LINK_RESULTS = ["opened", "revealed", "blocked", "missing"] as const;
+
+export function decodeOpenJobLinkResult(value: unknown): OpenJobLinkResult {
+  const result = OPEN_LINK_RESULTS.find((candidate) => candidate === value);
+  if (!result) throw new Error("Invalid OpenJobLinkResult payload.");
+  return result;
 }

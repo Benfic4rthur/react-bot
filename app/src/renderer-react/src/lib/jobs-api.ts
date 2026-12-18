@@ -12,6 +12,8 @@ import type {
   JobSummary,
   JobWorkspaceOverview,
   ListJobsInput,
+  OpenJobLinkInput,
+  OpenJobLinkResult,
   PickJobFolderInput,
   PickJobFolderResult,
   ReactBotUpdateState,
@@ -57,6 +59,7 @@ export interface JobsApi {
   getProviderAvailability(): Promise<JobProviderAvailability[]>;
   deleteJob(jobId: string): Promise<void>;
   openGitHubRepo?(fullName: string): Promise<void>;
+  openJobLink?(input: OpenJobLinkInput): Promise<OpenJobLinkResult>;
   getUpdateState?(): Promise<ReactBotUpdateState>;
   checkForUpdates?(): Promise<ReactBotUpdateState>;
   downloadAndInstallUpdate?(): Promise<ReactBotUpdateState>;

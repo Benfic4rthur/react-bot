@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.23] - 2026-12-18
+
+### Added
+
+- Links nas respostas dos agentes agora abrem com um clique. Endereços da web abrem no navegador. Arquivos e pastas do projeto, como relatórios e documentos, abrem no programa padrão do Windows. Arquivos de código e programas não são executados: o app só mostra onde estão na pasta. Links para fora da pasta do projeto são bloqueados.
+
 ## [0.91.22] - 2026-12-18
 
 ### Changed

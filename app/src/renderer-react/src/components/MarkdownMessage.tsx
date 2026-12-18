@@ -1,8 +1,65 @@
+import type { OpenJobLinkResult } from "@openbot/contracts/ipc-jobs";
 import type { Token, Tokens } from "marked";
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, useContext, useState } from "react";
 import { isListToken, isTableToken, markdownBlocks } from "../lib/markdown-blocks";
 
-export function MarkdownMessage({ text, activeBlock }: { text: string; activeBlock?: number | null }) {
+type LinkOpener = (target: string) => Promise<OpenJobLinkResult>;
+
+const LinkOpenerContext = createContext<LinkOpener | null>(null);
+
+const LINK_NOTES: Partial<Record<OpenJobLinkResult, string>> = {
+  missing: "arquivo não encontrado",
+  blocked: "fora da pasta do projeto",
+  revealed: "mostrado na pasta",
+};
+
+export function MarkdownMessage({
+  text,
+  activeBlock,
+  onOpenLink,
+}: {
+  text: string;
+  activeBlock?: number | null;
+  onOpenLink?: LinkOpener;
+}) {
+  return (
+    <LinkOpenerContext.Provider value={onOpenLink ?? null}>
+      <MarkdownBlocks text={text} activeBlock={activeBlock} />
+    </LinkOpenerContext.Provider>
+  );
+}
+
+function MarkdownLink({ href, children }: { href: string; children: ReactNode }) {
+  const open = useContext(LinkOpenerContext);
+  const [note, setNote] = useState<string | null>(null);
+  if (!open) {
+    return (
+      <span className="underline decoration-white/30" title={href}>
+        {children}
+      </span>
+    );
+  }
+  return (
+    <span>
+      <button
+        type="button"
+        title={href}
+        onClick={() => {
+          setNote(null);
+          void open(href)
+            .then((result) => setNote(LINK_NOTES[result] ?? null))
+            .catch(() => setNote("não foi possível abrir"));
+        }}
+        className="cursor-pointer text-sky-300 underline decoration-sky-300/40 underline-offset-2 transition hover:text-sky-200 hover:decoration-sky-200"
+      >
+        {children}
+      </button>
+      {note && <span className="ml-1.5 text-xs text-zinc-500">({note})</span>}
+    </span>
+  );
+}
+
+function MarkdownBlocks({ text, activeBlock }: { text: string; activeBlock?: number | null }) {
   let index = -1;
   const blocks = markdownBlocks(text).map((token) => {
     index += 1;
@@ -148,9 +205,9 @@ function renderInlineToken(token: Token, key: number): ReactNode {
       return <br key={key} />;
     case "link":
       return (
-        <span key={key} className="underline decoration-white/30" title={token.href}>
+        <MarkdownLink key={key} href={token.href}>
           {renderInline(token.tokens)}
-        </span>
+        </MarkdownLink>
       );
     case "text":
       return <span key={key}>{"tokens" in token && token.tokens ? renderInline(token.tokens) : token.text}</span>;

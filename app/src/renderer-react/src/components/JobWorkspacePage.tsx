@@ -9,7 +9,7 @@ import type {
   JobTimelineEventKind,
   ReactBotUpdateState,
 } from "@openbot/contracts/ipc-jobs";
-import { splitJobMessageAttachments } from "@openbot/contracts/ipc-jobs";
+import { type OpenJobLinkResult, splitJobMessageAttachments } from "@openbot/contracts/ipc-jobs";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -33,8 +33,9 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { GitHubConnectorRepository, GitHubConnectorStatus } from "../lib/github-api";
+import { resolveDesktopJobsApi } from "../lib/jobs-api";
 import { useReaderPlayer } from "../lib/reader-player";
 import {
   actorForStage,
@@ -163,6 +164,14 @@ export function JobWorkspacePage({
   onOpenGitHubRepo,
 }: JobWorkspacePageProps) {
   const reader = useReaderPlayer();
+  const openLink = useCallback(
+    async (target: string): Promise<OpenJobLinkResult> => {
+      const api = resolveDesktopJobsApi();
+      if (!api?.openJobLink) return "blocked";
+      return api.openJobLink({ jobId: detail.job.id, target });
+    },
+    [detail.job.id],
+  );
   const { job, stageRuns, timeline, changedFiles, testResults, reviews, approvals, providerStatus } = detail;
   const [composerText, setComposerText] = useState("");
   const attachmentDraft = useJobAttachmentDraft();
@@ -807,6 +816,7 @@ export function JobWorkspacePage({
                             <MarkdownMessage
                               text={message}
                               activeBlock={reader.key === event.id ? reader.block : null}
+                              onOpenLink={openLink}
                             />
                             <ReplyActions
                               messageKey={event.id}

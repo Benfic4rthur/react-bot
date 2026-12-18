@@ -981,3 +981,18 @@ export function parseReaderVoice(value: unknown): ReaderVoice {
   if (!isReaderVoice(value)) throw new Error("Unknown speech voice.");
   return value;
 }
+
+export interface OpenJobLinkInput {
+  jobId: string;
+  target: string;
+}
+
+export type OpenJobLinkResult = "opened" | "revealed" | "blocked" | "missing";
+
+export function parseOpenJobLinkInput(value: unknown): OpenJobLinkInput {
+  const record = requireRecord(value, "OpenJobLinkInput");
+  const jobId = requireNonEmptyString(record.jobId, "jobId");
+  const target = requireNonEmptyString(record.target, "target").trim();
+  if (target.length > 2048) throw new Error("Link is too long.");
+  return { jobId, target };
+}
