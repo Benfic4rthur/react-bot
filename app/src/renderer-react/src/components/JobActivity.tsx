@@ -1,7 +1,9 @@
-import type { JobDetail, JobTimelineEvent } from "@openbot/contracts/ipc-jobs";
+import type { JobDetail, JobTimelineEvent, JobTurnUsage } from "@openbot/contracts/ipc-jobs";
 import { Check, ChevronRight } from "lucide-react";
 import { actorForStage, providerLabel } from "../lib/stage-meta";
+import { formatTokens } from "../lib/usage-format";
 import { AgentAvatar } from "./AgentAvatar";
+import { UsageNote } from "./UsageNote";
 
 const roles = {
   gpt_plan: ["Orquestrador", "Analisando o pedido e preparando o plano", "Planejamento concluído"],
@@ -39,11 +41,16 @@ export function JobActivity({ detail }: { detail: JobDetail }) {
         {role} · {providerLabel(actor)}
       </p>
       <p className="line-clamp-2 px-5 text-sm text-teal-200">{action}…</p>
+      {detail.liveUsage && detail.liveUsage.stage === stage && (
+        <p className="text-xs tabular-nums text-zinc-400">
+          Gastando agora: {formatTokens(detail.liveUsage.newTokens + detail.liveUsage.outputTokens)}
+        </p>
+      )}
     </div>
   );
 }
 
-export function StageReceipt({ event }: { event: JobTimelineEvent }) {
+export function StageReceipt({ event, usage }: { event: JobTimelineEvent; usage?: JobTurnUsage | null }) {
   const { stage, kind, metadata, body } = event;
   if (!stage || stage === "intake" || stage === "user_approval" || metadata.nothingToDo) return null;
   if (kind !== "stage_completed" && kind !== "review_report" && !(kind === "decision" && stage === "gpt_evaluate"))
@@ -77,6 +84,11 @@ export function StageReceipt({ event }: { event: JobTimelineEvent }) {
             <span className="text-zinc-400">{done}</span>
           </span>
           <span className="mt-1 line-clamp-2 break-words leading-5 text-zinc-300 group-open:hidden">{summary}</span>
+          {usage && kind === "stage_completed" && (
+            <span className="mt-0.5 block">
+              <UsageNote usage={usage} />
+            </span>
+          )}
         </span>
         <ChevronRight className="mt-1 h-4 w-4 text-zinc-500 group-open:rotate-90" />
       </summary>

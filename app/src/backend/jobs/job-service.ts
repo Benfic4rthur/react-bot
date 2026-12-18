@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import { folderInside } from "@openbot/contracts/ipc";
 import {
   type ApproveJobPlanInput,
+  addTurnUsage,
   type ConfirmJobStartInput,
   type CreateJobInput,
   cloneRoleModelConfigs,
@@ -13,6 +14,7 @@ import {
   type JobDetail,
   type JobExecutionMode,
   type JobKind,
+  type JobLiveUsage,
   type JobProjectSummary,
   type JobProviderAvailability,
   type JobPushEvent,
@@ -20,6 +22,7 @@ import {
   type JobRoleModelConfigs,
   type JobStageId,
   type JobSummary,
+  type JobTurnUsage,
   type JobWorkflowRole,
   type JobWorkspaceOverview,
   jobProviderDisplayName,
@@ -39,6 +42,7 @@ import {
 import { deleteJobAttachments, saveJobAttachments, withAttachmentList } from "./job-attachments";
 import { JobDatabase } from "./job-database";
 import { type JobStageContext, type JobStageExecutor, LocalSandboxStageExecutor } from "./job-executor";
+import { JobUsageStore } from "./job-usage-store";
 
 const execFileAsync = promisify(execFile);
 
@@ -72,9 +76,12 @@ export class JobService {
   readonly #listeners = new Set<(event: JobPushEvent) => void>();
   readonly #activeRuns = new Map<string, { abort: AbortController; promise: Promise<void> }>();
   #disposed = false;
+  readonly #usage: JobUsageStore;
+  readonly #liveUsage = new Map<string, JobLiveUsage>();
 
   constructor(options: JobServiceOptions) {
     this.db = new JobDatabase(options.dbPath);
+    this.#usage = new JobUsageStore(this.db.db);
     this.#protectedRoots = (options.protectedRoots ?? []).map((entry) => resolve(entry));
     this.#defaultExecutionMode = options.defaultExecutionMode ?? "local_sandbox";
     this.#sandboxExecutor = options.sandboxExecutor ?? new LocalSandboxStageExecutor();
@@ -266,7 +273,49 @@ export class JobService {
       providerStatus: this.getProviderAvailability(job.executionMode),
       defaultRoleAssignments: this.db.getDefaultRoleAssignments(),
       defaultRoleModelConfigs: this.db.getDefaultRoleModelConfigs(),
+      stageUsage: this.#usage.list(jobId),
+      liveUsage: job.status === "running" ? (this.#liveUsage.get(jobId) ?? null) : null,
     };
+  }
+
+  #usageCallbacks(jobId: string): Pick<JobStageContext, "reportLiveUsage" | "recordTurnUsage"> {
+    const runningStage = () =>
+      this.db
+        .listStageRuns(jobId)
+        .filter((run) => run.status === "running")
+        .at(-1) ?? null;
+    return {
+      reportLiveUsage: (usage) => {
+        const run = runningStage();
+        if (!run || this.#disposed) return;
+        const live = addTurnUsage(this.#usage.read(run.id), usage);
+        const previous = this.#liveUsage.get(jobId);
+        if (previous && previous.newTokens + previous.outputTokens === live.newTokens + live.outputTokens) return;
+        this.#liveUsage.set(jobId, { ...live, stage: run.stage });
+        this.#emit({ type: "job-updated", jobId });
+      },
+      recordTurnUsage: (usage) => {
+        const run = runningStage();
+        this.#liveUsage.delete(jobId);
+        if (!run) return () => undefined;
+        if (usage) this.#saveUsage(jobId, run.id, usage);
+        return (quota) => {
+          if (this.#disposed) return;
+          const saved = this.#usage.read(run.id);
+          if (!saved) return;
+          this.#saveUsage(jobId, run.id, { ...emptyUsage(saved), quota });
+          this.#emit({ type: "job-updated", jobId });
+        };
+      },
+    };
+  }
+
+  #saveUsage(jobId: string, stageRunId: string, usage: JobTurnUsage): void {
+    try {
+      this.#usage.save(jobId, stageRunId, addTurnUsage(this.#usage.read(stageRunId), usage), this.#now());
+    } catch {
+      return;
+    }
   }
 
   createJob(input?: CreateJobInput): JobDetail {
@@ -1284,6 +1333,7 @@ export class JobService {
         correctionNotes: [],
         sessionMap: this.db.getSessionMap(jobId),
         saveSessionMap: (next) => this.db.setSessionMap(jobId, next, this.#now()),
+        ...this.#usageCallbacks(jobId),
         recordAction: (actor, title, body, metadata) => {
           if (signal.aborted || this.#disposed) return;
           this.db.appendTimelineEvent({
@@ -1404,6 +1454,7 @@ export class JobService {
             correctionNotes,
             sessionMap: this.db.getSessionMap(jobId),
             saveSessionMap: (next) => this.db.setSessionMap(jobId, next, this.#now()),
+            ...this.#usageCallbacks(jobId),
             recordAction: (actor, title, body, metadata) => {
               if (signal.aborted || this.#disposed) return;
               this.db.appendTimelineEvent({
@@ -1893,4 +1944,8 @@ async function detectGitHubOriginRepo(folderPath: string): Promise<string | null
   } catch {
     return null;
   }
+}
+
+function emptyUsage(usage: JobTurnUsage): JobTurnUsage {
+  return { providerId: usage.providerId, newTokens: 0, cachedTokens: 0, outputTokens: 0, quota: null };
 }

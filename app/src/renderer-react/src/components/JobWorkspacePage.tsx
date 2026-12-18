@@ -45,6 +45,7 @@ import {
   STATUS_META,
   stageLabel,
 } from "../lib/stage-meta";
+import { usageForTimelineEvent } from "../lib/usage-format";
 import { AgentAvatar } from "./AgentAvatar";
 import { AgentRoleConfig, findUnavailableAssignedRoles } from "./AgentRoleConfig";
 import { DeleteJobDialog } from "./DeleteJobDialog";
@@ -776,7 +777,10 @@ export function JobWorkspacePage({
                       )
                         return null;
                       const message = conversationText(event, pendingApproval?.id, isPreStart);
-                      if (!message) return <StageReceipt key={event.id} event={event} />;
+                      if (!message)
+                        return (
+                          <StageReceipt key={event.id} event={event} usage={usageForTimelineEvent(detail, index)} />
+                        );
                       const mine = event.actor === "user";
                       const canResend = mine && resendableIds.has(event.id);
                       if (mine) {
@@ -836,6 +840,7 @@ export function JobWorkspacePage({
                               messageKey={event.id}
                               text={message}
                               prefetch={recentReplyIds.has(event.id)}
+                              usage={usageForTimelineEvent(detail, index)}
                             />
                           </div>
                         </div>
@@ -1108,7 +1113,7 @@ export function JobWorkspacePage({
                             : "Pedir mais alguma coisa neste trabalho..."
                           : "Registrar uma observação no histórico..."
                   }
-                  className="max-h-40 min-w-0 flex-1 resize-y bg-transparent px-1 text-sm leading-6 text-zinc-100 placeholder:text-zinc-400 focus:outline-none"
+                  className="max-h-40 min-h-12 min-w-0 flex-1 resize-y bg-transparent px-1 text-sm leading-6 text-zinc-100 placeholder:text-zinc-400 focus:outline-none"
                 />
                 {canAttach && (
                   <>

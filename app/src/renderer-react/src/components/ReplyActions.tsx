@@ -1,3 +1,4 @@
+import type { JobTurnUsage } from "@openbot/contracts/ipc-jobs";
 import {
   Check,
   Copy,
@@ -26,11 +27,22 @@ import {
   stopReading,
   useReaderPlayer,
 } from "../lib/reader-player";
+import { UsageNote } from "./UsageNote";
 
 const ICON_BUTTON =
   "inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-300/50 disabled:opacity-40";
 
-export function ReplyActions({ messageKey, text, prefetch }: { messageKey: string; text: string; prefetch: boolean }) {
+export function ReplyActions({
+  messageKey,
+  text,
+  prefetch,
+  usage,
+}: {
+  messageKey: string;
+  text: string;
+  prefetch: boolean;
+  usage?: JobTurnUsage | null;
+}) {
   const reader = useReaderPlayer();
   const [copied, setCopied] = useState(false);
   const active = reader.key === messageKey;
@@ -71,6 +83,11 @@ export function ReplyActions({ messageKey, text, prefetch }: { messageKey: strin
         </button>
       )}
       {active && <ReaderControls />}
+      {usage && (
+        <span className="ml-1.5">
+          <UsageNote usage={usage} />
+        </span>
+      )}
     </div>
   );
 }

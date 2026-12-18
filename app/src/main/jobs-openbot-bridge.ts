@@ -19,13 +19,14 @@ import {
   ROUTINE_QUIET_ANSWER_ITEM_TYPE,
   usageQuotaForModel,
 } from "@openbot/contracts/ipc";
+import type { JobQuotaSpend, JobTurnUsage } from "@openbot/contracts/ipc-jobs";
 import type { CauseCode } from "@openbot/telemetry";
 import type { Effect } from "effect";
 import type { FailureSignal } from "../backend/agent/failure-signal";
 import { isUsageLimitDiagnostic } from "../backend/agent/provider-diagnostics";
 import type { AgentService } from "../backend/agent-service";
 import { runCauseEffect } from "../backend/effect-boundary";
-import type { OpenBotLiveBridge } from "../backend/jobs/job-executor";
+import type { OpenBotLiveBridge, OpenBotTurnResult } from "../backend/jobs/job-executor";
 import type { AgentFolders } from "./agent-folders";
 
 export interface LiveBridgeAgentService
@@ -33,6 +34,7 @@ export interface LiveBridgeAgentService
     AgentService,
     | "getRuntimeSnapshot"
     | "getUsage"
+    | "getTurnUsage"
     | "listQueue"
     | "cancelQueuedMessage"
     | "deleteAgent"
@@ -57,6 +59,64 @@ export type LiveBridgeAgentFolders = Pick<AgentFolders, "add">;
 const LIVE_TURN_TIMEOUT_MS = 10 * 60 * 1_000;
 const POST_TURN_LIMIT_WAIT_MS = 150;
 const USAGE_LOOKUP_TIMEOUT_MS = 1_500;
+const QUOTA_LOOKUP_TIMEOUT_MS = 8_000;
+const QUOTA_SETTLE_MS = 35_000;
+const LIVE_USAGE_INTERVAL_MS = 2_000;
+
+interface QuotaReading {
+  usedPercent: number;
+  resetsAt: number | null;
+}
+
+async function readQuotaWindows(
+  service: LiveBridgeAgentService,
+  providerId: AgentProviderId,
+  model: string | null,
+): Promise<Map<number, QuotaReading> | null> {
+  const usage = await withTimeout(runCauseEffect(service.getUsage()), QUOTA_LOOKUP_TIMEOUT_MS).catch(() => null);
+  if (!usage) return null;
+  const limit = pickLimitForProvider(usage.limits, providerId);
+  if (!limit || limit.readFailed) return null;
+  const windows = new Map<number, QuotaReading>();
+  for (const window of matchingGroupWindows(limit, model)) {
+    if (window.windowDurationMins === null || windows.has(window.windowDurationMins)) continue;
+    windows.set(window.windowDurationMins, { usedPercent: window.usedPercent, resetsAt: window.resetsAt });
+  }
+  return windows.size > 0 ? windows : null;
+}
+
+function quotaSpent(before: Map<number, QuotaReading>, after: Map<number, QuotaReading>): JobQuotaSpend[] {
+  const spends: JobQuotaSpend[] = [];
+  for (const [windowMinutes, earlier] of before) {
+    const later = after.get(windowMinutes);
+    if (!later) continue;
+    const reset = later.resetsAt !== null && earlier.resetsAt !== null && later.resetsAt > earlier.resetsAt + 60_000;
+    const percent = reset ? later.usedPercent : Math.max(0, later.usedPercent - earlier.usedPercent);
+    spends.push({ windowMinutes, percent: Math.round(percent * 10) / 10 });
+  }
+  return spends.sort((a, b) => a.windowMinutes - b.windowMinutes);
+}
+
+function turnUsageTotals(
+  service: LiveBridgeAgentService,
+  providerId: AgentProviderId,
+  agentId: string,
+  turnIds: ReadonlySet<string>,
+  since: string,
+): JobTurnUsage | null {
+  let newTokens = 0;
+  let cachedTokens = 0;
+  let outputTokens = 0;
+  for (const turnId of turnIds) {
+    for (const entry of service.getTurnUsage(agentId, turnId, since)) {
+      newTokens += (entry.tokens.uncachedInput ?? 0) + (entry.tokens.cacheCreation ?? 0);
+      cachedTokens += entry.tokens.cachedInput ?? 0;
+      outputTokens += entry.tokens.output ?? 0;
+    }
+  }
+  if (newTokens + cachedTokens + outputTokens === 0) return null;
+  return { providerId, newTokens, cachedTokens, outputTokens, quota: null };
+}
 
 function buildAvatarSeed(jobId: string, role: string, providerId: string): string {
   const sanitized = `${jobId}-${role}-${providerId}`
@@ -427,7 +487,7 @@ export function createOpenBotLiveBridge(
       }));
     },
 
-    async runIsolatedProviderTurn(input): Promise<{ agentId: string; replyText: string }> {
+    async runIsolatedProviderTurn(input): Promise<OpenBotTurnResult> {
       const providerStatuses = service.getStatus().providers ?? [];
       const status = providerStatuses.find((entry) => entry.id === input.providerId);
       const label = jobProviderDisplayName(input.providerId);
@@ -528,6 +588,10 @@ export function createOpenBotLiveBridge(
 
       const previousSnapshot = await runCauseEffect(service.readConversation(agentId));
       const seenMessageIds = new Set(previousSnapshot.messages.map((message) => message.id));
+      const usageSince = new Date(Date.now() - 5_000).toISOString();
+      const turnIds = new Set<string>();
+      const quotaBeforeAt = Date.now();
+      const quotaBefore = await readQuotaWindows(service, input.providerId, effectiveModel);
 
       let cleanupWait = () => {};
       let markSentAndCheckHeld = () => {};
@@ -586,6 +650,7 @@ export function createOpenBotLiveBridge(
             return;
           }
           if (event.type === "turn-started" && event.agentId === activeAgentId) {
+            turnIds.add(event.turnId);
             turnStarted = true;
             return;
           }
@@ -692,12 +757,26 @@ export function createOpenBotLiveBridge(
         throw error;
       }
 
+      const readUsage = () => {
+        try {
+          return turnUsageTotals(service, input.providerId, activeAgentId, turnIds, usageSince);
+        } catch {
+          return null;
+        }
+      };
+      const liveTimer = setInterval(() => {
+        const live = readUsage();
+        if (live) input.onUsage?.(live);
+      }, LIVE_USAGE_INTERVAL_MS);
+
       let outcome: TurnOutcome;
       try {
         outcome = await turnPromise;
       } catch (error) {
         await cleanupFailedTurn(service, agentId, sentDeliveryIds, createdInThisCall);
         throw error;
+      } finally {
+        clearInterval(liveTimer);
       }
 
       if (outcome.status === "failed" || outcome.status === "interrupted") {
@@ -752,9 +831,19 @@ export function createOpenBotLiveBridge(
       const updatedSnapshot = await runCauseEffect(service.readConversation(agentId));
       const replyText = extractAssistantReply(updatedSnapshot.messages, seenMessageIds);
 
+      const quota = (async (): Promise<JobQuotaSpend[] | null> => {
+        if (!quotaBefore) return null;
+        const wait = quotaBeforeAt + QUOTA_SETTLE_MS - Date.now();
+        if (wait > 0) await new Promise((resolveWait) => setTimeout(resolveWait, wait));
+        const quotaAfter = await readQuotaWindows(service, input.providerId, effectiveModel);
+        return quotaAfter ? quotaSpent(quotaBefore, quotaAfter) : null;
+      })();
+
       return {
         agentId,
         replyText: replyText || `Etapa concluída por ${label}.`,
+        usage: readUsage(),
+        quota,
       };
     },
   };

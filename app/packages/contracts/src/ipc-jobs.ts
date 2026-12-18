@@ -384,6 +384,8 @@ export interface JobDetail {
   providerStatus: JobProviderAvailability[];
   defaultRoleAssignments: JobRoleAssignments;
   defaultRoleModelConfigs: JobRoleModelConfigs;
+  stageUsage?: JobStageUsage[];
+  liveUsage?: JobLiveUsage | null;
 }
 
 export interface CreateJobInput {
@@ -999,4 +1001,46 @@ export function parseOpenJobLinkInput(value: unknown): OpenJobLinkInput {
 
 export interface JobImagePreview {
   dataUrl: string | null;
+}
+
+export interface JobQuotaSpend {
+  windowMinutes: number;
+  percent: number;
+}
+
+export interface JobTurnUsage {
+  providerId: AgentProviderId;
+  newTokens: number;
+  cachedTokens: number;
+  outputTokens: number;
+  quota: JobQuotaSpend[] | null;
+}
+
+export interface JobStageUsage extends JobTurnUsage {
+  stageRunId: string;
+}
+
+export interface JobLiveUsage extends JobTurnUsage {
+  stage: JobStageId;
+}
+
+export function addTurnUsage(total: JobTurnUsage | null, next: JobTurnUsage): JobTurnUsage {
+  if (!total) return next;
+  return {
+    providerId: next.providerId,
+    newTokens: total.newTokens + next.newTokens,
+    cachedTokens: total.cachedTokens + next.cachedTokens,
+    outputTokens: total.outputTokens + next.outputTokens,
+    quota: mergeQuota(total.quota, next.quota),
+  };
+}
+
+function mergeQuota(a: JobQuotaSpend[] | null, b: JobQuotaSpend[] | null): JobQuotaSpend[] | null {
+  if (!a) return b;
+  if (!b) return a;
+  const merged = new Map<number, number>();
+  for (const spend of [...a, ...b]) {
+    merged.set(spend.windowMinutes, (merged.get(spend.windowMinutes) ?? 0) + spend.percent);
+  }
+  return [...merged].map(([windowMinutes, percent]) => ({ windowMinutes, percent }));
 }

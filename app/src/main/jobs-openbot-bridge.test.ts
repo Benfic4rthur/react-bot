@@ -143,6 +143,7 @@ function createFakeEnvironment(options?: {
   const service: LiveBridgeAgentService = {
     getStatus: () => ({ providers }),
     getRuntimeSnapshot: () => currentRuntime,
+    getTurnUsage: () => [],
     getUsage: (agentId?: string) =>
       Effect.succeed(agentId && options?.scopedUsage ? options.scopedUsage : (options?.usage ?? { limits: [] })),
     listQueue: (agentId: string): QueueSnapshot => ({

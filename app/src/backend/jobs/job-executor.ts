@@ -19,6 +19,7 @@ import {
   type JobWorkflowRole,
   jobProviderDisplayName,
 } from "@openbot/contracts/ipc";
+import type { JobQuotaSpend, JobTurnUsage } from "@openbot/contracts/ipc-jobs";
 import { type DynamicRecord, isDynamicRecord } from "@openbot/contracts/runtime-values";
 import type { JobSessionMap } from "./job-database";
 
@@ -44,6 +45,8 @@ export interface JobStageContext {
   sessionMap: JobSessionMap;
   saveSessionMap: (next: JobSessionMap) => void;
   recordAction: (actor: JobAgentRole, title: string, body: string, metadata?: DynamicRecord) => void;
+  reportLiveUsage?: (usage: JobTurnUsage) => void;
+  recordTurnUsage?: (usage: JobTurnUsage | null) => (quota: JobQuotaSpend[]) => void;
   signal: AbortSignal;
 }
 
@@ -491,7 +494,15 @@ export interface OpenBotLiveBridge {
     existingAgentId?: string;
     prompt: string;
     signal: AbortSignal;
-  }): Promise<{ agentId: string; replyText: string }>;
+    onUsage?: (usage: JobTurnUsage) => void;
+  }): Promise<OpenBotTurnResult>;
+}
+
+export interface OpenBotTurnResult {
+  agentId: string;
+  replyText: string;
+  usage?: JobTurnUsage | null;
+  quota?: Promise<JobQuotaSpend[] | null>;
 }
 
 export class OpenBotLiveStageExecutor implements JobStageExecutor {
@@ -547,7 +558,14 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
       existingAgentId: ctx.sessionMap[mapKey],
       prompt,
       signal: ctx.signal,
+      onUsage: (usage) => ctx.reportLiveUsage?.(usage),
     });
+    const applyQuota = ctx.recordTurnUsage?.(result.usage ?? null);
+    void result.quota
+      ?.then((quota) => {
+        if (applyQuota && quota && quota.length > 0) applyQuota(quota);
+      })
+      .catch(() => undefined);
     if (result.agentId && result.agentId !== ctx.sessionMap[mapKey]) {
       ctx.saveSessionMap({ ...ctx.sessionMap, [mapKey]: result.agentId });
     }

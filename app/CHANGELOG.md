@@ -6,6 +6,19 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.26] - 2026-12-18
+
+### Added
+
+- Gasto de franquia em cada resposta e etapa: ao lado de Copiar e Ouvir, e em cada etapa concluída, aparece quantos tokens foram gastos e a porcentagem aproximada da franquia de 5h e da semanal (por exemplo "12,4 mil tokens · ~3% da franquia de 5h · <1% da semanal"). Passe o mouse para ver o detalhe: entrada nova, resposta e lidos do cache.
+- Enquanto um agente trabalha, a contagem de tokens cresce ao vivo embaixo do nome da etapa.
+- O relatório final mostra o total de tokens do pedido inteiro.
+- A porcentagem é estimada pela diferença da franquia antes e depois da etapa e aparece cerca de meio minuto depois que ela termina. Se a mesma conta for usada em outro lugar ao mesmo tempo, esse uso também entra.
+
+### Fixed
+
+- A caixa de texto não encolhe mais abaixo do tamanho normal quando o puxador é arrastado para cima.
+
 ## [0.91.25] - 2026-12-18
 
 ### Added
