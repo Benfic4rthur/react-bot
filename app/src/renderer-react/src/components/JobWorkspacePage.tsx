@@ -17,8 +17,6 @@ import {
   ChevronDown,
   FileCode2,
   FolderOpen,
-  Globe,
-  Lock,
   PanelRight,
   PauseCircle,
   Play,
@@ -279,59 +277,45 @@ export function JobWorkspacePage({
             Projetos
           </button>
 
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-md bg-white/[0.06] px-2 py-0.5 text-xs font-medium text-blue-300">
-                <FolderOpen className="h-3.5 w-3.5" />
-                {job.projectName ?? "Pasta pendente"}
-              </span>
-              <span
-                role="status"
-                aria-label="Status do trabalho"
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${statusMeta.badgeClass}`}
-              >
-                <span className={`h-1.5 w-1.5 rounded-full ${statusMeta.dotClass}`} />
-                {statusMeta.label}
-              </span>
-              <span className="rounded-md bg-white/[0.05] px-2 py-0.5 font-mono text-[11px] text-zinc-400">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <h1 className="truncate text-sm font-semibold text-zinc-100" title={selectedFolder || undefined}>
+              {job.title}
+            </h1>
+            <span
+              role="status"
+              aria-label="Status do trabalho"
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${statusMeta.badgeClass}`}
+            >
+              <span className={`h-1.5 w-1.5 rounded-full ${statusMeta.dotClass}`} />
+              {statusMeta.label}
+            </span>
+            {job.revisionRound > 1 && (
+              <span className="shrink-0 text-[11px] text-zinc-500">
                 Rodada {job.revisionRound}/{job.maxRevisionRounds}
               </span>
-              {job.githubRepoFullName && (
-                <span className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.04] px-2 py-0.5 font-mono text-[11px] text-zinc-200">
-                  <GitHubMark className="h-3 w-3 text-zinc-300" />
-                  {job.githubRepoFullName}
-                  {job.githubRepoPrivate === true && <Lock className="h-2.5 w-2.5 text-amber-300" />}
-                  {job.githubRepoPrivate === false && <Globe className="h-2.5 w-2.5 text-emerald-300" />}
-                </span>
-              )}
-              {job.githubPublishStatus === "publishing" && (
-                <span className="rounded-full border border-blue-400/30 bg-blue-500/15 px-2.5 py-0.5 text-[11px] font-medium text-blue-200">
-                  Publicando no GitHub...
-                </span>
-              )}
-              {job.githubPublishStatus === "published" && (
-                <span className="rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-medium text-emerald-200">
-                  Publicado no GitHub
-                </span>
-              )}
-              {job.githubPublishStatus === "failed" && (
-                <span className="rounded-full border border-rose-400/30 bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-medium text-rose-200">
-                  Falha ao publicar no GitHub
-                </span>
-              )}
-            </div>
-            <div className="mt-1 flex min-w-0 items-center gap-2">
-              <h1 className="truncate text-sm font-semibold text-zinc-100">{job.title}</h1>
-              {updateState?.currentVersion && (
-                <span className="shrink-0 rounded-md border border-white/[0.08] bg-white/[0.04] px-1.5 py-0.5 font-mono text-[11px] font-medium text-zinc-400">
-                  ReactBot v{updateState.currentVersion}
-                </span>
-              )}
-            </div>
-            {selectedFolder && (
-              <p className="truncate font-mono text-[11px] text-zinc-500" title={selectedFolder}>
-                {selectedFolder}
-              </p>
+            )}
+            {job.githubRepoFullName && (
+              <span
+                className="shrink-0 text-zinc-500"
+                title={`${job.githubRepoFullName}${job.githubRepoPrivate === true ? " (privado)" : job.githubRepoPrivate === false ? " (público)" : ""}`}
+              >
+                <GitHubMark className="h-3.5 w-3.5" />
+              </span>
+            )}
+            {job.githubPublishStatus === "publishing" && (
+              <span className="shrink-0 rounded-full border border-blue-400/30 bg-blue-500/15 px-2.5 py-0.5 text-[11px] font-medium text-blue-200">
+                Publicando no GitHub...
+              </span>
+            )}
+            {job.githubPublishStatus === "published" && (
+              <span className="shrink-0 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-medium text-emerald-200">
+                Publicado no GitHub
+              </span>
+            )}
+            {job.githubPublishStatus === "failed" && (
+              <span className="shrink-0 rounded-full border border-rose-400/30 bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-medium text-rose-200">
+                Falha ao publicar no GitHub
+              </span>
             )}
           </div>
         </div>

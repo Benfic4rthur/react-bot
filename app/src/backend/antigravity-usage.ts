@@ -373,7 +373,7 @@ function quotaGroups(entries: readonly UsageGroup[], requestedAt: number): Quota
   for (const entry of entries) {
     for (const bucket of entry.buckets ?? []) {
       const id = bucket.id?.trim();
-      const window = id && !bucket.disabled ? usageWindow(bucket, requestedAt) : null;
+      const window = id ? usageWindow(bucket, requestedAt) : null;
       if (!id || !window) continue;
       const family = bucketFamily(id, entry.name);
       const group = groups.get(family.key) ?? {

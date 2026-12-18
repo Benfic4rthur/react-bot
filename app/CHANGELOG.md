@@ -6,6 +6,16 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.11] - 2026-12-18
+
+### Changed
+
+- Simplified the job page header to one line: title and status. The folder shows on the title tooltip, the GitHub repository on its icon, and the round only from round 2.
+
+### Fixed
+
+- The Antigravity Gemini 5-hour window no longer disappears when Google turns it off (for example, while the weekly limit is used up): it shows its real remaining percentage.
+
 ## [0.91.10] - 2026-12-18
 
 ### Added
