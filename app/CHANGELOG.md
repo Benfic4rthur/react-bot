@@ -6,6 +6,16 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.19] - 2026-12-18
+
+### Added
+
+- On the home screen, when the quota cards are collapsed, hover a card to see a tooltip with the 5-hour and weekly quotas and when each one renews.
+
+### Changed
+
+- Attachments: up to 60 MB per file and 20 files per message.
+
 ## [0.91.18] - 2026-12-18
 
 ### Changed

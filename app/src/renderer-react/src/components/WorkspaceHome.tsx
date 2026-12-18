@@ -499,7 +499,9 @@ export function WorkspaceHome({
                     key: win.key,
                     remainingPercent: win.remainingPercent,
                     caption: windowRingCaption(win),
-                    title: `${win.label}: ${win.remainingPercent}% livre${win.resetText ? ` · ${win.resetText}` : ""}`,
+                    title: quotaExpanded
+                      ? `${win.label}: ${win.remainingPercent}% livre${win.resetText ? ` · ${win.resetText}` : ""}`
+                      : "",
                     color: quotaToneColor(win.remainingPercent, provider.accentHex),
                   }));
                   const isProviderWorking = activeProviderIds.has(provider.id);
@@ -513,7 +515,7 @@ export function WorkspaceHome({
                       key={provider.id}
                       type="button"
                       onClick={() => onOpenProviders(provider.id)}
-                      className="flex flex-col rounded-2xl border border-white/[0.07] bg-[#16171b] p-4 text-left transition hover:border-white/[0.15] hover:bg-[#1a1c21]"
+                      className="group relative flex flex-col rounded-2xl border border-white/[0.07] bg-[#16171b] p-4 text-left transition hover:border-white/[0.15] hover:bg-[#1a1c21]"
                     >
                       <div className="flex items-center justify-between gap-3">
                         <div className="flex min-w-0 items-center gap-3">
@@ -535,6 +537,9 @@ export function WorkspaceHome({
                           strokeWidth={2.75}
                         />
                       </div>
+                      {!quotaExpanded && provider.windows.length > 0 && (
+                        <QuotaResetPopover windows={provider.windows} accentHex={provider.accentHex} />
+                      )}
 
                       <div
                         aria-hidden={!quotaExpanded}
@@ -779,4 +784,43 @@ function writeStoredBoolean(key: string, value: boolean): void {
   try {
     window.localStorage.setItem(key, value ? "true" : "false");
   } catch {}
+}
+
+function QuotaResetPopover({
+  windows,
+  accentHex,
+}: {
+  windows: ReadonlyArray<{ key: string; shortLabel: string; remainingPercent: number; resetText?: string | null }>;
+  accentHex: string;
+}) {
+  return (
+    <span
+      role="tooltip"
+      className="pointer-events-none absolute left-1/2 top-full z-30 mt-2 w-64 -translate-x-1/2 translate-y-1 rounded-xl border border-white/[0.12] bg-[#1c1e23]/95 p-3 opacity-0 shadow-xl shadow-black/40 backdrop-blur transition duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100"
+    >
+      <span className="absolute -top-1.5 left-1/2 h-3 w-3 -translate-x-1/2 rotate-45 border-l border-t border-white/[0.12] bg-[#1c1e23]" />
+      <span className="mb-2 block text-[11px] font-medium uppercase tracking-wide text-zinc-500">
+        Renovação da franquia
+      </span>
+      <span className="block space-y-2">
+        {windows.slice(0, 3).map((win) => (
+          <span key={win.key} className="flex items-center justify-between gap-3 text-xs">
+            <span className="flex min-w-0 items-center gap-2">
+              <span
+                className="h-2 w-2 shrink-0 rounded-full"
+                style={{ backgroundColor: quotaToneColor(win.remainingPercent, accentHex) }}
+              />
+              <span className="truncate text-zinc-200">{win.shortLabel}</span>
+            </span>
+            <span className="shrink-0 text-right">
+              <span className="font-mono text-zinc-100">{win.remainingPercent}%</span>
+              <span className="ml-1.5 text-zinc-400">
+                {win.resetText ? win.resetText.replace(/^em /u, "renova em ") : "sem data"}
+              </span>
+            </span>
+          </span>
+        ))}
+      </span>
+    </span>
+  );
 }

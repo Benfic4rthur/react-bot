@@ -31,7 +31,7 @@ export function useJobAttachmentDraft() {
         continue;
       }
       if (file.size > JOB_ATTACHMENT_LIMITS.bytesPerFile) {
-        setError(`${name} passa de 25 MB.`);
+        setError(`${name} passa de 60 MB.`);
         continue;
       }
       const dataUrl = await readAsDataUrl(file);

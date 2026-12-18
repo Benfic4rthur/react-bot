@@ -409,7 +409,7 @@ export interface SendJobMessageInput {
   attachments?: JobMessageAttachment[] | undefined;
 }
 
-export const JOB_ATTACHMENT_LIMITS = { files: 10, bytesPerFile: 25 * 1024 * 1024 } as const;
+export const JOB_ATTACHMENT_LIMITS = { files: 20, bytesPerFile: 60 * 1024 * 1024 } as const;
 
 export const JOB_ATTACHMENT_EXTENSIONS: readonly string[] = [
   "pdf",
@@ -779,7 +779,7 @@ function parseJobMessageAttachments(value: unknown): JobMessageAttachment[] {
     const dataBase64 = requireNonEmptyString(record.dataBase64, "attachment data");
     if (!/^[A-Za-z0-9+/]+={0,2}$/u.test(dataBase64)) throw new Error(`Conteúdo inválido no anexo ${name}.`);
     if (Math.floor((dataBase64.length * 3) / 4) > JOB_ATTACHMENT_LIMITS.bytesPerFile) {
-      throw new Error(`O anexo ${name} passa de 25 MB.`);
+      throw new Error(`O anexo ${name} passa de 60 MB.`);
     }
     return { name, dataBase64 };
   });
