@@ -52,6 +52,7 @@ export interface JobsApi {
   setJobGitHubRepo(input: SetJobGitHubRepoInput): Promise<JobDetail>;
   getProviderAvailability(): Promise<JobProviderAvailability[]>;
   deleteJob(jobId: string): Promise<void>;
+  openGitHubRepo?(fullName: string): Promise<void>;
   getUpdateState?(): Promise<ReactBotUpdateState>;
   checkForUpdates?(): Promise<ReactBotUpdateState>;
   downloadAndInstallUpdate?(): Promise<ReactBotUpdateState>;

@@ -2545,6 +2545,7 @@ export const IPC_ENDPOINTS = {
     setJobGitHubRepo: request<SetJobGitHubRepoInput, JobDetail>()("jobs:set-job-github-repo"),
     getProviderAvailability: request<undefined, JobProviderAvailability[]>()("jobs:get-provider-availability"),
     deleteJob: request<string, void>()("jobs:delete-job"),
+    openGitHubRepo: request<string, void>()("jobs:open-github-repo"),
     getUpdateState: request<undefined, ReactBotUpdateState>()("jobs:get-update-state"),
     checkForUpdates: request<undefined, ReactBotUpdateState>()("jobs:check-for-updates"),
     downloadAndInstallUpdate: request<undefined, ReactBotUpdateState>()("jobs:download-and-install-update"),

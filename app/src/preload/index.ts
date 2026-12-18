@@ -2068,6 +2068,7 @@ const openbotApi: OpenBotDesktopApi = {
     setJobGitHubRepo: decodeJobDetail,
     getProviderAvailability: decodeJobProviderAvailabilityList,
     deleteJob: decodeVoid,
+    openGitHubRepo: decodeVoid,
     getUpdateState: decodeReactBotUpdateState,
     checkForUpdates: decodeReactBotUpdateState,
     downloadAndInstallUpdate: decodeReactBotUpdateState,

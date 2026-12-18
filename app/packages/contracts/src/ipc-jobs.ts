@@ -656,6 +656,15 @@ export function normalizeRoleModelConfigs(
   };
 }
 
+const GITHUB_REPO_FULL_NAME = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/u;
+
+export function parseGitHubRepoFullName(value: unknown): string {
+  const fullName = requireNonEmptyString(value, "githubRepoFullName");
+  if (!GITHUB_REPO_FULL_NAME.test(fullName) || fullName.endsWith("/.") || fullName.endsWith("/.."))
+    throw new Error("githubRepoFullName must be owner/repository.");
+  return fullName;
+}
+
 export function parseJobId(value: unknown): string {
   return requireNonEmptyString(value, "jobId");
 }

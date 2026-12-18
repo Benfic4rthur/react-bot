@@ -6,6 +6,13 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.13] - 2026-12-18
+
+### Changed
+
+- The job header shows the round again (for example, "Rodada 1/3").
+- The GitHub icon in the job header is now a button: it opens the repository in the browser, and its tooltip shows the repository and its visibility.
+
 ## [0.91.12] - 2026-12-18
 
 ### Changed

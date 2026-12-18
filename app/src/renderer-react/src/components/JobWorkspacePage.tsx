@@ -91,6 +91,7 @@ interface JobWorkspacePageProps {
   onOpenProviders: () => void;
   onInstallUpdate?: () => void;
   onDeleteJob: () => void;
+  onOpenGitHubRepo?: (fullName: string) => void;
 }
 
 const DETAILS_PANEL_STORAGE_KEY = "reactbot.detailsPanelOpen";
@@ -146,6 +147,7 @@ export function JobWorkspacePage({
   onOpenProviders,
   onInstallUpdate,
   onDeleteJob,
+  onOpenGitHubRepo,
 }: JobWorkspacePageProps) {
   const { job, stageRuns, timeline, changedFiles, testResults, reviews, approvals, providerStatus } = detail;
   const [composerText, setComposerText] = useState("");
@@ -289,18 +291,19 @@ export function JobWorkspacePage({
               <span className={`h-1.5 w-1.5 rounded-full ${statusMeta.dotClass}`} />
               {statusMeta.label}
             </span>
-            {job.revisionRound > 1 && (
-              <span className="shrink-0 text-[11px] text-zinc-500">
-                Rodada {job.revisionRound}/{job.maxRevisionRounds}
-              </span>
-            )}
+            <span className="shrink-0 rounded-md bg-white/[0.05] px-2 py-0.5 font-mono text-[11px] text-zinc-400">
+              Rodada {job.revisionRound}/{job.maxRevisionRounds}
+            </span>
             {job.githubRepoFullName && (
-              <span
-                className="shrink-0 text-zinc-500"
-                title={`${job.githubRepoFullName}${job.githubRepoPrivate === true ? " (privado)" : job.githubRepoPrivate === false ? " (público)" : ""}`}
+              <button
+                type="button"
+                onClick={() => job.githubRepoFullName && onOpenGitHubRepo?.(job.githubRepoFullName)}
+                aria-label={`Abrir ${job.githubRepoFullName} no GitHub`}
+                title={`${job.githubRepoFullName}${job.githubRepoPrivate === true ? " (privado)" : job.githubRepoPrivate === false ? " (público)" : ""} · abrir no navegador`}
+                className="shrink-0 rounded-md p-1 text-zinc-400 transition hover:bg-white/[0.06] hover:text-zinc-100"
               >
                 <GitHubMark className="h-3.5 w-3.5" />
-              </span>
+              </button>
             )}
             {job.githubPublishStatus === "publishing" && (
               <span className="shrink-0 rounded-full border border-blue-400/30 bg-blue-500/15 px-2.5 py-0.5 text-[11px] font-medium text-blue-200">

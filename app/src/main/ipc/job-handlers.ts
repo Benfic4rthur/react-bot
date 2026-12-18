@@ -3,6 +3,7 @@ import {
   parseConfirmJobStartInput,
   parseCreateJobInput,
   parseDecideJobApprovalInput,
+  parseGitHubRepoFullName,
   parseJobId,
   parseJobRoleAssignments,
   parseJobRoleModelConfigs,
@@ -18,7 +19,7 @@ import {
   parseSetProjectGitHubRepoInput,
 } from "@openbot/contracts/ipc";
 import type { ReactBotUpdateState } from "@openbot/contracts/ipc-jobs";
-import type { BrowserWindow } from "electron";
+import { type BrowserWindow, shell } from "electron";
 import type { JobService } from "../../backend/jobs/job-service";
 import { pickFolder } from "../folder-dialog";
 import type { ReactBotUpdater } from "../reactbot-updater";
@@ -87,6 +88,9 @@ export function jobIpcHandlers({ jobs, updater, getMainWindow }: JobIpcDependenc
       setJobGitHubRepo: payloadHandler(parseSetJobGitHubRepoInput, (input) => jobs.setJobGitHubRepo(input)),
       getProviderAvailability: handler(() => jobs.getProviderAvailability()),
       deleteJob: payloadHandler(parseJobId, (jobId) => jobs.deleteJob(jobId)),
+      openGitHubRepo: payloadHandler(parseGitHubRepoFullName, (fullName) =>
+        shell.openExternal(`https://github.com/${fullName}`),
+      ),
       getUpdateState: handler(() =>
         updater
           ? updater.getState()

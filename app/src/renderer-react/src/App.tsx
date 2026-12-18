@@ -761,6 +761,9 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
                 void loadGitHub();
               }}
               onInstallUpdate={() => void handleDownloadAndInstallUpdate()}
+              onOpenGitHubRepo={(fullName) => {
+                void api.openGitHubRepo?.(fullName).catch((error: unknown) => setErrorMessage(toErrorMessage(error)));
+              }}
               onDeleteJob={() =>
                 void runAction(
                   () => api.deleteJob(activeJob.job.id),
