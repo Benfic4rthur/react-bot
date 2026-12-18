@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.37] - 2026-12-18
+
+### Added
+
+- Nova seção "Tela do trabalho" nas Configurações para escolher entre "Minimalista" (o padrão, a tela limpa da 0.91.36) e "Detalhada" (mostra as cinco etapas, o aviso do modo, a faixa dos agentes, as dicas e as ações de todas as respostas). A troca vale na hora, sem reiniciar.
+
 ## [0.91.36] - 2026-12-18
 
 ### Added

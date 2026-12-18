@@ -7,7 +7,7 @@
 **A project-first multi-agent coding desktop app built with React 19 on top of OpenBot.**  
 **Um aplicativo desktop de programação organizado por projetos e trabalhos, com interface React 19 sobre o motor do OpenBot.**
 
-[![Download Windows Installer](https://img.shields.io/badge/Download-Windows%20x64%20(.exe)-2563eb?style=for-the-badge&logo=windows)](https://github.com/Benfic4rthur/react-bot/releases/latest/download/ReactBot-Setup-0.91.36-x64.exe)
+[![Download Windows Installer](https://img.shields.io/badge/Download-Windows%20x64%20(.exe)-2563eb?style=for-the-badge&logo=windows)](https://github.com/Benfic4rthur/react-bot/releases/latest/download/ReactBot-Setup-0.91.37-x64.exe)
 [![GitHub Release](https://img.shields.io/github/v/release/Benfic4rthur/react-bot?style=for-the-badge&color=10b981&label=Release)](https://github.com/Benfic4rthur/react-bot/releases/latest)
 [![React 19](https://img.shields.io/badge/UI-React%2019%20%2B%20Tailwind%20v4-38bdf8?style=for-the-badge&logo=react)](https://github.com/Benfic4rthur/react-bot)
 [![License](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-6366f1?style=for-the-badge)](LICENSE)
@@ -27,7 +27,7 @@
 > **No PowerShell, Bun, Node or terminal commands required for daily use.**  
 > **Não precisa de PowerShell, Bun, Node ou comandos no dia a dia.**
 
-1. Download **`ReactBot-Setup-0.91.36-x64.exe`** from [**GitHub Releases**](https://github.com/Benfic4rthur/react-bot/releases/latest) (or click the blue **Download Windows x64 (.exe)** button above).
+1. Download **`ReactBot-Setup-0.91.37-x64.exe`** from [**GitHub Releases**](https://github.com/Benfic4rthur/react-bot/releases/latest) (or click the blue **Download Windows x64 (.exe)** button above).
 2. Run the installer — it installs ReactBot into `%LOCALAPPDATA%\Programs\ReactBot`, creates **Desktop** and **Start Menu** shortcuts, and keeps a completely separate profile from official OpenBot.
 3. Open **ReactBot** from your Desktop or Taskbar. Closing the window (`X`) minimizes it to the Windows system tray; minimizing (`—`) keeps it in the taskbar; right-click the tray icon → **Sair do ReactBot** to exit completely.
 
@@ -42,7 +42,7 @@
 
 <br />
 
-**Job Conversation — Built-in Preview of the Local Site, Read Aloud, Voice Dictation & Attachments**  
+**Job Conversation — Clean Layout, Drawn Flowcharts, Built-in Preview, Read Aloud, Voice Dictation & Attachments**  
 <img src="app/assets/reactbot-job-preview.png" alt="ReactBot job conversation with the local site open in the preview panel next to the chat" width="100%" />
 
 <br />
@@ -91,6 +91,8 @@ Every job pauses before execution until you explicitly confirm the task descript
 - **Attachments:** Attach PDFs, Word files, spreadsheets, images and other files with the paperclip, drag and drop, or Ctrl+V. Click any attachment to preview it inside the app, before or after sending. Large files show a progress bar. You can attach files before choosing a folder: they are kept in an app folder for that job and deleted with the job.
 - **Read aloud and voice dictation (offline):** The Listen button reads any answer with a local voice (no emojis read out). The microphone next to the paperclip writes what you say into the text box while you talk (Parakeet, runs on your computer). In **Settings > Ditado por voz** (voice dictation) you choose whether you send the request yourself or it is sent after 3 seconds of silence.
 - **Time, tokens and quota per request:** While agents work, the strip above the text box shows the time since your request and the tokens spent so far. The last answer of each request shows the total next to Listen: time, tokens and how much of the 5h and weekly quotas it used.
+- **Clean job screen, your choice:** By default the job screen is minimal: stages in one line, one Simulation / Real agents toggle, and Copy, Listen and usage on older answers show up on mouse-over. In **Settings > Tela do trabalho** (job screen) you can switch to **Detalhada** (detailed) to see everything, with no restart.
+- **Flowcharts drawn in the answer:** Mermaid flowcharts appear as boxes and arrows, with a **Ver código** (view code) button; Listen reads them as sentences.
 - **What's new:** **Settings > Novidades** (what's new) lists, in plain words, what changed in each version.
 
 ### Build from source (Windows)
@@ -153,6 +155,8 @@ Todo trabalho fica pausado antes de iniciar até você confirmar a tarefa, a pas
 - **Anexos:** Anexe PDF, Word, planilhas, imagens e outros arquivos pelo clipe, arrastando ou com Ctrl+V. Clique em qualquer anexo para ver a prévia dentro do app, antes ou depois de enviar. Arquivos grandes mostram barra de progresso. Dá para anexar antes de escolher a pasta: os anexos ficam numa pasta do app para aquele trabalho e são apagados junto com ele.
 - **Leitura em voz e ditado (sem internet):** O botão Ouvir lê qualquer resposta com uma voz local (sem ler emojis). O microfone ao lado do clipe escreve na caixa o que você fala, enquanto você fala (Parakeet, roda no seu computador). Em **Configurações > Ditado por voz** você escolhe se envia o pedido você mesmo ou se ele é enviado após 3 segundos de silêncio.
 - **Tempo, tokens e franquia por pedido:** Enquanto os agentes trabalham, a faixa acima da caixa de texto mostra o tempo desde o seu pedido e os tokens gastos até agora. A última resposta de cada pedido mostra o total ao lado do Ouvir: tempo, tokens e quanto gastou das franquias de 5h e semanal.
+- **Tela do trabalho limpa, do seu jeito:** Por padrão a tela é minimalista: etapas numa linha só, um botão único Simulação / Agentes reais, e Copiar, Ouvir e o gasto das respostas antigas aparecem ao passar o mouse. Em **Configurações > Tela do trabalho** dá para escolher **Detalhada** e ver tudo, sem reiniciar.
+- **Fluxogramas desenhados na resposta:** Fluxogramas mermaid aparecem como caixas e setas, com o botão **Ver código**; o Ouvir lê o fluxograma em frases.
 - **Novidades:** Em **Configurações > Novidades** você vê, em poucas palavras, o que mudou em cada versão.
 
 ### Compilar a partir do código-fonte (Windows)

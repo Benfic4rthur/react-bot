@@ -6,6 +6,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.91.37",
+    date: "18/12/2026",
+    items: [
+      "Em Configurações > Tela do trabalho, escolha entre a tela Minimalista e a Detalhada, que mostra tudo como antes. Muda na hora.",
+    ],
+  },
+  {
     version: "0.91.36",
     date: "18/12/2026",
     items: [

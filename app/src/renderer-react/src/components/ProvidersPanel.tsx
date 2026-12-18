@@ -17,6 +17,7 @@ import {
   ExternalLink,
   Globe,
   ImagePlus,
+  LayoutList,
   Lock,
   LogIn,
   LogOut,
@@ -58,6 +59,7 @@ import { AgentAvatar, ProviderQuotaRings } from "./AgentAvatar";
 import { AgentRoleConfig } from "./AgentRoleConfig";
 import { DictationSettings } from "./DictationSettings";
 import { GitHubMark } from "./GitHubRepoPicker";
+import { JobViewSettings } from "./JobViewSettings";
 import { ReaderVoiceSettings } from "./ReaderVoiceSettings";
 import { ReleaseNotesSettings } from "./ReleaseNotesSettings";
 import { SettingsSection } from "./SettingsSection";
@@ -745,6 +747,15 @@ export function ProvidersPanel({
             subtitle="Voz usada no botão Ouvir das respostas. Tudo roda no seu computador, sem internet depois de baixar."
           >
             <ReaderVoiceSettings />
+          </SettingsSection>
+
+          <SettingsSection
+            storageKey="job-view"
+            icon={<LayoutList className="h-4 w-4 text-zinc-300" />}
+            title="Tela do trabalho"
+            subtitle="Escolha quanto aparece na tela de cada trabalho. Muda na hora, sem reiniciar."
+          >
+            <JobViewSettings />
           </SettingsSection>
 
           <SettingsSection

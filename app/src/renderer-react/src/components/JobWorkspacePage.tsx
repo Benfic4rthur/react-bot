@@ -40,6 +40,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDictation } from "../lib/dictation";
 import { DICTATION_SILENCE_SECONDS, useDictationSendMode } from "../lib/dictation-preference";
 import type { GitHubConnectorRepository, GitHubConnectorStatus } from "../lib/github-api";
+import { useJobViewMode } from "../lib/job-view-preference";
 import { resolveDesktopJobsApi } from "../lib/jobs-api";
 import { previewUrlFor } from "../lib/preview-url";
 import { useReaderPlayer } from "../lib/reader-player";
@@ -183,6 +184,7 @@ export function JobWorkspacePage({
       document.title = "ReactBot — Projetos e Trabalhos";
     };
   }, [detail.job.title]);
+  const detailed = useJobViewMode() === "detailed";
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const openPreview = useCallback((target: string) => {
     const url = previewUrlFor(target);
@@ -493,70 +495,128 @@ export function JobWorkspacePage({
         aria-label="Etapas do trabalho"
         className="flex items-center gap-3 border-b border-white/[0.07] bg-[#121316] px-5 py-1.5 text-[11px]"
       >
-        {(() => {
-          const botStage = isPreStart
-            ? null
-            : (job.currentStage ??
-              [...PIPELINE_STAGES].reverse().find((candidate) => stageState(candidate.id) !== "pending")?.id ??
-              null);
-          const focusIndex = Math.max(
-            0,
-            PIPELINE_STAGES.findIndex((stage) => stage.id === botStage),
-          );
-          const stage = PIPELINE_STAGES[focusIndex];
-          if (!stage) return null;
-          const state = stageState(stage.id);
-          const actor = actorForStage(stage.id, job.roleAssignments);
-          const assignedLabel = providerLabel(actor);
-          const summary = PIPELINE_STAGES.map(
-            (candidate) =>
-              `${candidate.shortLabel} · ${providerLabel(actorForStage(candidate.id, job.roleAssignments))} — ${STAGE_STATE_LABELS[stageState(candidate.id)]}`,
-          ).join("\n");
-          return (
-            <span title={summary} data-state={state} className="flex min-w-0 items-center gap-1.5">
-              {stage.id === botStage && actor !== "user" && (
-                <AgentAvatar agent={actor} size={20} mood={job.status === "running" ? "working" : "sleeping"} />
-              )}
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 ${
-                  state === "done"
-                    ? "text-emerald-300"
-                    : state === "active"
-                      ? "bg-blue-500/15 text-blue-100"
-                      : state === "interrupted"
-                        ? "bg-orange-500/15 text-orange-200"
-                        : "text-zinc-400"
-                }`}
-              >
-                {state === "done" ? (
-                  <Check className="h-3 w-3" />
-                ) : (
+        {detailed ? (
+          <ol className="flex flex-wrap items-center gap-x-1 gap-y-1.5 text-[11px]">
+            {PIPELINE_STAGES.map((stage, index) => {
+              const botStage = isPreStart
+                ? null
+                : (job.currentStage ??
+                  [...PIPELINE_STAGES].reverse().find((candidate) => stageState(candidate.id) !== "pending")?.id ??
+                  null);
+              const state = stageState(stage.id);
+              const actor = actorForStage(stage.id, job.roleAssignments);
+              const assignedLabel = providerLabel(actor);
+              return (
+                <li key={stage.id} data-state={state} className="flex items-center gap-1">
+                  {index > 0 && <span className="mx-1 h-px w-4 bg-white/[0.12]" />}
                   <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      state === "active"
-                        ? "animate-pulse bg-blue-300"
-                        : state === "interrupted"
-                          ? "bg-orange-300"
-                          : "bg-zinc-600"
+                    title={`${stage.shortLabel} · ${assignedLabel}`}
+                    className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 ${
+                      state === "done"
+                        ? "text-emerald-300"
+                        : state === "active"
+                          ? "bg-blue-500/15 text-blue-100"
+                          : state === "interrupted"
+                            ? "bg-orange-500/15 text-orange-200"
+                            : "text-zinc-500"
                     }`}
-                  />
-                )}
-                {stage.shortLabel}
-                {state === "active" && (
-                  <span className="opacity-75">
-                    ·{" "}
-                    {stage.id === "user_approval" || (stage.id === "gpt_plan" && isAwaitingPlanApproval)
-                      ? "sua vez"
-                      : `${assignedLabel} trabalhando`}
+                  >
+                    {stage.id === botStage && actor !== "user" && (
+                      <AgentAvatar agent={actor} size={22} mood={job.status === "running" ? "working" : "sleeping"} />
+                    )}
+                    {state === "done" ? (
+                      <Check className="h-3 w-3" />
+                    ) : (
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          state === "active"
+                            ? "animate-pulse bg-blue-300"
+                            : state === "interrupted"
+                              ? "bg-orange-300"
+                              : "bg-zinc-600"
+                        }`}
+                      />
+                    )}
+                    {stage.shortLabel}
+                    {state === "active" && (
+                      <span className="opacity-75">
+                        ·{" "}
+                        {stage.id === "user_approval" || (stage.id === "gpt_plan" && isAwaitingPlanApproval)
+                          ? "sua vez"
+                          : `${assignedLabel} trabalhando`}
+                      </span>
+                    )}
                   </span>
+                </li>
+              );
+            })}
+          </ol>
+        ) : (
+          (() => {
+            const botStage = isPreStart
+              ? null
+              : (job.currentStage ??
+                [...PIPELINE_STAGES].reverse().find((candidate) => stageState(candidate.id) !== "pending")?.id ??
+                null);
+            const focusIndex = Math.max(
+              0,
+              PIPELINE_STAGES.findIndex((stage) => stage.id === botStage),
+            );
+            const stage = PIPELINE_STAGES[focusIndex];
+            if (!stage) return null;
+            const state = stageState(stage.id);
+            const actor = actorForStage(stage.id, job.roleAssignments);
+            const assignedLabel = providerLabel(actor);
+            const summary = PIPELINE_STAGES.map(
+              (candidate) =>
+                `${candidate.shortLabel} · ${providerLabel(actorForStage(candidate.id, job.roleAssignments))} — ${STAGE_STATE_LABELS[stageState(candidate.id)]}`,
+            ).join("\n");
+            return (
+              <span title={summary} data-state={state} className="flex min-w-0 items-center gap-1.5">
+                {stage.id === botStage && actor !== "user" && (
+                  <AgentAvatar agent={actor} size={20} mood={job.status === "running" ? "working" : "sleeping"} />
                 )}
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 ${
+                    state === "done"
+                      ? "text-emerald-300"
+                      : state === "active"
+                        ? "bg-blue-500/15 text-blue-100"
+                        : state === "interrupted"
+                          ? "bg-orange-500/15 text-orange-200"
+                          : "text-zinc-400"
+                  }`}
+                >
+                  {state === "done" ? (
+                    <Check className="h-3 w-3" />
+                  ) : (
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        state === "active"
+                          ? "animate-pulse bg-blue-300"
+                          : state === "interrupted"
+                            ? "bg-orange-300"
+                            : "bg-zinc-600"
+                      }`}
+                    />
+                  )}
+                  {stage.shortLabel}
+                  {state === "active" && (
+                    <span className="opacity-75">
+                      ·{" "}
+                      {stage.id === "user_approval" || (stage.id === "gpt_plan" && isAwaitingPlanApproval)
+                        ? "sua vez"
+                        : `${assignedLabel} trabalhando`}
+                    </span>
+                  )}
+                </span>
+                <span className="text-zinc-500">
+                  · etapa {focusIndex + 1} de {PIPELINE_STAGES.length}
+                </span>
               </span>
-              <span className="text-zinc-500">
-                · etapa {focusIndex + 1} de {PIPELINE_STAGES.length}
-              </span>
-            </span>
-          );
-        })()}
+            );
+          })()
+        )}
         <span className="ml-auto flex items-center gap-2">
           {!conversation && (
             <select
@@ -584,6 +644,15 @@ export function JobWorkspacePage({
           </button>
         </span>
       </nav>
+      {detailed && (
+        <p
+          className={`border-b border-white/[0.07] bg-[#121316] px-5 py-1 text-[11px] ${sandbox ? "text-amber-200" : "text-zinc-400"}`}
+        >
+          {sandbox
+            ? "Simulação · Alterações e testes são simulados."
+            : "Agentes reais podem editar arquivos antes da aprovação final."}
+        </p>
+      )}
 
       <div
         className={`grid min-h-0 flex-1 grid-cols-1 ${previewUrl ? "md:grid-cols-[minmax(380px,1fr)_minmax(420px,1.1fr)]" : showDetails ? "md:grid-cols-[1fr_360px]" : ""}`}
@@ -891,7 +960,7 @@ export function JobWorkspacePage({
                               text={message}
                               prefetch={recentReplyIds.has(event.id)}
                               usage={usageForTimelineEvent(detail, index)}
-                              alwaysVisible={event.id === lastReplyId}
+                              alwaysVisible={detailed || event.id === lastReplyId}
                             />
                           </div>
                         </div>
@@ -1082,7 +1151,7 @@ export function JobWorkspacePage({
           </div>
 
           <div className="shrink-0 px-5 pb-4 pt-2">
-            {!isPreStart && job.status === "running" && (
+            {!isPreStart && (detailed || job.status === "running") && (
               <AgentCrewStatus
                 assignments={job.roleAssignments}
                 activeActor={job.status === "running" ? actorForStage(job.currentStage, job.roleAssignments) : null}
@@ -1091,7 +1160,7 @@ export function JobWorkspacePage({
                 progress={job.status === "running" ? requestProgress(detail) : null}
               />
             )}
-            {!isFinished && (
+            {(detailed || !isFinished) && (
               <div className="mx-auto mb-2 flex max-w-3xl flex-wrap items-center justify-between gap-2 px-1 text-xs text-zinc-400">
                 <span className="font-medium text-zinc-200" aria-live="polite">
                   {publishing
@@ -1283,12 +1352,12 @@ export function JobWorkspacePage({
                 {attachmentDraft.error}
               </p>
             )}
-            {!(isFinished && !sandbox) && (
+            {(detailed || !(isFinished && !sandbox)) && (
               <p className="mx-auto mt-1.5 max-w-3xl px-1 text-xs text-zinc-400">
                 {publishing
                   ? "Aguarde o fim da publicação para continuar."
                   : isAwaitingPlanApproval
-                    ? "Enviar continua a conversa com o Orquestrador sem mexer nos arquivos."
+                    ? `Enviar continua a conversa com o Orquestrador sem mexer nos arquivos.${detailed ? " Use Shift + Enter para quebrar a linha." : ""}`
                     : isFinished
                       ? sandbox
                         ? "Enviar inicia outra simulação. Para trabalhar nos arquivos, selecione Agentes reais."
