@@ -101,7 +101,7 @@ export function setReaderVoice(voice: ReaderVoice): void {
   } catch {}
   stopReading();
   update({ voice, backgroundDownload: null });
-  ensureReaderVoice();
+  void ensureReaderVoice();
 }
 
 export async function readerSpeechState(voice: ReaderVoice): Promise<ReaderSpeechState> {
@@ -342,21 +342,22 @@ async function drainPrefetch(): Promise<void> {
 }
 
 let ensuring: ReaderVoice | null = null;
+let ensuringTask: Promise<void> = Promise.resolve();
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
 function scheduleRetry(voice: ReaderVoice): void {
   if (retryTimer) clearTimeout(retryTimer);
   retryTimer = setTimeout(() => {
     retryTimer = null;
-    if (state.voice === voice) ensureReaderVoice();
+    if (state.voice === voice) void ensureReaderVoice();
   }, RETRY_DOWNLOAD_MS);
 }
 
-export function ensureReaderVoice(): void {
+export function ensureReaderVoice(): Promise<void> {
   const voice = state.voice;
-  if (ensuring === voice) return;
+  if (ensuring === voice) return ensuringTask;
   ensuring = voice;
-  void (async () => {
+  ensuringTask = (async () => {
     try {
       const current = await readerSpeechState(voice);
       if (current.phase === "ready" || current.error?.includes("Windows")) return;
@@ -374,4 +375,5 @@ export function ensureReaderVoice(): void {
       if (ensuring === voice) ensuring = null;
     }
   })();
+  return ensuringTask;
 }

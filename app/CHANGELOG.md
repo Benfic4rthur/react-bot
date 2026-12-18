@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.39] - 2026-12-18
+
+### Changed
+
+- Depois que o ReactBot abre, ele baixa e instala sozinho o que falta para funcionar, um item de cada vez: a voz do botão Ouvir, o modelo do ditado (Parakeet) e os programas do GPT (Codex) e do Claude Code. Não pede confirmação; só um aviso no topo mostra o que está baixando e a porcentagem.
+
 ## [0.91.38] - 2026-12-18
 
 ### Fixed

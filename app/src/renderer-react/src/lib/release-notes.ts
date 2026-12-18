@@ -6,6 +6,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.91.39",
+    date: "18/12/2026",
+    items: [
+      "O ReactBot baixa sozinho, um por vez, tudo o que precisa: a voz, o modelo do ditado e os programas do GPT e do Claude. Um aviso no topo mostra o que está baixando.",
+    ],
+  },
+  {
     version: "0.91.38",
     date: "18/12/2026",
     items: ["O agente parado na linha das etapas voltou a aparecer dormindo, com os zZ."],

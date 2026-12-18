@@ -79,8 +79,9 @@ export interface OpenBotProvidersWindow {
     signOutProvider?: (provider: AgentProviderId) => Promise<AgentStatus>;
     refreshAgentProviders?: (input?: { automatic: boolean }) => Promise<AgentStatus>;
     providerRuntimes?: {
+      getStatus?: () => Promise<ProviderRuntimeSnapshot>;
       download?: (provider: DownloadableProviderId) => Promise<ProviderRuntimeSnapshot>;
-      onEvent?: (listener: () => void) => () => void;
+      onEvent?: (listener: (snapshot: ProviderRuntimeSnapshot) => void) => () => void;
     };
     app?: {
       getApprovalAutomation?: () => Promise<ApprovalAutomationPreference>;

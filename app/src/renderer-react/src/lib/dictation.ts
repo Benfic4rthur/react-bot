@@ -7,7 +7,7 @@ import type {
 } from "@openbot/contracts/ipc";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-const DICTATION_MODEL: VoiceModelId = "parakeet-tdt-0.6b-v3";
+export const DICTATION_MODEL: VoiceModelId = "parakeet-tdt-0.6b-v3";
 const SAMPLE_RATE = 16_000;
 const LIVE_INTERVAL_MS = 1_000;
 const MINIMUM_LIVE_SAMPLES = SAMPLE_RATE / 2;

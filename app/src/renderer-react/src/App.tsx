@@ -22,6 +22,7 @@ import { JobWorkspacePage } from "./components/JobWorkspacePage";
 import { ProvidersPanel } from "./components/ProvidersPanel";
 import { WorkspaceHome } from "./components/WorkspaceHome";
 import { playApprovalChime, useApprovalSoundPreference } from "./lib/agent-appearance";
+import { startBackgroundSetup } from "./lib/background-setup";
 import {
   type GitHubBridgeApi,
   type GitHubConnectorRepository,
@@ -38,7 +39,6 @@ import {
   type ProvidersBridgeApi,
   resolveDesktopProvidersApi,
 } from "./lib/providers-api";
-import { ensureReaderVoice } from "./lib/reader-player";
 
 export interface AppProps {
   api?: JobsApi | null;
@@ -177,9 +177,8 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
   );
 
   useEffect(() => {
-    const timer = setTimeout(ensureReaderVoice, 5000);
-    return () => clearTimeout(timer);
-  }, []);
+    if (api) startBackgroundSetup();
+  }, [api]);
 
   useEffect(() => {
     void loadWorkspace();
