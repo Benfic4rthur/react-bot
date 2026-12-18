@@ -6,6 +6,16 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.24] - 2026-12-18
+
+### Changed
+
+- A engrenagem das Configurações foi para o pé da barra lateral, logo abaixo dos anéis dos provedores.
+
+### Fixed
+
+- O Ouvir não lê emojis nem símbolos gráficos (como ✅, ⚠️, 🎙️, bandeiras e tons de pele). Agora há duas travas: uma no roteiro de leitura e outra no próprio motor de voz, antes de gerar o áudio.
+
 ## [0.91.23] - 2026-12-18
 
 ### Added

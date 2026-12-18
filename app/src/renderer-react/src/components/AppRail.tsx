@@ -52,19 +52,6 @@ export function AppRail({
         >
           <FolderKanban className="h-[18px] w-[18px]" strokeWidth={1.6} />
         </button>
-
-        <button
-          type="button"
-          onClick={() => onOpenProviders()}
-          title="Configurações (GitHub, GPT, Claude, Antigravity, Avatares e Som)"
-          className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${
-            activeSection === "providers"
-              ? "bg-white/[0.11] text-white"
-              : "text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-200"
-          }`}
-        >
-          <Settings className="h-[18px] w-[18px]" strokeWidth={1.6} />
-        </button>
       </div>
 
       <div className="flex flex-col items-center gap-2.5 pb-1">
@@ -195,6 +182,19 @@ export function AppRail({
             </button>
           );
         })}
+        <div className="my-0.5 h-px w-6 bg-white/[0.08]" />
+        <button
+          type="button"
+          onClick={() => onOpenProviders()}
+          title="Configurações (GitHub, GPT, Claude, Antigravity, Avatares e Som)"
+          className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${
+            activeSection === "providers"
+              ? "bg-white/[0.11] text-white"
+              : "text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-200"
+          }`}
+        >
+          <Settings className="h-[18px] w-[18px]" strokeWidth={1.6} />
+        </button>
       </div>
     </nav>
   );

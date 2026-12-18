@@ -150,7 +150,7 @@ export class ReaderSpeechService {
         speakerId: input.style === "quote" && voice.kind === "kokoro" ? QUOTE_KOKORO_SPEAKER : voice.speakerId,
         speed: input.style === "heading" ? 0.95 : 1,
         pauseMs: input.pauseMs,
-        text: input.text,
+        text: speakableText(input.text),
       });
     });
   }
@@ -264,4 +264,11 @@ export class ReaderSpeechService {
       this.host = null;
     }, IDLE_SHUTDOWN_MS);
   }
+}
+
+const UNSPEAKABLE =
+  /\p{Extended_Pictographic}|\p{So}|\p{Cs}|\p{Co}|\u{FE0F}|\u{FE0E}|\u{200D}|\u{20E3}|[\u{1F3FB}-\u{1F3FF}]/gu;
+
+export function speakableText(text: string): string {
+  return text.replace(/°/gu, " graus").replace(UNSPEAKABLE, " ").replace(/\s+/gu, " ").trim();
 }

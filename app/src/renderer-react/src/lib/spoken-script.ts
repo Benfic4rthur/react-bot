@@ -21,7 +21,7 @@ const FILE_EXTENSIONS =
 const FILE_NAME = new RegExp(`\\b([\\w-]+(?:[\\\\/][\\w.-]+)*)\\.(${FILE_EXTENSIONS})\\b`, "giu");
 const VERSION = /\bv?(\d+(?:\.\d+){2,})\b/gu;
 const URL_PATTERN = /\bhttps?:\/\/\S+/giu;
-const EMOJI = /\p{Extended_Pictographic}|\u{FE0F}|\u{200D}/gu;
+const EMOJI = /\p{Extended_Pictographic}|\p{So}|\u{FE0F}|\u{FE0E}|\u{200D}|\u{20E3}/gu;
 
 export function spokenScript(text: string): SpokenChunk[] {
   const chunks: SpokenChunk[] = [];
