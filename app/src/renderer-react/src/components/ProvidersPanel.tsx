@@ -57,6 +57,7 @@ import { AgentAvatar, ProviderQuotaRings } from "./AgentAvatar";
 import { AgentRoleConfig } from "./AgentRoleConfig";
 import { GitHubMark } from "./GitHubRepoPicker";
 import { ReaderVoiceSettings } from "./ReaderVoiceSettings";
+import { ReleaseNotesSettings } from "./ReleaseNotesSettings";
 import { SettingsSection } from "./SettingsSection";
 import { UpdateHeaderControl } from "./UpdateHeaderControl";
 
@@ -996,6 +997,15 @@ export function ProvidersPanel({
                 )}
               </div>
             </div>
+          </SettingsSection>
+
+          <SettingsSection
+            storageKey="release-notes"
+            icon={<Sparkles className="h-4 w-4 text-zinc-300" />}
+            title="Novidades"
+            subtitle="O que mudou em cada versão do ReactBot, em poucas palavras."
+          >
+            <ReleaseNotesSettings currentVersion={updateState?.currentVersion ?? null} />
           </SettingsSection>
         </div>
       </div>

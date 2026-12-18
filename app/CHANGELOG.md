@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.32] - 2026-12-18
+
+### Added
+
+- Nova seção "Novidades" nas Configurações, com um resumo curto, em linguagem simples, do que mudou em cada versão do ReactBot. Mostra as três últimas versões e um botão para ver as anteriores; a versão instalada ganha o selo "instalada".
+
 ## [0.91.31] - 2026-12-18
 
 ### Added

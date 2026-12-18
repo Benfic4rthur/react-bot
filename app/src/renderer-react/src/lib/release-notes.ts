@@ -1,0 +1,165 @@
+export interface ReleaseNote {
+  version: string;
+  date: string;
+  items: readonly string[];
+}
+
+export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {
+    version: "0.91.32",
+    date: "18/12/2026",
+    items: ['Nova seção "Novidades" aqui nas Configurações, com o que mudou em cada versão.'],
+  },
+  {
+    version: "0.91.31",
+    date: "18/12/2026",
+    items: [
+      "Anexos grandes mostram uma barra de progresso enquanto são lidos e enviados.",
+      "Enquanto o agente trabalha, a faixa dos robôs mostra o tempo desde o seu pedido e os tokens gastos até agora.",
+      "A última resposta de cada pedido mostra o total: tempo, tokens e quanto foi gasto da franquia de 5h e da semanal.",
+      "Agora dá para anexar arquivos antes de escolher a pasta do trabalho.",
+    ],
+  },
+  {
+    version: "0.91.30",
+    date: "18/12/2026",
+    items: ["O gasto de tokens e de franquia também aparece nas respostas que só tiram uma dúvida."],
+  },
+  {
+    version: "0.91.29",
+    date: "18/12/2026",
+    items: [
+      "Clique em qualquer anexo para ver uma prévia dentro do app, antes ou depois de enviar.",
+      "PDF abre no leitor, planilha CSV vira tabela, e Word ou Excel abrem no programa do Windows.",
+    ],
+  },
+  {
+    version: "0.91.28",
+    date: "18/12/2026",
+    items: [
+      "O agente não tem mais limite de tempo enquanto trabalha. A etapa só é encerrada se ele ficar 15 minutos parado.",
+      "Um selo mostra a permissão dos agentes: acesso total, sem pedir aprovação.",
+    ],
+  },
+  {
+    version: "0.91.27",
+    date: "18/12/2026",
+    items: ['Em "Ver registro", textos repetidos aparecem fechados.'],
+  },
+  {
+    version: "0.91.26",
+    date: "18/12/2026",
+    items: [
+      "Cada resposta mostra quantos tokens gastou e quanto usou da franquia de 5h e da semanal.",
+      "A caixa de texto não encolhe mais ao ser puxada.",
+    ],
+  },
+  {
+    version: "0.91.25",
+    date: "18/12/2026",
+    items: [
+      "Clique numa imagem anexada para vê-la grande.",
+      "A barra de download da atualização também aparece nas Configurações.",
+    ],
+  },
+  {
+    version: "0.91.24",
+    date: "18/12/2026",
+    items: ["A engrenagem das Configurações foi para o pé da barra lateral.", "O Ouvir não lê mais emojis."],
+  },
+  {
+    version: "0.91.23",
+    date: "18/12/2026",
+    items: ["Links nas respostas abrem com um clique: sites no navegador, arquivos no programa certo."],
+  },
+  {
+    version: "0.91.22",
+    date: "18/12/2026",
+    items: ['Botão "Início" nas Configurações para voltar à tela inicial.'],
+  },
+  {
+    version: "0.91.21",
+    date: "18/12/2026",
+    items: [
+      "A voz do Ouvir é baixada sozinha logo que o app abre.",
+      "O Ouvir começa a falar na hora, sem esperar a resposta inteira virar áudio.",
+    ],
+  },
+  {
+    version: "0.91.20",
+    date: "18/12/2026",
+    items: [
+      "Botões Copiar e Ouvir embaixo de cada resposta, com vozes brasileiras que rodam no seu computador.",
+      "Apagar um trabalho também apaga os anexos dele.",
+    ],
+  },
+  {
+    version: "0.91.19",
+    date: "18/12/2026",
+    items: ["Passe o mouse num provedor para ver as franquias de 5h e semanal e quando renovam."],
+  },
+  {
+    version: "0.91.18",
+    date: "18/12/2026",
+    items: ["As seções das Configurações abrem e fecham, e lembram como você deixou."],
+  },
+  {
+    version: "0.91.16",
+    date: "18/12/2026",
+    items: ["Anexe PDF, Word, planilhas e imagens nas mensagens: pelo clipe, arrastando ou colando com Ctrl+V."],
+  },
+  {
+    version: "0.91.15",
+    date: "18/12/2026",
+    items: [
+      "Uma faixa acima da caixa de texto mostra os robôs: dormindo quando nada roda, acordado quando trabalham.",
+      "As respostas aparecem formatadas, com tabelas, listas e negrito.",
+    ],
+  },
+  {
+    version: "0.91.12",
+    date: "18/12/2026",
+    items: ['A tela inicial mostra as franquias numa faixa compacta. Clique em "Franquias" para ver os detalhes.'],
+  },
+  {
+    version: "0.91.10",
+    date: "18/12/2026",
+    items: [
+      'Botão "Reenviar" numa mensagem que falhou.',
+      'Botão "Não fazer nada agora" para fechar um plano sem implementar.',
+      "Uma pergunta simples recebe só a resposta, sem pedir aprovação de plano.",
+    ],
+  },
+  {
+    version: "0.91.9",
+    date: "17/12/2026",
+    items: ["Quando a franquia de um provedor acaba, o aviso explica isso com clareza."],
+  },
+  {
+    version: "0.91.7",
+    date: "17/12/2026",
+    items: ["Cada papel já começa com o melhor modelo do seu provedor."],
+  },
+  {
+    version: "0.91.6",
+    date: "17/12/2026",
+    items: [
+      "Escolha modelo e esforço para cada papel: no padrão, no projeto ou no trabalho.",
+      "Novo tipo de trabalho: projeto de manutenção.",
+      "O plano espera a sua aprovação antes da implementação.",
+    ],
+  },
+  {
+    version: "0.91.4",
+    date: "17/12/2026",
+    items: [
+      "Projetos se abrem para mostrar os trabalhos de cada um.",
+      "Mande um novo pedido num trabalho já concluído para continuar nele.",
+    ],
+  },
+  {
+    version: "0.91.3",
+    date: "17/12/2026",
+    items: ["O ReactBot pergunta antes de baixar uma atualização e mostra o progresso do download."],
+  },
+];
