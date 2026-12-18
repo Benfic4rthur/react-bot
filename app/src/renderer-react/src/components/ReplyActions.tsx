@@ -37,11 +37,13 @@ export function ReplyActions({
   text,
   prefetch,
   usage,
+  alwaysVisible = true,
 }: {
   messageKey: string;
   text: string;
   prefetch: boolean;
   usage?: JobTurnUsage | null;
+  alwaysVisible?: boolean;
 }) {
   const reader = useReaderPlayer();
   const [copied, setCopied] = useState(false);
@@ -66,10 +68,17 @@ export function ReplyActions({
   };
 
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-1">
-      <button type="button" className={ICON_BUTTON} onClick={copy} aria-label="Copiar resposta">
+    <div
+      className={`mt-2 flex flex-wrap items-center gap-1 transition-opacity ${alwaysVisible || active ? "" : "opacity-0 focus-within:opacity-100 group-hover:opacity-100"}`}
+    >
+      <button
+        type="button"
+        className={ICON_BUTTON}
+        onClick={copy}
+        aria-label="Copiar resposta"
+        title={copied ? "Copiado" : "Copiar"}
+      >
         {copied ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
-        {copied ? "Copiado" : "Copiar"}
       </button>
       {!active && (
         <button
@@ -77,9 +86,9 @@ export function ReplyActions({
           className={ICON_BUTTON}
           onClick={() => void startReading(messageKey, text)}
           aria-label="Ouvir resposta"
+          title="Ouvir"
         >
           <Volume2 size={14} />
-          Ouvir
         </button>
       )}
       {active && <ReaderControls />}

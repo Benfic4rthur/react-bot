@@ -1,6 +1,7 @@
 import type { OpenJobLinkResult } from "@openbot/contracts/ipc-jobs";
 import type { Token, Tokens } from "marked";
 import { createContext, type ReactNode, useContext, useState } from "react";
+import { type Flowchart, isFlowchartSource, parseFlowchart } from "../lib/flowchart";
 import { isListToken, isTableToken, markdownBlocks } from "../lib/markdown-blocks";
 
 type LinkOpener = (target: string) => Promise<OpenJobLinkResult>;
@@ -102,7 +103,9 @@ function renderBlock(token: Token, key: number): ReactNode {
       );
     case "paragraph":
       return <p key={key}>{renderInline(token.tokens)}</p>;
-    case "code":
+    case "code": {
+      const chart = isFlowchartSource(token.lang, token.text) ? parseFlowchart(token.text) : null;
+      if (chart) return <FlowchartBlock key={key} chart={chart} source={token.text} />;
       return (
         <pre
           key={key}
@@ -111,6 +114,7 @@ function renderBlock(token: Token, key: number): ReactNode {
           {token.text}
         </pre>
       );
+    }
     case "blockquote":
       return (
         <blockquote key={key} className="space-y-2 border-l-2 border-white/[0.15] pl-3 text-zinc-300">
@@ -224,4 +228,55 @@ function keyed<T>(items: readonly T[], prefix: string): Array<{ item: T; id: str
     position += 1;
     return { item, id: `${prefix}-${position}` };
   });
+}
+
+function FlowchartBlock({ chart, source }: { chart: Flowchart; source: string }) {
+  const [showSource, setShowSource] = useState(false);
+  return (
+    <figure className="rounded-lg border border-white/[0.08] bg-[#0f1012] p-3">
+      {showSource ? (
+        <pre className="overflow-x-auto font-mono text-xs leading-5 text-zinc-200">{source}</pre>
+      ) : (
+        <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-3">
+          {chart.columns.map((column, index) => (
+            <div key={column.map((node) => node.id).join("-")} className="flex items-center gap-2">
+              {index > 0 && (
+                <span aria-hidden="true" className="text-zinc-500">
+                  →
+                </span>
+              )}
+              <div className="flex flex-col gap-2">
+                {column.map((node) => (
+                  <div
+                    key={node.id}
+                    className={`max-w-[11rem] border border-white/[0.12] bg-[#18191d] px-2.5 py-1.5 text-center text-xs leading-snug text-zinc-100 ${
+                      node.shape === "decision"
+                        ? "rounded-md border-amber-300/30 bg-amber-400/[0.06]"
+                        : node.shape === "round"
+                          ? "rounded-full"
+                          : "rounded-md"
+                    }`}
+                  >
+                    {node.incomingLabels.length > 0 && (
+                      <span className="mb-0.5 block text-[10px] text-zinc-500">{node.incomingLabels.join(" / ")}</span>
+                    )}
+                    {node.label}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      <figcaption className="mt-2 flex justify-end">
+        <button
+          type="button"
+          onClick={() => setShowSource((value) => !value)}
+          className="rounded px-1.5 text-[11px] text-zinc-500 transition hover:text-zinc-200"
+        >
+          {showSource ? "Ver diagrama" : "Ver código"}
+        </button>
+      </figcaption>
+    </figure>
+  );
 }

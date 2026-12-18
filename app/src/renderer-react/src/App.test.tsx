@@ -141,12 +141,6 @@ function selectedFolderText(folderName: string) {
   );
 }
 
-function stagePill(shortLabel: string) {
-  const pill = screen.getAllByRole("listitem").find((item) => within(item).queryByText(shortLabel) !== null);
-  if (!pill) throw new Error(`Etapa ${shortLabel} não encontrada`);
-  return pill;
-}
-
 function intakeHeading() {
   return screen.findByRole("heading", { name: "Confirme tarefa, pasta e agentes antes de iniciar" });
 }
@@ -188,8 +182,9 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
       fireEvent.change(planSelect, { target: { value: "claude" } });
       fireEvent.change(screen.getByLabelText("Implementação e testes"), { target: { value: "codex" } });
       await waitFor(() => {
-        expect(within(stagePill("Planejamento")).getByTitle("Planejamento · Claude Code")).toBeInTheDocument();
-        expect(within(stagePill("Implementação")).getByTitle("Implementação · GPT (Codex)")).toBeInTheDocument();
+        const stages = screen.getByRole("navigation", { name: "Etapas do trabalho" });
+        expect(within(stages).getByTitle(/Planejamento · Claude Code/u)).toBeInTheDocument();
+        expect(within(stages).getByTitle(/Implementação · GPT \(Codex\)/u)).toBeInTheDocument();
       });
 
       fireEvent.change(taskInput(), { target: { value: "Criar relatório consolidado do Glint" } });
@@ -512,7 +507,7 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
       fireEvent.click(await findNewJobButton());
       await intakeHeading();
 
-      fireEvent.click(screen.getByRole("button", { name: "Configurações" }));
+      fireEvent.click(screen.getByRole("button", { name: /^Configurações/ }));
       await screen.findByRole("heading", { name: "Configuração dos agentes e franquias" });
       expect(screen.getByRole("button", { name: "Voltar ao trabalho" })).toBeInTheDocument();
 

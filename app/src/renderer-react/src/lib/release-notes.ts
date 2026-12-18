@@ -6,6 +6,16 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.91.36",
+    date: "18/12/2026",
+    items: [
+      "Tela do trabalho mais limpa: as etapas ficam numa linha só, e Simulação e Agentes reais viraram um botão único.",
+      "Copiar e Ouvir viraram ícones. Nas respostas antigas, eles e o gasto aparecem ao passar o mouse.",
+      "Fluxogramas aparecem desenhados na resposta, com um botão para ver o código.",
+      "O título da janela mostra o nome do trabalho aberto.",
+    ],
+  },
+  {
     version: "0.91.35",
     date: "18/12/2026",
     items: [

@@ -1,5 +1,6 @@
 import type { ReaderStyle } from "@openbot/contracts/ipc-jobs";
 import type { Token, Tokens } from "marked";
+import { isFlowchartSource } from "./flowchart";
 import { isListToken, isTableToken, markdownBlocks } from "./markdown-blocks";
 
 export interface SpokenChunk {
@@ -122,7 +123,7 @@ function quoteLines(tokens: Token[]): SpokenLine[] {
 }
 
 function codeLines(lang: string, source: string): SpokenLine[] {
-  if (lang.trim().toLowerCase() === "mermaid") return mermaidLines(source);
+  if (lang.trim().toLowerCase() === "mermaid" || isFlowchartSource(lang, source)) return mermaidLines(source);
   return [{ text: "Trecho de código, pulado na leitura.", style: "normal", pauseMs: PARAGRAPH_PAUSE_MS }];
 }
 

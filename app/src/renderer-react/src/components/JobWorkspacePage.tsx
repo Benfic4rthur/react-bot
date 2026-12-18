@@ -28,7 +28,6 @@ import {
   Play,
   Plus,
   RotateCcw,
-  Settings,
   ShieldCheck,
   Square,
   Terminal,
@@ -69,6 +68,7 @@ import {
   SentAttachmentList,
   useJobAttachmentDraft,
 } from "./JobAttachments";
+import { JobModeToggle } from "./JobModeToggle";
 import { MarkdownMessage } from "./MarkdownMessage";
 import { PreviewPanel } from "./PreviewPanel";
 import { ReplyActions } from "./ReplyActions";
@@ -177,6 +177,12 @@ export function JobWorkspacePage({
   onOpenGitHubRepo,
 }: JobWorkspacePageProps) {
   const reader = useReaderPlayer();
+  useEffect(() => {
+    document.title = `ReactBot — ${detail.job.title}`;
+    return () => {
+      document.title = "ReactBot — Projetos e Trabalhos";
+    };
+  }, [detail.job.title]);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const openPreview = useCallback((target: string) => {
     const url = previewUrlFor(target);
@@ -399,9 +405,7 @@ export function JobWorkspacePage({
           </button>
 
           <div className="flex min-w-0 items-center gap-2.5">
-            <h1 className="truncate text-sm font-semibold text-zinc-100" title={selectedFolder || undefined}>
-              {job.title}
-            </h1>
+            <h1 className="sr-only">{job.title}</h1>
             <span
               role="status"
               aria-label="Status do trabalho"
@@ -455,36 +459,11 @@ export function JobWorkspacePage({
             {showDetails ? "Ocultar detalhes" : "Detalhes"}
           </button>
 
-          <div className="flex items-center rounded-lg border border-white/[0.08] bg-[#191a1e] p-0.5 text-xs">
-            <button
-              type="button"
-              disabled={busy || job.status === "running"}
-              title="Sandbox local · Simula as etapas sem executar alterações ou testes reais"
-              aria-pressed={sandbox}
-              onClick={() => onChangeMode("local_sandbox")}
-              className={`rounded-md px-2.5 py-1 font-medium transition ${
-                job.executionMode === "local_sandbox"
-                  ? "bg-white/[0.12] text-white"
-                  : "text-zinc-400 hover:text-zinc-200"
-              }`}
-            >
-              Simulação
-            </button>
-            <button
-              type="button"
-              disabled={busy || job.status === "running"}
-              title="OpenBot real · Usa os agentes configurados e pode modificar os arquivos do projeto"
-              aria-pressed={!sandbox}
-              onClick={() => onChangeMode("openbot_live")}
-              className={`rounded-md px-2.5 py-1 font-medium transition ${
-                job.executionMode === "openbot_live"
-                  ? "bg-blue-500/20 text-blue-200"
-                  : "text-zinc-400 hover:text-zinc-200"
-              }`}
-            >
-              Agentes reais
-            </button>
-          </div>
+          <JobModeToggle
+            mode={job.executionMode}
+            locked={busy || job.status === "running"}
+            onChangeMode={onChangeMode}
+          />
 
           {isInterrupted && (
             <button
@@ -500,16 +479,6 @@ export function JobWorkspacePage({
 
           <button
             type="button"
-            onClick={onOpenProviders}
-            title="Configurações (GitHub, GPT, Claude, Antigravity, Avatares e Som)"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#191a1e] px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-[#23262c]"
-          >
-            <Settings className="h-3.5 w-3.5 text-zinc-400" />
-            Configurações
-          </button>
-
-          <button
-            type="button"
             onClick={() => setConfirmingDelete(true)}
             disabled={busy}
             title="Excluir este trabalho"
@@ -520,101 +489,106 @@ export function JobWorkspacePage({
         </div>
       </header>
 
-      <nav aria-label="Etapas do trabalho" className="border-b border-white/[0.07] bg-[#121316] px-5 py-2">
-        <ol className="flex flex-wrap items-center gap-x-1 gap-y-1.5 text-[11px]">
-          {PIPELINE_STAGES.map((stage, index) => {
-            const botStage = isPreStart
-              ? null
-              : (job.currentStage ??
-                [...PIPELINE_STAGES].reverse().find((candidate) => stageState(candidate.id) !== "pending")?.id ??
-                null);
-            const state = stageState(stage.id);
-            const actor = actorForStage(stage.id, job.roleAssignments);
-            const assignedLabel = providerLabel(actor);
-            return (
-              <li key={stage.id} data-state={state} className="flex items-center gap-1">
-                {index > 0 && <span className="mx-1 h-px w-4 bg-white/[0.12]" />}
-                <span
-                  title={`${stage.shortLabel} · ${assignedLabel}`}
-                  className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 ${
-                    state === "done"
-                      ? "text-emerald-300"
-                      : state === "active"
-                        ? "bg-blue-500/15 text-blue-100"
+      <nav
+        aria-label="Etapas do trabalho"
+        className="flex items-center gap-3 border-b border-white/[0.07] bg-[#121316] px-5 py-1.5 text-[11px]"
+      >
+        {(() => {
+          const botStage = isPreStart
+            ? null
+            : (job.currentStage ??
+              [...PIPELINE_STAGES].reverse().find((candidate) => stageState(candidate.id) !== "pending")?.id ??
+              null);
+          const focusIndex = Math.max(
+            0,
+            PIPELINE_STAGES.findIndex((stage) => stage.id === botStage),
+          );
+          const stage = PIPELINE_STAGES[focusIndex];
+          if (!stage) return null;
+          const state = stageState(stage.id);
+          const actor = actorForStage(stage.id, job.roleAssignments);
+          const assignedLabel = providerLabel(actor);
+          const summary = PIPELINE_STAGES.map(
+            (candidate) =>
+              `${candidate.shortLabel} · ${providerLabel(actorForStage(candidate.id, job.roleAssignments))} — ${STAGE_STATE_LABELS[stageState(candidate.id)]}`,
+          ).join("\n");
+          return (
+            <span title={summary} data-state={state} className="flex min-w-0 items-center gap-1.5">
+              {stage.id === botStage && actor !== "user" && (
+                <AgentAvatar agent={actor} size={20} mood={job.status === "running" ? "working" : "sleeping"} />
+              )}
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 ${
+                  state === "done"
+                    ? "text-emerald-300"
+                    : state === "active"
+                      ? "bg-blue-500/15 text-blue-100"
+                      : state === "interrupted"
+                        ? "bg-orange-500/15 text-orange-200"
+                        : "text-zinc-400"
+                }`}
+              >
+                {state === "done" ? (
+                  <Check className="h-3 w-3" />
+                ) : (
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      state === "active"
+                        ? "animate-pulse bg-blue-300"
                         : state === "interrupted"
-                          ? "bg-orange-500/15 text-orange-200"
-                          : "text-zinc-500"
-                  }`}
-                >
-                  {stage.id === botStage && actor !== "user" && (
-                    <AgentAvatar agent={actor} size={22} mood={job.status === "running" ? "working" : "sleeping"} />
-                  )}
-                  {state === "done" ? (
-                    <Check className="h-3 w-3" />
-                  ) : (
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ${
-                        state === "active"
-                          ? "animate-pulse bg-blue-300"
-                          : state === "interrupted"
-                            ? "bg-orange-300"
-                            : "bg-zinc-600"
-                      }`}
-                    />
-                  )}
-                  {stage.shortLabel}
-                  {state === "active" && (
-                    <span className="opacity-75">
-                      ·{" "}
-                      {stage.id === "user_approval" || (stage.id === "gpt_plan" && isAwaitingPlanApproval)
-                        ? "sua vez"
-                        : `${assignedLabel} trabalhando`}
-                    </span>
-                  )}
-                </span>
-              </li>
-            );
-          })}
-        </ol>
+                          ? "bg-orange-300"
+                          : "bg-zinc-600"
+                    }`}
+                  />
+                )}
+                {stage.shortLabel}
+                {state === "active" && (
+                  <span className="opacity-75">
+                    ·{" "}
+                    {stage.id === "user_approval" || (stage.id === "gpt_plan" && isAwaitingPlanApproval)
+                      ? "sua vez"
+                      : `${assignedLabel} trabalhando`}
+                  </span>
+                )}
+              </span>
+              <span className="text-zinc-500">
+                · etapa {focusIndex + 1} de {PIPELINE_STAGES.length}
+              </span>
+            </span>
+          );
+        })()}
+        <span className="ml-auto flex items-center gap-2">
+          {!conversation && (
+            <select
+              aria-label="Exibir histórico"
+              value={filter}
+              className="rounded-lg bg-[#191a1e] px-2 py-1 text-zinc-200"
+              onChange={(event) => {
+                const selected = FILTER_OPTIONS.find((option) => option.id === event.target.value);
+                if (selected) setFilter(selected.id);
+              }}
+            >
+              {FILTER_OPTIONS.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.id === "all" ? "Histórico completo" : option.label}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            type="button"
+            onClick={() => setFilter(conversation ? "all" : "conversation")}
+            className="rounded-md px-1.5 py-0.5 text-zinc-400 underline-offset-4 transition hover:text-zinc-100 hover:underline"
+          >
+            {conversation ? "Ver registro" : "Voltar à conversa"}
+          </button>
+        </span>
       </nav>
 
       <div
         className={`grid min-h-0 flex-1 grid-cols-1 ${previewUrl ? "md:grid-cols-[minmax(380px,1fr)_minmax(420px,1.1fr)]" : showDetails ? "md:grid-cols-[1fr_360px]" : ""}`}
       >
         <div className="flex min-h-0 flex-col">
-          <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3 px-5 pt-3 text-xs">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setFilter(conversation ? "all" : "conversation")}
-                className="rounded-lg bg-white/10 px-3 py-2 font-medium text-zinc-100 hover:bg-white/15"
-              >
-                {conversation ? "Ver registro" : "Voltar à conversa"}
-              </button>
-              {!conversation && (
-                <select
-                  aria-label="Exibir histórico"
-                  value={filter}
-                  className="rounded-lg bg-[#191a1e] px-2 py-1.5 text-zinc-200"
-                  onChange={(event) => {
-                    const selected = FILTER_OPTIONS.find((option) => option.id === event.target.value);
-                    if (selected) setFilter(selected.id);
-                  }}
-                >
-                  {FILTER_OPTIONS.map((option) => (
-                    <option key={option.id} value={option.id}>
-                      {option.id === "all" ? "Histórico completo" : option.label}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-            <span className={sandbox ? "text-amber-200" : "text-zinc-400"}>
-              {sandbox
-                ? "Simulação · Alterações e testes são simulados."
-                : "Agentes reais podem editar arquivos antes da aprovação final."}
-            </span>
-          </div>
           <JobActivity detail={detail} />
           <div ref={scrollArea} className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
             <div className="mx-auto max-w-3xl space-y-4">
@@ -846,6 +820,7 @@ export function JobWorkspacePage({
                         .slice(-3)
                         .map((event) => event.id),
                     );
+                    const lastReplyId = [...recentReplyIds].at(-1);
                     return timeline.map((event, index) => {
                       if (
                         event.kind === "stage_completed" &&
@@ -902,7 +877,7 @@ export function JobWorkspacePage({
                         );
                       }
                       return (
-                        <div key={event.id} className="flex items-start gap-3">
+                        <div key={event.id} className="group flex items-start gap-3">
                           <AgentAvatar agent={event.actor} size={24} />
                           <div className="min-w-0 flex-1">
                             <p className="mb-1 text-xs font-medium text-zinc-400">{providerLabel(event.actor)}</p>
@@ -916,6 +891,7 @@ export function JobWorkspacePage({
                               text={message}
                               prefetch={recentReplyIds.has(event.id)}
                               usage={usageForTimelineEvent(detail, index)}
+                              alwaysVisible={event.id === lastReplyId}
                             />
                           </div>
                         </div>
@@ -1106,7 +1082,7 @@ export function JobWorkspacePage({
           </div>
 
           <div className="shrink-0 px-5 pb-4 pt-2">
-            {!isPreStart && (
+            {!isPreStart && job.status === "running" && (
               <AgentCrewStatus
                 assignments={job.roleAssignments}
                 activeActor={job.status === "running" ? actorForStage(job.currentStage, job.roleAssignments) : null}
@@ -1115,33 +1091,35 @@ export function JobWorkspacePage({
                 progress={job.status === "running" ? requestProgress(detail) : null}
               />
             )}
-            <div className="mx-auto mb-2 flex max-w-3xl flex-wrap items-center justify-between gap-2 px-1 text-xs text-zinc-400">
-              <span className="font-medium text-zinc-200" aria-live="polite">
-                {publishing
-                  ? "Publicando no GitHub…"
-                  : isAwaitingApproval
-                    ? "Sua vez de aprovar ou solicitar ajustes"
-                    : isAwaitingPlanApproval
-                      ? `Alinhe o plano com ${coordinatorLabel} ou aprove acima`
-                      : isInterrupted
-                        ? "Trabalho pausado · Use Retomar trabalho"
-                        : isFinished
-                          ? "Continuar a conversa"
-                          : isPreStart
-                            ? "Descreva o que você precisa"
-                            : "Trabalho em andamento"}
-              </span>
-              {lastAction && !isPreStart && job.status !== "running" && (
-                <span className="max-w-full truncate" title={lastAction.title}>
-                  {providerLabel(lastAction.actor)} ·{" "}
-                  {lastAction.kind === "approval_response"
-                    ? lastAction.metadata.approved === false
-                      ? "Ajustes solicitados"
-                      : "Resultado aprovado"
-                    : lastAction.title}
+            {!isFinished && (
+              <div className="mx-auto mb-2 flex max-w-3xl flex-wrap items-center justify-between gap-2 px-1 text-xs text-zinc-400">
+                <span className="font-medium text-zinc-200" aria-live="polite">
+                  {publishing
+                    ? "Publicando no GitHub…"
+                    : isAwaitingApproval
+                      ? "Sua vez de aprovar ou solicitar ajustes"
+                      : isAwaitingPlanApproval
+                        ? `Alinhe o plano com ${coordinatorLabel} ou aprove acima`
+                        : isInterrupted
+                          ? "Trabalho pausado · Use Retomar trabalho"
+                          : isFinished
+                            ? "Continuar a conversa"
+                            : isPreStart
+                              ? "Descreva o que você precisa"
+                              : "Trabalho em andamento"}
                 </span>
-              )}
-            </div>
+                {lastAction && !isPreStart && job.status !== "running" && (
+                  <span className="max-w-full truncate" title={lastAction.title}>
+                    {providerLabel(lastAction.actor)} ·{" "}
+                    {lastAction.kind === "approval_response"
+                      ? lastAction.metadata.approved === false
+                        ? "Ajustes solicitados"
+                        : "Resultado aprovado"
+                      : lastAction.title}
+                  </span>
+                )}
+              </div>
+            )}
             <form
               ref={composerForm}
               onSubmit={handleSend}
@@ -1305,21 +1283,23 @@ export function JobWorkspacePage({
                 {attachmentDraft.error}
               </p>
             )}
-            <p className="mx-auto mt-1.5 max-w-3xl px-1 text-xs text-zinc-400">
-              {publishing
-                ? "Aguarde o fim da publicação para continuar."
-                : isAwaitingPlanApproval
-                  ? "Enviar continua a conversa com o Orquestrador sem mexer nos arquivos. Use Shift + Enter para quebrar a linha."
-                  : isFinished
-                    ? sandbox
-                      ? "Enviar inicia outra simulação. Para trabalhar nos arquivos, selecione Agentes reais."
-                      : "Enviar inicia um novo pedido nesta conversa. Use Shift + Enter para quebrar a linha."
-                    : isPreStart
-                      ? "Confirme a tarefa e a pasta acima para iniciar."
-                      : isAwaitingApproval
-                        ? "Para mudar o resultado, descreva o ajuste acima e clique em Solicitar ajustes."
-                        : "A nota fica no histórico e não inicia outro pedido."}
-            </p>
+            {!(isFinished && !sandbox) && (
+              <p className="mx-auto mt-1.5 max-w-3xl px-1 text-xs text-zinc-400">
+                {publishing
+                  ? "Aguarde o fim da publicação para continuar."
+                  : isAwaitingPlanApproval
+                    ? "Enviar continua a conversa com o Orquestrador sem mexer nos arquivos."
+                    : isFinished
+                      ? sandbox
+                        ? "Enviar inicia outra simulação. Para trabalhar nos arquivos, selecione Agentes reais."
+                        : "Enviar inicia um novo pedido nesta conversa. Use Shift + Enter para quebrar a linha."
+                      : isPreStart
+                        ? "Confirme a tarefa e a pasta acima para iniciar."
+                        : isAwaitingApproval
+                          ? "Para mudar o resultado, descreva o ajuste acima e clique em Solicitar ajustes."
+                          : "A nota fica no histórico e não inicia outro pedido."}
+              </p>
+            )}
           </div>
         </div>
 
@@ -1644,6 +1624,13 @@ function folderBaseName(folderPath: string): string | null {
   const parts = trimmed.split(/[\\/]/u).filter(Boolean);
   return parts.at(-1) ?? null;
 }
+
+const STAGE_STATE_LABELS: Record<"done" | "active" | "interrupted" | "pending", string> = {
+  done: "concluída",
+  active: "em andamento",
+  interrupted: "pausada",
+  pending: "a fazer",
+};
 
 function AgentCrewStatus({
   assignments,

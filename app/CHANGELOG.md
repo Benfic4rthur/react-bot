@@ -6,6 +6,21 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.36] - 2026-12-18
+
+### Added
+
+- Fluxogramas (blocos `mermaid` ou que começam com `flowchart`/`graph`) aparecem desenhados na resposta, com caixas e setas; o botão "Ver código" mostra o código original. A leitura em voz também lê fluxogramas sem a palavra "mermaid".
+- O título da janela mostra o nome do trabalho aberto ("ReactBot — nome do trabalho").
+
+### Changed
+
+- Tela do trabalho mais limpa: as etapas viram uma linha só ("Planejamento · etapa 1 de 5", com o agente de cada etapa ao passar o mouse) e o "Ver registro" fica à direita dela.
+- Simulação e Agentes reais viraram um único botão que troca de um para o outro com animação.
+- O botão Configurações saiu do topo do trabalho; ele continua na engrenagem da barra lateral.
+- Saíram o aviso sobre agentes reais, o rótulo "Continuar a conversa", a dica do Shift + Enter e a faixa "Agentes em repouso" (ela aparece só enquanto os agentes trabalham).
+- Copiar e Ouvir viraram ícones. A última resposta mostra sempre as ações e o gasto; nas anteriores, elas aparecem ao passar o mouse.
+
 ## [0.91.35] - 2026-12-18
 
 ### Added
