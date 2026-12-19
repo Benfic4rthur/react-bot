@@ -6,6 +6,18 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.44] - 2026-12-19
+
+### Added
+
+- Agora você pode renomear qualquer trabalho pelo botão direito na lista/cards (**Renomear trabalho**), pelo ícone de lápis no topo da conversa ou diretamente no painel **Detalhes**.
+- Enquanto um agente trabalha, a barra de status passa a exibir em tempo real as atualizações parciais de progresso e o tempo desde o último retorno, além de contar tokens via contexto em provedores como o Antigravity (ACP).
+
+### Fixed
+
+- A lista lateral de projetos agora salva quais sanfonas você recolheu ou expandiu, mantendo o estado escolhido ao entrar em outro trabalho, abrir Configurações ou reiniciar o ReactBot.
+- O contador de tokens durante a execução exibe "contando tokens…" em vez de "0 tokens" quando o provedor ainda não enviou a primeira métrica de uso, e o limite de 15 minutos de inatividade também se renova sempre que há progresso novo na conversa.
+
 ## [0.91.43] - 2026-12-18
 
 ### Added

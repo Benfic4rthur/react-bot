@@ -40,6 +40,7 @@ import { AgentAvatar, ProviderQuotaRings } from "./AgentAvatar";
 import { AgentRoleConfig } from "./AgentRoleConfig";
 import { DeleteJobDialog } from "./DeleteJobDialog";
 import { GitHubRepoPicker } from "./GitHubRepoPicker";
+import { RenameJobDialog } from "./RenameJobDialog";
 import { UpdateHeaderControl } from "./UpdateHeaderControl";
 
 interface WorkspaceHomeProps {
@@ -58,6 +59,7 @@ interface WorkspaceHomeProps {
   onSelectProject: (projectId: string | null) => void;
   onCreateJob: (projectId?: string) => void;
   onOpenJob: (jobId: string) => void;
+  onRenameJob: (jobId: string, title: string) => void;
   onDeleteJob: (jobId: string) => void;
   onOpenProviders: (focus?: CoreProviderId) => void;
   onInstallUpdate?: () => void;
@@ -89,6 +91,7 @@ export function WorkspaceHome({
   onSelectProject,
   onCreateJob,
   onOpenJob,
+  onRenameJob,
   onDeleteJob,
   onOpenProviders,
   onInstallUpdate,
@@ -100,6 +103,7 @@ export function WorkspaceHome({
   const [searchQuery, setSearchQuery] = useState("");
   const [filterTab, setFilterTab] = useState<JobFilterTab>("all");
   const [contextMenu, setContextMenu] = useState<{ job: JobSummary; x: number; y: number } | null>(null);
+  const [pendingRenameJob, setPendingRenameJob] = useState<JobSummary | null>(null);
   const [pendingDeleteJob, setPendingDeleteJob] = useState<JobSummary | null>(null);
   const [showProjectAgents, setShowProjectAgents] = useState(false);
   const [quotaExpanded, setQuotaExpanded] = useState(() => readStoredBoolean(QUOTA_EXPANDED_STORAGE_KEY, false));
@@ -171,13 +175,16 @@ export function WorkspaceHome({
       ),
   );
 
-  const [collapsedProjectIds, setCollapsedProjectIds] = useState<ReadonlySet<string>>(new Set());
+  const [collapsedProjectIds, setCollapsedProjectIds] = useState<ReadonlySet<string>>(() =>
+    readStoredStringSet(COLLAPSED_PROJECTS_STORAGE_KEY),
+  );
 
   function toggleProject(projectId: string) {
     setCollapsedProjectIds((current) => {
       const next = new Set(current);
       if (next.has(projectId)) next.delete(projectId);
       else next.add(projectId);
+      writeStoredStringSet(COLLAPSED_PROJECTS_STORAGE_KEY, next);
       return next;
     });
   }
@@ -736,8 +743,21 @@ export function WorkspaceHome({
             }}
             className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-zinc-200 transition hover:bg-white/[0.08]"
           >
-            <Pencil className="h-3.5 w-3.5 text-zinc-400" />
+            <ArrowRight className="h-3.5 w-3.5 text-zinc-400" />
             Abrir / Configurar
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              const target = contextMenu.job;
+              setContextMenu(null);
+              setPendingRenameJob(target);
+            }}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-zinc-200 transition hover:bg-white/[0.08]"
+          >
+            <Pencil className="h-3.5 w-3.5 text-zinc-400" />
+            Renomear trabalho
           </button>
           <div className="my-1 h-px bg-white/[0.07]" />
           <button
@@ -756,6 +776,16 @@ export function WorkspaceHome({
         </div>
       )}
 
+      <RenameJobDialog
+        job={pendingRenameJob}
+        busy={busy}
+        onCancel={() => setPendingRenameJob(null)}
+        onConfirm={(jobId, title) => {
+          setPendingRenameJob(null);
+          onRenameJob(jobId, title);
+        }}
+      />
+
       <DeleteJobDialog
         job={pendingDeleteJob}
         busy={busy}
@@ -770,6 +800,7 @@ export function WorkspaceHome({
 }
 
 const QUOTA_EXPANDED_STORAGE_KEY = "reactbot.homeQuotaExpanded";
+const COLLAPSED_PROJECTS_STORAGE_KEY = "reactbot.homeCollapsedProjects";
 
 function readStoredBoolean(key: string, fallback: boolean): boolean {
   try {
@@ -783,6 +814,24 @@ function readStoredBoolean(key: string, fallback: boolean): boolean {
 function writeStoredBoolean(key: string, value: boolean): void {
   try {
     window.localStorage.setItem(key, value ? "true" : "false");
+  } catch {}
+}
+
+function readStoredStringSet(key: string): Set<string> {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((entry): entry is string => typeof entry === "string" && entry.length > 0));
+  } catch {
+    return new Set();
+  }
+}
+
+function writeStoredStringSet(key: string, values: ReadonlySet<string>): void {
+  try {
+    window.localStorage.setItem(key, JSON.stringify([...values]));
   } catch {}
 }
 

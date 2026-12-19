@@ -9,6 +9,7 @@ import {
   parseJobRoleModelConfigs,
   parseListJobsInput,
   parsePickJobFolderInput,
+  parseRenameJobInput,
   parseSendJobMessageInput,
   parseSetJobExecutionModeInput,
   parseSetJobFolderInput,
@@ -109,6 +110,7 @@ export function jobIpcHandlers({
       setProjectGitHubRepo: payloadHandler(parseSetProjectGitHubRepoInput, (input) => jobs.setProjectGitHubRepo(input)),
       setJobGitHubRepo: payloadHandler(parseSetJobGitHubRepoInput, (input) => jobs.setJobGitHubRepo(input)),
       getProviderAvailability: handler(() => jobs.getProviderAvailability()),
+      renameJob: payloadHandler(parseRenameJobInput, (input) => jobs.renameJob(input)),
       deleteJob: payloadHandler(parseJobId, (jobId) => jobs.deleteJob(jobId)),
       openGitHubRepo: payloadHandler(parseGitHubRepoFullName, (fullName) =>
         shell.openExternal(`https://github.com/${fullName}`),

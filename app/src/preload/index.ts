@@ -2073,6 +2073,7 @@ const openbotApi: OpenBotDesktopApi = {
     setProjectGitHubRepo: decodeJobProjectSummary,
     setJobGitHubRepo: decodeJobDetail,
     getProviderAvailability: decodeJobProviderAvailabilityList,
+    renameJob: decodeJobDetail,
     deleteJob: decodeVoid,
     openGitHubRepo: decodeVoid,
     openJobLink: decodeOpenJobLinkResult,

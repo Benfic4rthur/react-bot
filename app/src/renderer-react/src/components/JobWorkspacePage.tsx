@@ -25,6 +25,7 @@ import {
   PanelRight,
   Paperclip,
   PauseCircle,
+  Pencil,
   Play,
   Plus,
   RotateCcw,
@@ -72,6 +73,7 @@ import {
 import { JobModeToggle } from "./JobModeToggle";
 import { MarkdownMessage } from "./MarkdownMessage";
 import { PreviewPanel } from "./PreviewPanel";
+import { RenameJobDialog } from "./RenameJobDialog";
 import { ReplyActions } from "./ReplyActions";
 import { TimelineItem } from "./TimelineItem";
 import { UpdateHeaderControl } from "./UpdateHeaderControl";
@@ -118,6 +120,7 @@ interface JobWorkspacePageProps {
   onChangeMode: (mode: JobExecutionMode) => void;
   onOpenProviders: () => void;
   onInstallUpdate?: () => void;
+  onRenameJob: (title: string) => void;
   onDeleteJob: () => void;
   onOpenGitHubRepo?: (fullName: string) => void;
 }
@@ -174,6 +177,7 @@ export function JobWorkspacePage({
   onChangeMode,
   onOpenProviders,
   onInstallUpdate,
+  onRenameJob,
   onDeleteJob,
   onOpenGitHubRepo,
 }: JobWorkspacePageProps) {
@@ -269,6 +273,8 @@ export function JobWorkspacePage({
   const [maintenanceTitleEdited, setMaintenanceTitleEdited] = useState(false);
   const [approvalNote, setApprovalNote] = useState("");
   const [filter, setFilter] = useState<TimelineFilter>("conversation");
+  const [renamingJob, setRenamingJob] = useState(false);
+  const [titleDraft, setTitleDraft] = useState(job.title);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [showDetails, setShowDetails] = useState(() => readStoredBoolean(DETAILS_PANEL_STORAGE_KEY, true));
   const [showDetailsAgents, setShowDetailsAgents] = useState(() =>
@@ -298,6 +304,14 @@ export function JobWorkspacePage({
   useEffect(() => {
     setJobKind(job.jobKind);
   }, [job.jobKind]);
+
+  const prevJobTitleRef = useRef(job.title);
+  useEffect(() => {
+    if (prevJobTitleRef.current !== job.title) {
+      prevJobTitleRef.current = job.title;
+      setTitleDraft(job.title);
+    }
+  }, [job.title]);
 
   const statusMeta = STATUS_META[job.status];
   const isFinished = job.status === "approved" || job.status === "completed";
@@ -503,6 +517,17 @@ export function JobWorkspacePage({
               Retomar de onde parou
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => setRenamingJob(true)}
+            disabled={busy}
+            aria-label="Renomear trabalho"
+            title="Renomear este trabalho"
+            className="inline-flex items-center rounded-lg border border-white/[0.08] bg-[#191a1e] p-2 text-zinc-400 transition hover:border-white/[0.2] hover:text-zinc-100 disabled:opacity-50"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+          </button>
 
           <button
             type="button"
@@ -1173,6 +1198,7 @@ export function JobWorkspacePage({
                 activeStageLabel={stageLabel(job.currentStage)}
                 waitingFor={isAwaitingApproval || isAwaitingPlanApproval ? "approval" : "request"}
                 progress={job.status === "running" ? requestProgress(detail) : null}
+                liveActivity={job.status === "running" ? (detail.liveActivity ?? null) : null}
               />
             )}
             {(detailed || !isFinished) && (
@@ -1396,6 +1422,40 @@ export function JobWorkspacePage({
             className="hidden min-h-0 flex-col gap-3.5 overflow-y-auto border-l border-white/[0.07] bg-[#131417] p-4 md:flex"
           >
             <section className="rounded-2xl border border-white/[0.07] bg-[#17181c] p-3.5">
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const next = titleDraft.trim();
+                  if (!next || next === job.title || busy) return;
+                  onRenameJob(next);
+                }}
+              >
+                <label htmlFor="details-job-title" className="block text-xs font-medium text-zinc-300">
+                  Nome do trabalho
+                </label>
+                <div className="mt-2 flex items-center gap-1.5">
+                  <input
+                    id="details-job-title"
+                    type="text"
+                    maxLength={120}
+                    value={titleDraft}
+                    onChange={(event) => setTitleDraft(event.target.value)}
+                    disabled={busy}
+                    placeholder="Nome do trabalho"
+                    className="h-8 min-w-0 flex-1 rounded-lg border border-white/[0.1] bg-[#111214] px-2.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-white/25 focus:outline-none disabled:opacity-60"
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy || titleDraft.trim().length === 0 || titleDraft.trim() === job.title}
+                    className="shrink-0 rounded-lg border border-white/[0.12] bg-[#202228] px-2.5 py-1.5 text-xs font-medium text-zinc-100 transition hover:bg-[#2a2d35] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Salvar
+                  </button>
+                </div>
+              </form>
+            </section>
+
+            <section className="rounded-2xl border border-white/[0.07] bg-[#17181c] p-3.5">
               {isPreStart ? (
                 <>
                   <h3 className="text-xs font-medium text-zinc-300">Agentes deste trabalho</h3>
@@ -1611,6 +1671,16 @@ export function JobWorkspacePage({
         )}
       </div>
 
+      <RenameJobDialog
+        job={renamingJob ? job : null}
+        busy={busy}
+        onCancel={() => setRenamingJob(false)}
+        onConfirm={(_jobId, title) => {
+          setRenamingJob(false);
+          onRenameJob(title);
+        }}
+      />
+
       <DeleteJobDialog
         job={confirmingDelete ? job : null}
         busy={busy}
@@ -1722,43 +1792,96 @@ function AgentCrewStatus({
   activeStageLabel,
   waitingFor,
   progress,
+  liveActivity,
 }: {
   assignments: JobDetail["job"]["roleAssignments"];
   activeActor: ReturnType<typeof actorForStage> | null;
   activeStageLabel: string;
   waitingFor: "approval" | "request";
   progress: RequestProgress | null;
+  liveActivity: JobDetail["liveActivity"];
 }) {
+  const [expandedUpdates, setExpandedUpdates] = useState(false);
   const crew = [...new Set([assignments.plan, assignments.implement, assignments.review, assignments.evaluate])];
   const working = activeActor !== null && activeActor !== "user";
+  const previousUpdates =
+    liveActivity && liveActivity.updates.length > 1 ? liveActivity.updates.slice(0, -1).reverse() : [];
   return (
     <div
       role="status"
       aria-label="Estado dos agentes"
-      className={`mx-auto mb-2 flex max-w-3xl items-center gap-3 rounded-xl border px-3 py-2 text-xs ${working ? "border-blue-400/30 bg-blue-500/[0.06]" : "border-white/[0.07] bg-[#16171b]"}`}
+      className={`mx-auto mb-2 max-w-3xl rounded-xl border px-3 py-2 text-xs ${working ? "border-blue-400/30 bg-blue-500/[0.06]" : "border-white/[0.07] bg-[#16171b]"}`}
     >
-      <div className="flex items-end gap-1.5">
-        {crew.map((agent) => (
-          <AgentAvatar
-            key={agent}
-            agent={agent}
-            size={working && agent === activeActor ? 30 : 22}
-            mood={working && agent === activeActor ? "working" : "sleeping"}
-          />
-        ))}
+      <div className="flex items-center gap-3">
+        <div className="flex items-end gap-1.5">
+          {crew.map((agent) => (
+            <AgentAvatar
+              key={agent}
+              agent={agent}
+              size={working && agent === activeActor ? 30 : 22}
+              mood={working && agent === activeActor ? "working" : "sleeping"}
+            />
+          ))}
+        </div>
+        <span className={working ? "text-zinc-100" : "text-zinc-400"}>
+          {working
+            ? crew.length > 1
+              ? `${providerLabel(activeActor)} está trabalhando em ${activeStageLabel.toLowerCase()}, os outros estão em repouso`
+              : `${providerLabel(activeActor)} está trabalhando em ${activeStageLabel.toLowerCase()}`
+            : waitingFor === "approval"
+              ? "Agentes em repouso · aguardando sua decisão"
+              : "Agentes em repouso · aguardando seu próximo pedido"}
+        </span>
+        {working && progress && <RequestProgressNote progress={progress} />}
       </div>
-      <span className={working ? "text-zinc-100" : "text-zinc-400"}>
-        {working
-          ? crew.length > 1
-            ? `${providerLabel(activeActor)} está trabalhando em ${activeStageLabel.toLowerCase()}, os outros estão em repouso`
-            : `${providerLabel(activeActor)} está trabalhando em ${activeStageLabel.toLowerCase()}`
-          : waitingFor === "approval"
-            ? "Agentes em repouso · aguardando sua decisão"
-            : "Agentes em repouso · aguardando seu próximo pedido"}
-      </span>
-      {working && progress && <RequestProgressNote progress={progress} />}
+      {working && liveActivity?.summary && (
+        <div className="mt-2 border-t border-blue-400/15 pt-2">
+          <div className="flex items-start justify-between gap-2">
+            <p className="min-w-0 flex-1 text-[11px] leading-relaxed text-blue-100/90">
+              <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-emerald-400 align-middle" />
+              {liveActivity.summary}
+            </p>
+            <LiveActivityAge updatedAt={liveActivity.updatedAt} />
+          </div>
+          {previousUpdates.length > 0 && (
+            <div className="mt-1.5">
+              <button
+                type="button"
+                onClick={() => setExpandedUpdates((current) => !current)}
+                className="text-[11px] text-blue-300/80 transition hover:text-blue-200"
+              >
+                {expandedUpdates
+                  ? "Ocultar atualizações anteriores"
+                  : `Ver ${previousUpdates.length} ${previousUpdates.length === 1 ? "atualização anterior" : "atualizações anteriores"}`}
+              </button>
+              {expandedUpdates && (
+                <ul className="mt-1.5 space-y-1 border-l border-blue-400/20 pl-2.5 text-[11px] text-zinc-300/85">
+                  {previousUpdates.map((item) => (
+                    <li key={item} className="leading-snug">
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
+}
+
+function LiveActivityAge({ updatedAt }: { updatedAt: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 5_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const parsed = Date.parse(updatedAt);
+  if (!Number.isFinite(parsed)) return null;
+  const seconds = Math.max(0, Math.floor((now - parsed) / 1_000));
+  const label = seconds < 10 ? "ativo agora" : seconds < 60 ? `há ${seconds}s` : `há ${Math.floor(seconds / 60)}min`;
+  return <span className="shrink-0 text-[10px] tabular-nums text-blue-200/70">{label}</span>;
 }
 
 interface RequestProgress {
@@ -1794,12 +1917,16 @@ function RequestProgressNote({ progress }: { progress: RequestProgress }) {
   return (
     <span
       className="ml-auto flex shrink-0 items-center gap-2 tabular-nums text-zinc-300"
-      title="Tempo desde o seu pedido e tokens gastos até agora (entrada nova + resposta)"
+      title={
+        progress.tokens > 0
+          ? "Tempo desde o seu pedido e tokens gastos até agora (entrada nova + resposta)"
+          : "Tempo desde o seu pedido. Alguns provedores, como o Antigravity, só enviam a contagem exata de tokens ao atualizar o contexto ou ao concluir a etapa."
+      }
     >
       <Clock className="h-3.5 w-3.5 text-blue-300" />
       {elapsed}
       <span className="text-zinc-600">·</span>
-      {formatTokens(progress.tokens)}
+      {progress.tokens > 0 ? formatTokens(progress.tokens) : "contando tokens…"}
     </span>
   );
 }

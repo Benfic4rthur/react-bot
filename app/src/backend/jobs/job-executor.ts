@@ -19,7 +19,7 @@ import {
   type JobWorkflowRole,
   jobProviderDisplayName,
 } from "@openbot/contracts/ipc";
-import type { JobQuotaSpend, JobTurnUsage } from "@openbot/contracts/ipc-jobs";
+import type { JobLiveActivity, JobQuotaSpend, JobTurnUsage } from "@openbot/contracts/ipc-jobs";
 import { type DynamicRecord, isDynamicRecord } from "@openbot/contracts/runtime-values";
 import type { JobSessionMap } from "./job-database";
 
@@ -46,6 +46,7 @@ export interface JobStageContext {
   saveSessionMap: (next: JobSessionMap) => void;
   recordAction: (actor: JobAgentRole, title: string, body: string, metadata?: DynamicRecord) => void;
   reportLiveUsage?: (usage: JobTurnUsage) => void;
+  reportLiveActivity?: (activity: Omit<JobLiveActivity, "stage">) => void;
   recordTurnUsage?: (usage: JobTurnUsage | null) => (quota: JobQuotaSpend[]) => void;
   signal: AbortSignal;
 }
@@ -495,6 +496,7 @@ export interface OpenBotLiveBridge {
     prompt: string;
     signal: AbortSignal;
     onUsage?: (usage: JobTurnUsage) => void;
+    onActivity?: (activity: Omit<JobLiveActivity, "stage">) => void;
   }): Promise<OpenBotTurnResult>;
 }
 
@@ -559,6 +561,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
       prompt,
       signal: ctx.signal,
       onUsage: (usage) => ctx.reportLiveUsage?.(usage),
+      onActivity: (activity) => ctx.reportLiveActivity?.(activity),
     });
     const applyQuota = ctx.recordTurnUsage?.(result.usage ?? null);
     void result.quota
@@ -632,7 +635,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         `Tarefa: ${ctx.job.taskDescription}`,
         `Plano aprovado:\n${ctx.planSummary}`,
         correctionBlock,
-        `Implemente as mudanças na pasta do projeto, execute os testes pertinentes e resuma arquivos alterados e resultados dos testes. Comece com uma frase curta explicando o que fez e o resultado.`,
+        `Implemente as mudanças na pasta do projeto, execute os testes pertinentes e resuma arquivos alterados e resultados dos testes. Sempre que concluir um módulo, bloco importante ou bateria de testes, envie uma atualização curta em português informando o que já foi feito e qual o próximo passo. Na resposta final, comece com uma frase curta explicando o que fez e o resultado.`,
         PREVIEW_HINT,
       ]
         .filter(Boolean)
@@ -679,7 +682,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         `Pasta local: ${ctx.projectPath}`,
         `Tarefa: ${ctx.job.taskDescription}`,
         `Arquivos alterados:\n${changedSummary || "(verificar git diff na pasta)"}`,
-        `Revise o código e procure regressões. Responda claramente com "VEREDICTO: APROVADO" ou "VEREDICTO: CORRECOES_NECESSARIAS" seguido dos achados.`,
+        `Revise o código e procure regressões. Envie breves atualizações de progresso em português conforme concluir cada parte relevante da revisão. Responda claramente com "VEREDICTO: APROVADO" ou "VEREDICTO: CORRECOES_NECESSARIAS" seguido dos achados.`,
       ].join("\n"),
     );
     const needsChanges = /VEREDICTO:\s*CORRECOES_NECESSARIAS|CHANGES_REQUESTED/iu.test(reply);

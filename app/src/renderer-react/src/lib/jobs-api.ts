@@ -22,6 +22,7 @@ import type {
   ReactBotUpdateState,
   ReaderSpeechState,
   ReaderVoice,
+  RenameJobInput,
   SendJobMessageInput,
   SetJobExecutionModeInput,
   SetJobFolderInput,
@@ -62,6 +63,7 @@ export interface JobsApi {
   setProjectGitHubRepo(input: SetProjectGitHubRepoInput): Promise<JobProjectSummary>;
   setJobGitHubRepo(input: SetJobGitHubRepoInput): Promise<JobDetail>;
   getProviderAvailability(): Promise<JobProviderAvailability[]>;
+  renameJob(input: RenameJobInput): Promise<JobDetail>;
   deleteJob(jobId: string): Promise<void>;
   openGitHubRepo?(fullName: string): Promise<void>;
   openJobLink?(input: OpenJobLinkInput): Promise<OpenJobLinkResult>;

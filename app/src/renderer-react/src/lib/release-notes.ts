@@ -6,6 +6,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.91.44",
+    date: "19/12/2026",
+    items: [
+      "Agora você pode renomear qualquer trabalho pelo menu do botão direito, pelo botão de lápis no topo da conversa ou no painel Detalhes.",
+      "Enquanto um agente trabalha, a barra de status mostra em tempo real os retornos parciais de progresso e há quanto tempo houve atividade, além de ler tokens de contexto em provedores como o Antigravity.",
+      "A lista lateral de projetos agora lembra quais sanfonas você deixou recolhidas ou abertas ao navegar entre trabalhos, abrir Configurações ou reabrir o ReactBot.",
+    ],
+  },
+  {
     version: "0.91.43",
     date: "18/12/2026",
     items: [

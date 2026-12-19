@@ -813,6 +813,15 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
               onOpenGitHubRepo={(fullName) => {
                 void api.openGitHubRepo?.(fullName).catch((error: unknown) => setErrorMessage(toErrorMessage(error)));
               }}
+              onRenameJob={(title) =>
+                void runAction(
+                  () => api.renameJob({ jobId: activeJob.job.id, title }),
+                  (detail) => {
+                    setActiveJob(detail);
+                    void loadWorkspace();
+                  },
+                )
+              }
               onDeleteJob={() =>
                 void runAction(
                   () => api.deleteJob(activeJob.job.id),
@@ -842,6 +851,15 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
               onSelectProject={setSelectedProjectId}
               onCreateJob={handleCreateJob}
               onOpenJob={(jobId) => setActiveJobId(jobId)}
+              onRenameJob={(jobId, title) =>
+                void runAction(
+                  () => api.renameJob({ jobId, title }),
+                  (detail) => {
+                    if (activeJobId === jobId) setActiveJob(detail);
+                    void loadWorkspace();
+                  },
+                )
+              }
               onDeleteJob={(jobId) =>
                 void runAction(
                   () => api.deleteJob(jobId),

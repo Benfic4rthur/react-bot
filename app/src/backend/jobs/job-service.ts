@@ -14,6 +14,7 @@ import {
   type JobDetail,
   type JobExecutionMode,
   type JobKind,
+  type JobLiveActivity,
   type JobLiveUsage,
   type JobProjectSummary,
   type JobProviderAvailability,
@@ -29,6 +30,7 @@ import {
   type ListJobsInput,
   normalizeRoleAssignments,
   normalizeRoleModelConfigs,
+  type RenameJobInput,
   type SendJobMessageInput,
   type SetJobExecutionModeInput,
   type SetJobFolderInput,
@@ -85,6 +87,7 @@ export class JobService {
   #disposed = false;
   readonly #usage: JobUsageStore;
   readonly #liveUsage = new Map<string, JobLiveUsage>();
+  readonly #liveActivity = new Map<string, JobLiveActivity>();
 
   constructor(options: JobServiceOptions) {
     this.db = new JobDatabase(options.dbPath);
@@ -287,10 +290,11 @@ export class JobService {
       defaultRoleModelConfigs: this.db.getDefaultRoleModelConfigs(),
       stageUsage: this.#usage.list(jobId),
       liveUsage: job.status === "running" ? (this.#liveUsage.get(jobId) ?? null) : null,
+      liveActivity: job.status === "running" ? (this.#liveActivity.get(jobId) ?? null) : null,
     };
   }
 
-  #usageCallbacks(jobId: string): Pick<JobStageContext, "reportLiveUsage" | "recordTurnUsage"> {
+  #usageCallbacks(jobId: string): Pick<JobStageContext, "reportLiveUsage" | "reportLiveActivity" | "recordTurnUsage"> {
     const runningStage = () =>
       this.db
         .listStageRuns(jobId)
@@ -306,9 +310,32 @@ export class JobService {
         this.#liveUsage.set(jobId, { ...live, stage: run.stage });
         this.#emit({ type: "job-updated", jobId });
       },
+      reportLiveActivity: (activity) => {
+        const run = runningStage();
+        if (!run || this.#disposed) return;
+        const summary = activity.summary.trim();
+        const updates = activity.updates.map((item) => item.trim()).filter((item) => item.length > 0);
+        if (!summary && updates.length === 0) return;
+        const previous = this.#liveActivity.get(jobId);
+        const unchanged =
+          previous !== undefined &&
+          previous.stage === run.stage &&
+          previous.summary === summary &&
+          previous.updates.length === updates.length &&
+          previous.updates.every((item, index) => item === updates[index]);
+        if (unchanged && Date.parse(activity.updatedAt) - Date.parse(previous.updatedAt) < 10_000) return;
+        this.#liveActivity.set(jobId, {
+          stage: run.stage,
+          summary,
+          updates,
+          updatedAt: activity.updatedAt,
+        });
+        this.#emit({ type: "job-updated", jobId });
+      },
       recordTurnUsage: (usage) => {
         const run = runningStage();
         this.#liveUsage.delete(jobId);
+        this.#liveActivity.delete(jobId);
         if (!run) return () => undefined;
         if (usage) this.#saveUsage(jobId, run.id, usage);
         return (quota) => {
@@ -1144,12 +1171,29 @@ export class JobService {
     return this.getJob(job.id);
   }
 
+  renameJob(input: RenameJobInput): JobDetail {
+    const job = this.#requireJob(input.jobId);
+    const title = input.title.trim().slice(0, 120);
+    if (!title) {
+      throw new Error("Informe um nome para o trabalho.");
+    }
+    if (title === job.title) {
+      return this.getJob(job.id);
+    }
+    const now = this.#now();
+    this.db.updateJob(job.id, { title, updatedAt: now });
+    this.#emit({ type: "workspace-updated", jobId: job.id });
+    return this.getJob(job.id);
+  }
+
   deleteJob(jobId: string): void {
     const active = this.#activeRuns.get(jobId);
     if (active) {
       active.abort.abort();
       this.#activeRuns.delete(jobId);
     }
+    this.#liveUsage.delete(jobId);
+    this.#liveActivity.delete(jobId);
     const job = this.db.getJobSummary(jobId);
     const attachmentPaths = this.db
       .listTimelineEvents(jobId)

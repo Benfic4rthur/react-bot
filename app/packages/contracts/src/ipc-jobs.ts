@@ -386,6 +386,7 @@ export interface JobDetail {
   defaultRoleModelConfigs: JobRoleModelConfigs;
   stageUsage?: JobStageUsage[];
   liveUsage?: JobLiveUsage | null;
+  liveActivity?: JobLiveActivity | null;
 }
 
 export interface CreateJobInput {
@@ -518,6 +519,11 @@ export interface SetJobGitHubRepoInput {
   jobId: string;
   repoFullName: string | null;
   repoPrivate?: boolean | null;
+}
+
+export interface RenameJobInput {
+  jobId: string;
+  title: string;
 }
 
 export interface SetJobExecutionModeInput {
@@ -886,6 +892,18 @@ export function parseSetJobGitHubRepoInput(value: unknown): SetJobGitHubRepoInpu
   };
 }
 
+export function parseRenameJobInput(value: unknown): RenameJobInput {
+  const record = requireRecord(value, "RenameJobInput");
+  const title = requireNonEmptyString(record.title, "title");
+  if (title.length > 120) {
+    throw new Error("Expected title of at most 120 characters.");
+  }
+  return {
+    jobId: requireNonEmptyString(record.jobId, "jobId"),
+    title,
+  };
+}
+
 export function parseSetJobExecutionModeInput(value: unknown): SetJobExecutionModeInput {
   const record = requireRecord(value, "SetJobExecutionModeInput");
   const mode = optionalExecutionMode(record.executionMode);
@@ -1022,6 +1040,13 @@ export interface JobStageUsage extends JobTurnUsage {
 
 export interface JobLiveUsage extends JobTurnUsage {
   stage: JobStageId;
+}
+
+export interface JobLiveActivity {
+  stage: JobStageId;
+  summary: string;
+  updates: string[];
+  updatedAt: string;
 }
 
 export function addTurnUsage(total: JobTurnUsage | null, next: JobTurnUsage): JobTurnUsage {

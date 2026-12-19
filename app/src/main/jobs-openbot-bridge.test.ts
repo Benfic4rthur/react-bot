@@ -841,6 +841,38 @@ describe("createOpenBotLiveBridge", () => {
     });
     expect(result.replyText).toBe("NADA A FAZER\nA última versão local é v0.3.227.");
   });
+
+  it("reports runtime context tokens as fallback when turn usage records are absent", async () => {
+    const { service, folders } = createFakeEnvironment({
+      runtimeSnapshotAfterTurn: {
+        contextStates: [
+          {
+            agentId: "agent_1",
+            threadId: "thread_1",
+            usage: {
+              usedTokens: 14_250,
+              windowTokens: 1_000_000,
+              autoCompactAt: null,
+              nativeManaged: true,
+            },
+            compaction: null,
+          },
+        ],
+      },
+    });
+    const bridge = createOpenBotLiveBridge(service, folders);
+    const result = await bridge.runIsolatedProviderTurn({
+      jobId: "job_ctx_tokens_1",
+      role: "implement",
+      providerId: "antigravity",
+      projectName: "SampleApp",
+      projectPath: "C:\\temp\\sample-app",
+      prompt: "Implementar módulo",
+      signal: new AbortController().signal,
+    });
+    expect(result.usage?.newTokens).toBe(14_250);
+    expect(result.usage?.providerId).toBe("antigravity");
+  });
 });
 
 class FakeLifecycleFailure extends Error {

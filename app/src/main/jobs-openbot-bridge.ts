@@ -62,6 +62,8 @@ const USAGE_LOOKUP_TIMEOUT_MS = 1_500;
 const QUOTA_LOOKUP_TIMEOUT_MS = 8_000;
 const QUOTA_SETTLE_MS = 35_000;
 const LIVE_USAGE_INTERVAL_MS = 2_000;
+const LIVE_ACTIVITY_LIMIT = 6;
+const LIVE_ACTIVITY_MAX_CHARS = 220;
 
 interface QuotaReading {
   usedPercent: number;
@@ -122,6 +124,66 @@ function turnUsageTotals(
   }
   if (newTokens + cachedTokens + outputTokens === 0) return null;
   return { providerId, newTokens, cachedTokens, outputTokens, quota: null };
+}
+
+function readRuntimeContextTokens(snapshot: AgentRuntimeSnapshot | null, agentId: string): number {
+  if (!snapshot) return 0;
+  let best = 0;
+  for (const list of [snapshot.contextStates, snapshot.threadContextStates]) {
+    if (!list) continue;
+    for (const entry of list) {
+      if (entry.agentId !== agentId || !entry.usage) continue;
+      if (Number.isFinite(entry.usage.usedTokens) && entry.usage.usedTokens > best) {
+        best = Math.round(entry.usage.usedTokens);
+      }
+    }
+  }
+  return best;
+}
+
+function readRuntimeWorkText(snapshot: AgentRuntimeSnapshot | null, agentId: string): string {
+  if (!snapshot) return "";
+  const item = snapshot.work.find(
+    (entry) => entry.agentId === agentId && (entry.status === "running" || entry.status === "starting"),
+  );
+  return item?.text?.trim() ?? "";
+}
+
+function compactActivityText(raw: string): string {
+  const cleaned = raw
+    .replace(/^#+\s*/gmu, "")
+    .replace(/\s+/gu, " ")
+    .trim();
+  if (cleaned.length <= LIVE_ACTIVITY_MAX_CHARS) return cleaned;
+  return `${cleaned.slice(0, LIVE_ACTIVITY_MAX_CHARS - 1).trimEnd()}…`;
+}
+
+function extractLiveActivity(
+  messages: ReadonlyArray<{ id: string; author: string; text: string; itemType?: string | null }>,
+  seenMessageIds: ReadonlySet<string>,
+  fallbackDetail: string,
+): { summary: string; updates: string[]; footprint: number } {
+  const fresh = messages.filter(
+    (message) => !seenMessageIds.has(message.id) && message.author === "assistant" && message.text.trim().length > 0,
+  );
+  let footprint = 0;
+  for (const message of fresh) {
+    footprint += message.text.length;
+  }
+  const visible = fresh.filter((message) => !message.id.includes(":thought:"));
+  const updates: string[] = [];
+  for (const message of visible) {
+    const line = compactActivityText(message.text);
+    if (!line) continue;
+    if (updates.at(-1) !== line) updates.push(line);
+  }
+  const trimmedFallback = compactActivityText(fallbackDetail);
+  const recent = updates.slice(-LIVE_ACTIVITY_LIMIT);
+  const summary = recent.at(-1) ?? trimmedFallback;
+  if (trimmedFallback && recent.length === 0) {
+    return { summary: trimmedFallback, updates: [trimmedFallback], footprint };
+  }
+  return { summary, updates: recent, footprint };
 }
 
 function buildAvatarSeed(jobId: string, role: string, providerId: string): string {
@@ -601,7 +663,17 @@ export function createOpenBotLiveBridge(
 
       let cleanupWait = () => {};
       let markSentAndCheckHeld = () => {};
+      let markObservedActivity = () => {};
+      let observedContextTokens = 0;
+      let latestProgressText = "";
       const activeAgentId = agentId;
+
+      const updateRuntimeMetrics = (snapshot: AgentRuntimeSnapshot | null) => {
+        const tokens = readRuntimeContextTokens(snapshot, activeAgentId);
+        if (tokens > observedContextTokens) observedContextTokens = tokens;
+        const workText = readRuntimeWorkText(snapshot, activeAgentId);
+        if (workText) latestProgressText = workText;
+      };
 
       const turnPromise = new Promise<TurnOutcome>((resolveTurn, rejectTurn) => {
         let settled = false;
@@ -646,6 +718,7 @@ export function createOpenBotLiveBridge(
           clearTimeout(timer);
           timer = setTimeout(() => fail(idleError()), LIVE_TURN_IDLE_TIMEOUT_MS);
         };
+        markObservedActivity = markActivity;
 
         const onAbort = () => {
           fail(new Error("aborted"));
@@ -659,6 +732,10 @@ export function createOpenBotLiveBridge(
 
         const onEvent = (event: AgentEvent) => {
           if (eventAgentId(event) === activeAgentId) markActivity();
+          if (event.type === "runtime-snapshot") {
+            updateRuntimeMetrics(event.snapshot);
+            return;
+          }
           if (event.type === "usage-changed") {
             latestUsage = event.usage;
             return;
@@ -690,8 +767,14 @@ export function createOpenBotLiveBridge(
             lastErrorMessage = event.message.trim();
             return;
           }
-          if (event.type === "turn-progress" && event.agentId === activeAgentId && event.error?.trim()) {
-            lastErrorMessage = event.error.trim();
+          if (event.type === "turn-progress" && event.agentId === activeAgentId) {
+            const detail = event.detail.trim() || event.activity?.trim() || "";
+            if (detail) {
+              latestProgressText = detail;
+            }
+            if (event.error?.trim()) {
+              lastErrorMessage = event.error.trim();
+            }
             return;
           }
           if (event.type === "turn-completed" && event.agentId === activeAgentId) {
@@ -771,17 +854,60 @@ export function createOpenBotLiveBridge(
         throw error;
       }
 
-      const readUsage = () => {
+      const readUsage = (allowContextFallback: boolean): JobTurnUsage | null => {
         try {
-          return turnUsageTotals(service, input.providerId, activeAgentId, turnIds, usageSince);
+          const recorded = turnUsageTotals(service, input.providerId, activeAgentId, turnIds, usageSince);
+          if (recorded) return recorded;
+          try {
+            updateRuntimeMetrics(service.getRuntimeSnapshot());
+          } catch {
+            observedContextTokens = Math.max(0, observedContextTokens);
+          }
+          if (allowContextFallback && observedContextTokens > 0) {
+            return {
+              providerId: input.providerId,
+              newTokens: observedContextTokens,
+              cachedTokens: 0,
+              outputTokens: 0,
+              quota: null,
+            };
+          }
+          return null;
         } catch {
           return null;
         }
       };
-      const liveTimer = setInterval(() => {
-        const live = readUsage();
+      let lastFootprint = 0;
+      let lastActivitySignature = "";
+      let pollingActivity = false;
+      const pollLiveState = () => {
+        const live = readUsage(true);
         if (live) input.onUsage?.(live);
-      }, LIVE_USAGE_INTERVAL_MS);
+        if (pollingActivity) return;
+        pollingActivity = true;
+        void runCauseEffect(service.readConversation(activeAgentId))
+          .then((snapshot) => {
+            const extracted = extractLiveActivity(snapshot.messages, seenMessageIds, latestProgressText);
+            if (extracted.footprint > lastFootprint) {
+              lastFootprint = extracted.footprint;
+              markObservedActivity();
+            }
+            const signature = `${extracted.summary}\u0000${extracted.updates.join("\u0001")}`;
+            if (extracted.summary && signature !== lastActivitySignature) {
+              lastActivitySignature = signature;
+              input.onActivity?.({
+                summary: extracted.summary,
+                updates: extracted.updates,
+                updatedAt: new Date().toISOString(),
+              });
+            }
+          })
+          .catch(() => undefined)
+          .finally(() => {
+            pollingActivity = false;
+          });
+      };
+      const liveTimer = setInterval(pollLiveState, LIVE_USAGE_INTERVAL_MS);
 
       let outcome: TurnOutcome;
       try {
@@ -856,7 +982,7 @@ export function createOpenBotLiveBridge(
       return {
         agentId,
         replyText: replyText || `Etapa concluída por ${label}.`,
-        usage: readUsage(),
+        usage: readUsage(true),
         quota,
       };
     },

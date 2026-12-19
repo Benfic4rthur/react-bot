@@ -72,6 +72,7 @@ function createTestApi(
     setProjectGitHubRepo: async (input) => service.setProjectGitHubRepo(input),
     setJobGitHubRepo: async (input) => service.setJobGitHubRepo(input),
     getProviderAvailability: async () => service.getProviderAvailability(),
+    renameJob: async (input) => service.renameJob(input),
     deleteJob: async (jobId) => service.deleteJob(jobId),
     onEvent: (listener) => service.subscribe(listener),
   };
@@ -734,6 +735,97 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
       await waitFor(() => {
         expect(screen.queryByText("Plano pronto para sua revisão")).not.toBeInTheDocument();
         expect(screen.getByText(/Nenhuma alteração será feita agora/)).toBeInTheDocument();
+      });
+    } finally {
+      await service.dispose();
+    }
+  });
+
+  it("persiste a sanfona recolhida de um projeto na barra lateral ao navegar entre trabalhos e ao reabrir o app", async () => {
+    const glintSample = createSampleFolder("sample-glint");
+    const buscaSample = createSampleFolder("sample-busca-vagas");
+    const { api, providersApi, githubApi, service } = createTestApi([]);
+
+    try {
+      const glintJob = service.createJob();
+      await service.confirmJobStart({
+        jobId: glintJob.job.id,
+        jobKind: "maintenance",
+        title: "Manutenção Glint",
+        folderPath: glintSample,
+        taskDescription: "",
+      });
+      const buscaJob = service.createJob();
+      await service.confirmJobStart({
+        jobId: buscaJob.job.id,
+        jobKind: "maintenance",
+        title: "Manutenção Busca-vagas",
+        folderPath: buscaSample,
+        taskDescription: "",
+      });
+
+      const firstRender = render(<App api={api} providersApi={providersApi} githubApi={githubApi} />);
+
+      const glintToggle = await screen.findByRole("button", { name: "Recolher sample-glint" });
+      expect(glintToggle).toHaveAttribute("aria-expanded", "true");
+      const glintSection = screen.getByRole("region", { name: "sample-glint" });
+      expect(within(glintSection).getByText("Manutenção Glint")).toBeInTheDocument();
+
+      fireEvent.click(glintToggle);
+      expect(screen.getByRole("button", { name: "Expandir sample-glint" })).toHaveAttribute("aria-expanded", "false");
+      expect(within(glintSection).queryByText("Manutenção Glint")).not.toBeInTheDocument();
+
+      const buscaSection = screen.getByRole("region", { name: "sample-busca-vagas" });
+      fireEvent.click(within(buscaSection).getByText("Manutenção Busca-vagas"));
+      await screen.findByRole("heading", { name: "Manutenção Busca-vagas" });
+
+      fireEvent.click(screen.getByRole("button", { name: "Projetos" }));
+      const glintCollapsedAfterBack = await screen.findByRole("button", { name: "Expandir sample-glint" });
+      expect(glintCollapsedAfterBack).toHaveAttribute("aria-expanded", "false");
+      expect(within(screen.getByRole("region", { name: "sample-glint" })).queryByText("Manutenção Glint")).toBeNull();
+      expect(screen.getByRole("button", { name: "Recolher sample-busca-vagas" })).toHaveAttribute(
+        "aria-expanded",
+        "true",
+      );
+
+      firstRender.unmount();
+
+      render(<App api={api} providersApi={providersApi} githubApi={githubApi} />);
+      const glintCollapsedAfterReopen = await screen.findByRole("button", { name: "Expandir sample-glint" });
+      expect(glintCollapsedAfterReopen).toHaveAttribute("aria-expanded", "false");
+
+      fireEvent.click(glintCollapsedAfterReopen);
+      expect(screen.getByRole("button", { name: "Recolher sample-glint" })).toHaveAttribute("aria-expanded", "true");
+      expect(
+        within(screen.getByRole("region", { name: "sample-glint" })).getByText("Manutenção Glint"),
+      ).toBeInTheDocument();
+
+      fireEvent.contextMenu(within(screen.getByRole("region", { name: "sample-glint" })).getByText("Manutenção Glint"));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Renomear trabalho" }));
+      const modalInput = await screen.findByLabelText("Novo nome");
+      expect(modalInput).toHaveValue("Manutenção Glint");
+      fireEvent.change(modalInput, { target: { value: "Glint Principal" } });
+      fireEvent.click(screen.getByRole("button", { name: "Salvar nome" }));
+
+      await waitFor(() => {
+        expect(
+          within(screen.getByRole("region", { name: "sample-glint" })).getByText("Glint Principal"),
+        ).toBeInTheDocument();
+      });
+
+      fireEvent.click(within(screen.getByRole("region", { name: "sample-glint" })).getByText("Glint Principal"));
+      await screen.findByRole("heading", { name: "Glint Principal" });
+
+      const detailsTitleInput = screen.getByLabelText("Nome do trabalho");
+      expect(detailsTitleInput).toHaveValue("Glint Principal");
+      fireEvent.change(detailsTitleInput, { target: { value: "Glint Atualizado" } });
+      expect(detailsTitleInput).toHaveValue("Glint Atualizado");
+      const saveDetailsTitleButton = screen.getByRole("button", { name: "Salvar" });
+      expect(saveDetailsTitleButton).toBeEnabled();
+      fireEvent.click(saveDetailsTitleButton);
+
+      await waitFor(() => {
+        expect(screen.getByRole("heading", { name: "Glint Atualizado" })).toBeInTheDocument();
       });
     } finally {
       await service.dispose();
