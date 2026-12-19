@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.45] - 2026-12-19
+
+### Fixed
+
+- As respostas das etapas de Implementação, Revisão e Avaliação agora renderizam Markdown completo (títulos, negrito, listas, tabelas e links clicáveis), tanto na conversa quanto em **Ver registro**, sempre com botões de **Copiar**, **Ouvir** e contagem de tokens. Respostas curtas já aparecem abertas e respostas longas mantêm sanfona com prévia limpa e abertura automática ao clicar em **Ouvir**.
+
 ## [0.91.44] - 2026-12-19
 
 ### Added

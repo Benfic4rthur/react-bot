@@ -6,6 +6,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.91.45",
+    date: "19/12/2026",
+    items: [
+      "As respostas do Implementador, Revisor e Avaliador agora vêm formatadas em Markdown completo (títulos, listas, tabelas e links clicáveis) e trazem botões de Copiar, Ouvir e contagem de tokens.",
+      "Respostas curtas já aparecem abertas; respostas extensas abrem com a formatação completa na sanfona e também expandem automaticamente quando você clica em Ouvir.",
+    ],
+  },
+  {
     version: "0.91.44",
     date: "19/12/2026",
     items: [

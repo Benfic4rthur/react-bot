@@ -4,7 +4,7 @@ import { createContext, type ReactNode, useContext, useState } from "react";
 import { type Flowchart, isFlowchartSource, parseFlowchart } from "../lib/flowchart";
 import { isListToken, isTableToken, markdownBlocks } from "../lib/markdown-blocks";
 
-type LinkOpener = (target: string) => Promise<OpenJobLinkResult>;
+export type LinkOpener = (target: string) => Promise<OpenJobLinkResult>;
 
 const LinkOpenerContext = createContext<LinkOpener | null>(null);
 

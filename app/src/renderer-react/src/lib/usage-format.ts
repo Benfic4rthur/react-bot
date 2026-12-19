@@ -63,7 +63,13 @@ export function usageForTimelineEvent(detail: JobDetail, index: number): ShownUs
   if (!event || event.actor === "user") return null;
   const byRun = new Map((detail.stageUsage ?? []).map((usage) => [usage.stageRunId, usage]));
   const runId = event.metadata.stageRunId;
-  if (event.kind === "stage_completed") return typeof runId === "string" ? (byRun.get(runId) ?? null) : null;
+  if (
+    event.kind === "stage_completed" ||
+    event.kind === "review_report" ||
+    (event.kind === "decision" && event.stage === "gpt_evaluate")
+  ) {
+    return typeof runId === "string" ? (byRun.get(runId) ?? null) : null;
+  }
   if (event.kind === "agent_message" || event.kind === "system_notice") {
     if (detail.job.status !== "running" && isLastReplyOfRequest(timeline, index)) {
       return requestTotal(detail, event.createdAt, byRun);

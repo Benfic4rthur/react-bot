@@ -58,7 +58,7 @@ import { AgentAvatar } from "./AgentAvatar";
 import { AgentRoleConfig, findUnavailableAssignedRoles } from "./AgentRoleConfig";
 import { DeleteJobDialog } from "./DeleteJobDialog";
 import { GitHubMark, GitHubRepoPicker } from "./GitHubRepoPicker";
-import { JobActivity, StageReceipt } from "./JobActivity";
+import { isStageReceiptEvent, JobActivity, StageReceipt } from "./JobActivity";
 import {
   DraftAttachmentList,
   type FilePreviewApi,
@@ -369,7 +369,8 @@ export function JobWorkspacePage({
         (timeline[index + 1]?.metadata.nothingToDo || timeline[index + 1]?.metadata.planProposal)
       )
         continue;
-      const text = conversationText(event, pendingApproval?.id, isPreStart);
+      const text =
+        conversationText(event, pendingApproval?.id, isPreStart) ?? (isStageReceiptEvent(event) ? event.body : null);
       if (text) replies.unshift({ id: event.id, text });
     }
     return replies;
@@ -940,7 +941,13 @@ export function JobWorkspacePage({
                       const message = conversationText(event, pendingApproval?.id, isPreStart);
                       if (!message)
                         return (
-                          <StageReceipt key={event.id} event={event} usage={usageForTimelineEvent(detail, index)} />
+                          <StageReceipt
+                            key={event.id}
+                            event={event}
+                            usage={usageForTimelineEvent(detail, index)}
+                            activeBlock={reader.key === event.id ? reader.block : null}
+                            onOpenLink={openLink}
+                          />
                         );
                       const mine = event.actor === "user";
                       const canResend = mine && resendableIds.has(event.id);
@@ -1017,6 +1024,7 @@ export function JobWorkspacePage({
                       duplicateOfNext={
                         event.body.trim().length > 0 && filteredTimeline[index + 1]?.body.trim() === event.body.trim()
                       }
+                      onOpenLink={openLink}
                     />
                   ))}
                   {!filteredTimeline.length && (

@@ -1,8 +1,10 @@
 import type { JobDetail, JobTimelineEvent, JobTurnUsage } from "@openbot/contracts/ipc-jobs";
-import { Check, ChevronRight } from "lucide-react";
+import { Check, ChevronDown, ChevronRight } from "lucide-react";
+import { useEffect, useState } from "react";
 import { actorForStage, providerLabel } from "../lib/stage-meta";
 import { AgentAvatar } from "./AgentAvatar";
-import { UsageNote } from "./UsageNote";
+import { type LinkOpener, MarkdownMessage } from "./MarkdownMessage";
+import { ReplyActions } from "./ReplyActions";
 
 const roles = {
   gpt_plan: ["Orquestrador", "Analisando o pedido e preparando o plano", "Planejamento concluído"],
@@ -10,6 +12,30 @@ const roles = {
   antigravity_review: ["Revisor", "Revisando as alterações e procurando regressões", "Revisão concluída"],
   gpt_evaluate: ["Avaliador", "Conferindo a revisão e decidindo o próximo passo", "Avaliação concluída"],
 } as const;
+
+const LONG_RECEIPT_CHARS = 480;
+const LONG_RECEIPT_LINES = 8;
+
+export function isStageReceiptEvent(event: JobTimelineEvent): boolean {
+  const { stage, kind, metadata } = event;
+  if (!stage || stage === "intake" || stage === "user_approval" || metadata.nothingToDo) return false;
+  return kind === "stage_completed" || kind === "review_report" || (kind === "decision" && stage === "gpt_evaluate");
+}
+
+function isLongReceipt(body: string): boolean {
+  const trimmed = body.trim();
+  return trimmed.length > LONG_RECEIPT_CHARS || trimmed.split("\n").length > LONG_RECEIPT_LINES;
+}
+
+function cleanPreviewLine(line: string): string {
+  return line
+    .replace(/\[([^\]]+)\]\([^)]+\)/gu, "$1")
+    .replaceAll("**", "")
+    .replaceAll("__", "")
+    .replaceAll("`", "")
+    .replace(/^[#*\s>-]+/u, "")
+    .trim();
+}
 
 export function JobActivity({ detail }: { detail: JobDetail }) {
   const { job, timeline } = detail;
@@ -44,20 +70,35 @@ export function JobActivity({ detail }: { detail: JobDetail }) {
   );
 }
 
-export function StageReceipt({ event, usage }: { event: JobTimelineEvent; usage?: JobTurnUsage | null }) {
-  const { stage, kind, metadata, body } = event;
-  if (!stage || stage === "intake" || stage === "user_approval" || metadata.nothingToDo) return null;
-  if (kind !== "stage_completed" && kind !== "review_report" && !(kind === "decision" && stage === "gpt_evaluate"))
-    return null;
+export function StageReceipt({
+  event,
+  usage,
+  activeBlock,
+  onOpenLink,
+}: {
+  event: JobTimelineEvent;
+  usage?: JobTurnUsage | null;
+  activeBlock?: number | null;
+  onOpenLink?: LinkOpener;
+}) {
+  const isReceipt = isStageReceiptEvent(event);
+  const long = isLongReceipt(event.body);
+  const [expanded, setExpanded] = useState(() => !long);
+
+  useEffect(() => {
+    if (activeBlock !== null && activeBlock !== undefined) {
+      setExpanded(true);
+    }
+  }, [activeBlock]);
+
+  if (!isReceipt) return null;
+  const { stage, metadata, body } = event;
+  if (!stage || stage === "intake" || stage === "user_approval") return null;
+
   const [role, , done] = roles[stage];
   const text = body
     .split("\n")
-    .map((line) =>
-      line
-        .replaceAll("**", "")
-        .replace(/^[#*\s-]+/u, "")
-        .trim(),
-    )
+    .map(cleanPreviewLine)
     .find((line) => line && !/^(?:VEREDICTO|DECISAO|Plano de investigação|Agente de coordenação)/iu.test(line));
   const summary =
     metadata.decision === "request_corrections"
@@ -65,28 +106,45 @@ export function StageReceipt({ event, usage }: { event: JobTimelineEvent; usage?
       : metadata.decision === "ready_for_approval"
         ? "Encaminhou o resultado para sua aprovação."
         : text || event.title;
+
   return (
-    <details className="group text-sm">
-      <summary className="flex cursor-pointer list-none items-start gap-3 rounded-lg py-1 hover:bg-white/[0.03]">
-        <AgentAvatar agent={event.actor} size={26} />
-        <span className="min-w-0 flex-1">
-          <span className="flex flex-wrap items-center gap-1.5 text-xs">
-            <strong className="text-zinc-200">
-              {role} · {providerLabel(event.actor)}
-            </strong>
-            <Check className="h-3 w-3 text-teal-300" />
-            <span className="text-zinc-400">{done}</span>
-          </span>
-          <span className="mt-1 line-clamp-2 break-words leading-5 text-zinc-300 group-open:hidden">{summary}</span>
-          {usage && kind === "stage_completed" && (
-            <span className="mt-0.5 block">
-              <UsageNote usage={usage} />
+    <div className="group flex items-start gap-3 text-sm">
+      <AgentAvatar agent={event.actor} size={26} />
+      <div className="min-w-0 flex-1">
+        <button
+          type="button"
+          onClick={() => setExpanded((current) => !current)}
+          aria-expanded={expanded}
+          className="flex w-full items-start gap-2 rounded-lg py-0.5 text-left transition hover:bg-white/[0.03]"
+        >
+          <span className="min-w-0 flex-1">
+            <span className="flex flex-wrap items-center gap-1.5 text-xs">
+              <strong className="text-zinc-200">
+                {role} · {providerLabel(event.actor)}
+              </strong>
+              <Check className="h-3 w-3 text-teal-300" />
+              <span className="text-zinc-400">{done}</span>
+              {long && (
+                <span className="text-[11px] text-zinc-500">· {expanded ? "recolher" : "ver resposta completa"}</span>
+              )}
             </span>
+            {!expanded && <span className="mt-1 line-clamp-2 break-words leading-5 text-zinc-300">{summary}</span>}
+          </span>
+          {expanded ? (
+            <ChevronDown className="mt-1 h-4 w-4 shrink-0 text-zinc-500" />
+          ) : (
+            <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-zinc-500" />
           )}
-        </span>
-        <ChevronRight className="mt-1 h-4 w-4 text-zinc-500 group-open:rotate-90" />
-      </summary>
-      <p className="ml-10 whitespace-pre-wrap break-words text-sm leading-6 text-zinc-300">{body}</p>
-    </details>
+        </button>
+
+        {expanded && (
+          <div className="mt-2">
+            <MarkdownMessage text={body} activeBlock={activeBlock} onOpenLink={onOpenLink} />
+          </div>
+        )}
+
+        <ReplyActions messageKey={event.id} text={body} usage={usage} alwaysVisible />
+      </div>
+    </div>
   );
 }

@@ -13,10 +13,12 @@ import {
 import { useState } from "react";
 import { actorMeta, formatShortTime, stageLabel } from "../lib/stage-meta";
 import { AgentAvatar } from "./AgentAvatar";
+import { type LinkOpener, MarkdownMessage } from "./MarkdownMessage";
 
 interface TimelineItemProps {
   event: JobTimelineEvent;
   duplicateOfNext?: boolean;
+  onOpenLink?: LinkOpener;
 }
 
 function isChangedFileList(value: unknown): value is JobChangedFile[] {
@@ -31,7 +33,7 @@ function isReviewReport(value: unknown): value is JobReviewReport {
   return Boolean(value) && typeof value === "object";
 }
 
-export function TimelineItem({ event, duplicateOfNext = false }: TimelineItemProps) {
+export function TimelineItem({ event, duplicateOfNext = false, onOpenLink }: TimelineItemProps) {
   const [expanded, setExpanded] = useState(false);
   const actor = actorMeta(event.actor);
   const files = isChangedFileList(event.metadata.files) ? event.metadata.files : null;
@@ -160,7 +162,9 @@ export function TimelineItem({ event, duplicateOfNext = false }: TimelineItemPro
           <h4 className="text-sm font-medium text-zinc-100">{event.title}</h4>
           <span className="ml-auto text-[11px] text-zinc-500">{formatShortTime(event.createdAt)}</span>
         </div>
-        <p className="mt-2.5 whitespace-pre-wrap text-sm leading-relaxed text-zinc-200">{review.summary}</p>
+        <div className="mt-2.5">
+          <MarkdownMessage text={review.summary} onOpenLink={onOpenLink} />
+        </div>
         {review.findings.length > 0 && (
           <div className="mt-3 space-y-2">
             {review.findings.map((finding) => (
@@ -230,10 +234,16 @@ export function TimelineItem({ event, duplicateOfNext = false }: TimelineItemPro
             {expanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
             {expanded ? "Esconder texto" : "Mesmo texto da resposta abaixo · mostrar"}
           </button>
-          {expanded && <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-zinc-200">{event.body}</p>}
+          {expanded && (
+            <div className="mt-2">
+              <MarkdownMessage text={event.body} onOpenLink={onOpenLink} />
+            </div>
+          )}
         </>
       ) : (
-        <p className="mt-2.5 whitespace-pre-wrap text-sm leading-relaxed text-zinc-200">{event.body}</p>
+        <div className="mt-2.5">
+          <MarkdownMessage text={event.body} onOpenLink={onOpenLink} />
+        </div>
       )}
     </article>
   );
