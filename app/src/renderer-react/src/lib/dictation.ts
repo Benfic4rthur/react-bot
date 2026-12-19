@@ -9,8 +9,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 export const DICTATION_MODEL: VoiceModelId = "parakeet-tdt-0.6b-v3";
 const SAMPLE_RATE = 16_000;
-const LIVE_INTERVAL_MS = 1_000;
+const LIVE_INTERVAL_MS = 1_500;
 const MINIMUM_LIVE_SAMPLES = SAMPLE_RATE / 2;
+const FINAL_SKIP_TAIL_SAMPLES = SAMPLE_RATE / 4;
 const MAXIMUM_SECONDS = 180;
 const SPEECH_LEVEL = 0.015;
 
@@ -45,6 +46,8 @@ interface Recording {
   stopped: boolean;
   heardSpeech: boolean;
   lastSpeechSample: number;
+  lastLiveSamples: number;
+  lastLiveText: string;
 }
 
 export function useDictation(onText: (text: string) => void, options: DictationOptions = { silenceSeconds: null }) {
@@ -69,12 +72,17 @@ export function useDictation(onText: (text: string) => void, options: DictationO
       for (const track of current.stream.getTracks()) track.stop();
       await current.context.close().catch(() => undefined);
       await current.pending;
-      const audio = toWav(current.chunks);
+      const totalSamples = sampleCount(current.chunks);
       let finalText = "";
       try {
-        if (sampleCount(current.chunks) > 0) {
-          const result = await voice.transcribe({ audio });
-          finalText = result.text.trim();
+        if (totalSamples > 0) {
+          if (current.lastLiveText && totalSamples - current.lastLiveSamples < FINAL_SKIP_TAIL_SAMPLES) {
+            finalText = current.lastLiveText;
+          } else {
+            const audio = toWav(current.chunks);
+            const result = await voice.transcribe({ audio });
+            finalText = result.text.trim();
+          }
           if (finalText) textRef.current(finalText);
         }
       } catch (failure) {
@@ -83,7 +91,7 @@ export function useDictation(onText: (text: string) => void, options: DictationO
         recording.current = null;
         setPhase("idle");
       }
-      if (finalText) optionsRef.current.onFinished?.(reason, finalText);
+      optionsRef.current.onFinished?.(reason, finalText);
     },
     [voice],
   );
@@ -126,6 +134,8 @@ export function useDictation(onText: (text: string) => void, options: DictationO
         stopped: false,
         heardSpeech: false,
         lastSpeechSample: 0,
+        lastLiveSamples: 0,
+        lastLiveText: "",
       };
       processor.onaudioprocess = (event) => {
         const chunk = new Float32Array(event.inputBuffer.getChannelData(0));
@@ -155,10 +165,16 @@ export function useDictation(onText: (text: string) => void, options: DictationO
         }
         if (busy || samples < MINIMUM_LIVE_SAMPLES) return;
         busy = true;
+        const snapshotSamples = samples;
         state.pending = voice
           .transcribe({ audio: toWav(chunks) })
           .then((result) => {
-            if (!state.stopped && result.text.trim()) textRef.current(result.text.trim());
+            const trimmed = result.text.trim();
+            if (trimmed) {
+              state.lastLiveSamples = snapshotSamples;
+              state.lastLiveText = trimmed;
+            }
+            if (!state.stopped && trimmed) textRef.current(trimmed);
           })
           .catch(() => undefined)
           .finally(() => {
@@ -191,6 +207,7 @@ export function useDictation(onText: (text: string) => void, options: DictationO
     phase,
     progress,
     error,
+    stop: () => void stop("manual"),
     toggle: () => (phase === "recording" ? void stop() : phase === "idle" ? void start() : undefined),
   };
 }

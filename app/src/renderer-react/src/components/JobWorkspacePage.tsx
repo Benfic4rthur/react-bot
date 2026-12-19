@@ -259,20 +259,35 @@ export function JobWorkspacePage({
     if (!busy) setSendingAttachments(null);
   }, [busy]);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
+  const composerTextareaRef = useRef<HTMLTextAreaElement>(null);
   const dictationBase = useRef("");
+  const pendingSendAfterDictation = useRef(false);
   const dictationSendMode = useDictationSendMode();
   const composerForm = useRef<HTMLFormElement>(null);
   const [autoSendNonce, setAutoSendNonce] = useState(0);
   const dictation = useDictation((text) => setComposerText(dictationBase.current + text), {
     silenceSeconds: dictationSendMode === "silence" ? DICTATION_SILENCE_SECONDS : null,
-    onFinished: (reason) => {
-      if (reason === "silence") setAutoSendNonce(Date.now());
+    onFinished: (reason, finalText) => {
+      const shouldSend = pendingSendAfterDictation.current || (reason === "silence" && finalText.length > 0);
+      pendingSendAfterDictation.current = false;
+      if (shouldSend) setAutoSendNonce(Date.now());
     },
   });
   useEffect(() => {
     if (autoSendNonce) composerForm.current?.requestSubmit();
   }, [autoSendNonce]);
+  useEffect(() => {
+    const textarea = composerTextareaRef.current;
+    if (!textarea) return;
+    textarea.style.height = "auto";
+    const nextHeight = composerText.length === 0 ? 48 : Math.max(48, Math.min(textarea.scrollHeight, 240));
+    textarea.style.height = `${nextHeight}px`;
+    if (textarea.scrollHeight > 240) {
+      textarea.scrollTop = textarea.scrollHeight;
+    }
+  }, [composerText]);
   const toggleDictation = () => {
+    pendingSendAfterDictation.current = false;
     if (dictation.phase === "idle") dictationBase.current = composerText.trim() ? `${composerText.trimEnd()} ` : "";
     dictation.toggle();
   };
@@ -493,10 +508,20 @@ export function JobWorkspacePage({
 
   function handleSend(event: React.FormEvent) {
     event.preventDefault();
+    if (dictation.phase === "recording") {
+      pendingSendAfterDictation.current = true;
+      dictation.stop();
+      return;
+    }
+    if (dictation.phase === "finishing") {
+      pendingSendAfterDictation.current = true;
+      return;
+    }
     const trimmed = composerText.trim();
     const attachments = attachmentDraft.attachments;
     if ((!trimmed && attachments.length === 0) || busy || publishing || attachmentDraft.reading.length > 0) return;
     setFilter("conversation");
+    dictationBase.current = "";
     const totalSize = attachments.reduce((sum, attachment) => sum + attachment.size, 0);
     if (totalSize >= PROGRESS_MIN_BYTES) {
       setSendingAttachments({
@@ -507,7 +532,8 @@ export function JobWorkspacePage({
     onSendMessage(
       trimmed,
       () => {
-        setComposerText((draft) => (draft === composerText ? "" : draft));
+        dictationBase.current = "";
+        setComposerText("");
         attachmentDraft.clear();
       },
       attachments.length > 0 ? attachments.map(({ name, dataBase64 }) => ({ name, dataBase64 })) : undefined,
@@ -1426,6 +1452,7 @@ export function JobWorkspacePage({
                       </button>
                     )}
                     <textarea
+                      ref={composerTextareaRef}
                       rows={2}
                       aria-label="Mensagem"
                       onKeyDown={(event) => {
@@ -1453,7 +1480,7 @@ export function JobWorkspacePage({
                                 : "Pedir mais alguma coisa neste trabalho..."
                               : "Registrar uma observação no histórico..."
                       }
-                      className="max-h-40 min-h-12 min-w-0 flex-1 resize-y bg-transparent px-1 text-sm leading-6 text-zinc-100 placeholder:text-zinc-400 focus:outline-none"
+                      className="max-h-60 min-h-12 min-w-0 flex-1 resize-y overflow-y-auto bg-transparent px-1 text-sm leading-6 text-zinc-100 placeholder:text-zinc-400 focus:outline-none"
                     />
                     {dictation.available && (
                       <button
@@ -1507,23 +1534,42 @@ export function JobWorkspacePage({
                       disabled={
                         busy ||
                         publishing ||
+                        dictation.phase === "preparing" ||
+                        dictation.phase === "finishing" ||
                         attachmentDraft.reading.length > 0 ||
-                        (composerText.trim().length === 0 && attachmentDraft.attachments.length === 0)
+                        (dictation.phase !== "recording" &&
+                          composerText.trim().length === 0 &&
+                          attachmentDraft.attachments.length === 0)
                       }
                       aria-label="Enviar mensagem"
                       className="flex h-9 shrink-0 items-center gap-1 rounded-xl bg-teal-300 px-3 text-xs font-semibold text-zinc-950 hover:bg-teal-200 disabled:bg-white/10 disabled:text-zinc-400"
                     >
-                      {isAwaitingPlanApproval
-                        ? "Responder"
-                        : isFinished
-                          ? "Enviar pedido"
-                          : isPreStart
-                            ? "Enviar"
-                            : "Registrar nota"}
-                      <ArrowUp className="h-4 w-4" />
+                      {dictation.phase === "finishing"
+                        ? "Transcrevendo…"
+                        : isAwaitingPlanApproval
+                          ? "Responder"
+                          : isFinished
+                            ? "Enviar pedido"
+                            : isPreStart
+                              ? "Enviar"
+                              : "Registrar nota"}
+                      {dictation.phase === "finishing" ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <ArrowUp className="h-4 w-4" />
+                      )}
                     </button>
                   </div>
                 </form>
+                {dictation.phase === "finishing" && (
+                  <p
+                    role="status"
+                    className="mx-auto mt-1.5 flex max-w-3xl items-center gap-2 px-1 text-xs text-sky-200"
+                  >
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Finalizando a transcrição do áudio…
+                  </p>
+                )}
                 {dictation.phase === "preparing" && (
                   <p role="status" className="mx-auto mt-1.5 max-w-3xl px-1 text-xs text-sky-200">
                     {dictation.progress === null
@@ -1752,15 +1798,6 @@ export function JobWorkspacePage({
               )}
             </section>
 
-            <JobDeliverableCard
-              status={deliverable}
-              loading={deliverableLoading}
-              launchingAction={launchingDeliverable}
-              feedback={deliverableFeedback}
-              onRefresh={() => void refreshDeliverable()}
-              onLaunch={(action) => void handleLaunchDeliverable(action)}
-            />
-
             <section className="rounded-2xl border border-white/[0.07] bg-[#17181c] p-3.5">
               <h3 className="flex items-center gap-2 text-xs font-medium text-zinc-300">
                 <FileCode2 className="h-3.5 w-3.5 text-violet-300" />
@@ -1782,15 +1819,6 @@ export function JobWorkspacePage({
                 </ul>
               )}
             </section>
-
-            <JobDeliverableCard
-              status={deliverable}
-              loading={deliverableLoading}
-              launchingAction={launchingDeliverable}
-              feedback={deliverableFeedback}
-              onRefresh={() => void refreshDeliverable()}
-              onLaunch={(action) => void handleLaunchDeliverable(action)}
-            />
 
             <section className="rounded-2xl border border-white/[0.07] bg-[#17181c] p-3.5">
               <h3 className="flex items-center gap-2 text-xs font-medium text-zinc-300">
@@ -1823,15 +1851,6 @@ export function JobWorkspacePage({
                 </ul>
               )}
             </section>
-
-            <JobDeliverableCard
-              status={deliverable}
-              loading={deliverableLoading}
-              launchingAction={launchingDeliverable}
-              feedback={deliverableFeedback}
-              onRefresh={() => void refreshDeliverable()}
-              onLaunch={(action) => void handleLaunchDeliverable(action)}
-            />
 
             <section className="rounded-2xl border border-white/[0.07] bg-[#17181c] p-3.5">
               <h3 className="flex items-center gap-2 text-xs font-medium text-zinc-300">

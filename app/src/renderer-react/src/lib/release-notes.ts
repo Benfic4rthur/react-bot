@@ -6,6 +6,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.91.47",
+    date: "19/12/2026",
+    items: [
+      "Removidos os cards duplicados de Abrir aplicativo no painel Detalhes, deixando apenas um card limpo no topo.",
+      "O campo de mensagem agora expande automaticamente conforme o texto cresce (tanto digitando quanto ditando).",
+      "Corrigido o ditado por voz para aguardar o fim da transcrição antes de enviar, limpar sempre o campo após o envio e finalizar mais rápido sem duplicar mensagens.",
+    ],
+  },
+  {
     version: "0.91.46",
     date: "19/12/2026",
     items: [

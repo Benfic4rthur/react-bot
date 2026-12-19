@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 export type DictationSendMode = "manual" | "silence";
 
-export const DICTATION_SILENCE_SECONDS = 3;
+export const DICTATION_SILENCE_SECONDS = 4;
 
 const STORAGE_KEY = "reactbot-dictation-send-mode";
 const listeners = new Set<() => void>();

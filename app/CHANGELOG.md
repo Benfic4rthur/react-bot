@@ -6,6 +6,14 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.47] - 2026-12-19
+
+### Fixed
+
+- Removidos os cards duplicados de **Aplicativo Windows / Abrir aplicativo** no painel **Detalhes**, mantendo apenas um card no topo abaixo do nome do trabalho.
+- O campo de texto da conversa agora expande automaticamente conforme você digita ou dita (até cerca de 10 linhas antes de rolar, acompanhando o final do texto).
+- Corrigido o ditado por voz: enviar enquanto o microfone está gravando agora encerra o ditado e espera a transcrição final antes de enviar (em vez de mandar texto parcial ou duplicado), a caixa de texto sempre é limpa após o envio, a finalização reaproveita a última transcrição para responder mais rápido e a pausa automática subiu para 4 segundos.
+
 ## [0.91.46] - 2026-12-19
 
 ### Added
