@@ -1331,63 +1331,68 @@ export function JobWorkspacePage({
             {isLockedApprovedCreation ? (
               <section
                 aria-label="Trabalho de criação encerrado"
-                className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/25 bg-[#141a18] px-4 py-3.5"
+                className="mx-auto max-w-3xl space-y-3.5 rounded-2xl border border-emerald-400/30 bg-gradient-to-br from-emerald-500/[0.09] via-[#141a18] to-[#141a18] p-4 sm:p-5"
               >
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-emerald-200">Trabalho de criação concluído e aprovado</p>
-                  <p className="mt-0.5 text-xs leading-relaxed text-zinc-300">
-                    Este chat foi encerrado para manter o histórico da criação organizado. Para solicitar alterações ou
-                    modificações, clique para abrir um trabalho de manutenção já configurado com a mesma pasta
-                    {job.githubRepoFullName ? ` e o repositório ${job.githubRepoFullName}` : ""}.
-                  </p>
+                <div className="flex items-start gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-400/30 bg-emerald-500/15 text-emerald-300">
+                    <CheckCircle2 className="h-[18px] w-[18px]" />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-semibold tracking-tight text-emerald-200">
+                        Trabalho de criação concluído e aprovado
+                      </p>
+                      <span className="rounded-full border border-emerald-400/25 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-200">
+                        Chat encerrado
+                      </span>
+                    </div>
+                    <p className="text-xs leading-relaxed text-zinc-300">
+                      O histórico original desta criação foi preservado. Para solicitar ajustes ou novas
+                      funcionalidades, continue pelo trabalho de manutenção já vinculado à mesma pasta
+                      {job.githubRepoFullName ? (
+                        <>
+                          {" "}
+                          e ao repositório{" "}
+                          <span className="font-mono text-[11px] text-zinc-100">{job.githubRepoFullName}</span>
+                        </>
+                      ) : null}
+                      .
+                    </p>
+                  </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {quickDeliverableAction && (
-                    <button
-                      type="button"
-                      disabled={busy || launchingDeliverable !== null}
-                      onClick={() => void handleLaunchDeliverable(quickDeliverableAction.action)}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-sky-400 px-3.5 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-sky-300 disabled:opacity-50"
-                    >
-                      {launchingDeliverable === quickDeliverableAction.action ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Play className="h-3.5 w-3.5" />
-                      )}
-                      {quickDeliverableAction.label}
-                    </button>
-                  )}
-                  {existingMaintenanceJob ? (
-                    <>
+
+                <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-white/[0.08] pt-3.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {quickDeliverableAction && (
                       <button
                         type="button"
-                        disabled={busy}
-                        onClick={() => onOpenMaintenanceJob?.(existingMaintenanceJob.id)}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-4 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-emerald-300 disabled:opacity-50"
+                        disabled={busy || launchingDeliverable !== null}
+                        onClick={() => void handleLaunchDeliverable(quickDeliverableAction.action)}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-sky-400 px-4 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-sky-300 disabled:opacity-50"
                       >
-                        <Wrench className="h-3.5 w-3.5" />
-                        Abrir {existingMaintenanceJob.title}
+                        {launchingDeliverable === quickDeliverableAction.action ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Play className="h-3.5 w-3.5" />
+                        )}
+                        {quickDeliverableAction.label}
                       </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => onOpenMaintenanceJob?.()}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.14] bg-[#1e2220] px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:bg-[#272c2a] disabled:opacity-50"
-                      >
-                        Nova manutenção
-                      </button>
-                    </>
-                  ) : (
+                    )}
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() => onOpenMaintenanceJob?.()}
+                      onClick={() => onOpenMaintenanceJob?.(existingMaintenanceJob?.id)}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-4 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-emerald-300 disabled:opacity-50"
                     >
                       <Wrench className="h-3.5 w-3.5" />
-                      Abrir trabalho de manutenção
+                      {existingMaintenanceJob
+                        ? `Abrir ${existingMaintenanceJob.title}`
+                        : "Abrir trabalho de manutenção"}
                     </button>
-                  )}
+                  </div>
+                  <span className="text-[11px] text-zinc-400">
+                    {job.githubRepoFullName ? "Pasta e GitHub já configurados" : "Pasta já configurada"}
+                  </span>
                 </div>
               </section>
             ) : (

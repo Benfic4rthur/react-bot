@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.50] - 2026-12-19
+
+### Changed
+
+- O banner de **Trabalho de criação concluído e aprovado** foi reorganizado com texto em largura total, ícone de concluído, selo **Chat encerrado** e botões em uma linha separada embaixo, removendo o botão redundante **Nova manutenção** (mantendo um único trabalho de manutenção por projeto).
+
 ## [0.91.49] - 2026-12-19
 
 ### Fixed

@@ -6,6 +6,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.91.50",
+    date: "19/12/2026",
+    items: [
+      "Novo visual do banner de Trabalho de criação concluído e aprovado: texto em largura total, selo Chat encerrado, botões alinhados embaixo e remoção do botão Nova manutenção.",
+    ],
+  },
+  {
     version: "0.91.49",
     date: "19/12/2026",
     items: [
