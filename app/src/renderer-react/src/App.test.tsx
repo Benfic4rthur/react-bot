@@ -526,7 +526,7 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
       fireEvent.click(screen.getByRole("button", { name: "Projetos" }));
       expect(await screen.findByRole("region", { name: "Sem projeto" })).toBeInTheDocument();
 
-      const card = await screen.findByTitle("Clique para abrir · Botão direito para excluir ou editar");
+      const card = await screen.findByTitle(/Clique para abrir · Botão direito para arquivar/);
       fireEvent.contextMenu(card);
 
       const deleteOption = await screen.findByRole("menuitem", { name: "Excluir trabalho" });
@@ -835,6 +835,79 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
       await waitFor(() => {
         expect(screen.getByRole("heading", { name: "Glint Atualizado" })).toBeInTheDocument();
       });
+    } finally {
+      await service.dispose();
+    }
+  });
+
+  it("destaca Manutenção e Criação e permite arquivar trabalhos e projetos com regras de restauração", async () => {
+    const glintSample = createSampleFolder("sample-glint");
+    const buscaSample = createSampleFolder("sample-busca-vagas");
+    const { api, providersApi, githubApi, service } = createTestApi([]);
+
+    try {
+      const maintJob = service.createJob();
+      await service.confirmJobStart({
+        jobId: maintJob.job.id,
+        jobKind: "maintenance",
+        title: "Manutenção Glint",
+        folderPath: glintSample,
+        taskDescription: "",
+      });
+      const createJob = service.createJob();
+      await service.confirmJobStart({
+        jobId: createJob.job.id,
+        jobKind: "task",
+        title: "Criar app Busca-vagas",
+        folderPath: buscaSample,
+        taskDescription: "Criar app inicial",
+      });
+      await service.waitForIdle(createJob.job.id);
+
+      render(<App api={api} providersApi={providersApi} githubApi={githubApi} />);
+
+      const main = await screen.findByRole("main");
+      expect(await within(main).findByText("Manutenção Glint")).toBeInTheDocument();
+      expect(within(main).getByText("Criar app Busca-vagas")).toBeInTheDocument();
+      expect(within(main).getByText("Manutenção")).toBeInTheDocument();
+      expect(within(main).getByText("Criação")).toBeInTheDocument();
+
+      fireEvent.contextMenu(within(main).getByText("Manutenção Glint"));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Arquivar trabalho" }));
+
+      expect(within(main).queryByText("Manutenção Glint")).toBeNull();
+      expect(
+        within(screen.getByRole("region", { name: "sample-glint" })).getByText("Manutenção Glint"),
+      ).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("tab", { name: /Trabalhos arquivados \(1\)/ }));
+      expect(within(main).getByText("Manutenção Glint")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("tab", { name: /Trabalhos recentes \(1\)/ }));
+      fireEvent.contextMenu(
+        within(screen.getByRole("region", { name: "sample-busca-vagas" })).getByText("sample-busca-vagas"),
+      );
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Arquivar projeto" }));
+
+      expect(screen.queryByRole("region", { name: "sample-busca-vagas" })).toBeNull();
+      expect(within(main).queryByText("Criar app Busca-vagas")).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: "Arquivados" }));
+      const archivedProjectRegion = await screen.findByRole("region", { name: "sample-busca-vagas" });
+      fireEvent.contextMenu(within(archivedProjectRegion).getByText("sample-busca-vagas"));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Desarquivar projeto" }));
+
+      fireEvent.click(screen.getByRole("button", { name: "Todos" }));
+      expect(await screen.findByRole("region", { name: "sample-busca-vagas" })).toBeInTheDocument();
+      expect(within(main).queryByText("Criar app Busca-vagas")).toBeNull();
+
+      fireEvent.click(screen.getByRole("tab", { name: /Trabalhos arquivados \(2\)/ }));
+      expect(within(main).getByText("Criar app Busca-vagas")).toBeInTheDocument();
+      fireEvent.contextMenu(within(main).getByText("Criar app Busca-vagas"));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Desarquivar trabalho" }));
+
+      fireEvent.click(screen.getByRole("tab", { name: /Trabalhos recentes \(1\)/ }));
+      expect(within(main).getByText("Criar app Busca-vagas")).toBeInTheDocument();
     } finally {
       await service.dispose();
     }

@@ -6,6 +6,16 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.91.48",
+    date: "19/12/2026",
+    items: [
+      "Destaque visual diferenciado entre trabalhos de Manutenção (âmbar) e de Criação (azul) nos cards e na barra lateral.",
+      "Novo arquivamento de trabalhos e projetos pelo botão direito, com abas Trabalhos recentes / Trabalhos arquivados no centro e filtro Arquivados na barra lateral.",
+      "Arquivar um projeto também arquiva os trabalhos dele dos recentes; desarquivar o projeto devolve o projeto sem reenviar os trabalhos para os recentes até você desarquivá-los manualmente.",
+      "Cada etapa em execução agora exibe uma porcentagem estimada de avanço (~XX%) e uma barra de progresso baseada nos passos do plano, marcos concluídos e atividade da etapa.",
+    ],
+  },
+  {
     version: "0.91.47",
     date: "19/12/2026",
     items: [

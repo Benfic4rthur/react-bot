@@ -6,6 +6,15 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.48] - 2026-12-19
+
+### Added
+
+- Os cards e itens da barra lateral agora destacam visualmente a diferença entre **Manutenção** (âmbar) e **Criação** (azul).
+- Agora é possível arquivar e desarquivar trabalhos pelo botão direito (com abas **Trabalhos recentes** e **Trabalhos arquivados** no centro, mantendo os trabalhos arquivados clicáveis dentro do projeto na barra lateral).
+- Também é possível arquivar e desarquivar projetos pelo botão direito na barra lateral, com a nova aba **Arquivados** abaixo da busca: arquivar um projeto arquiva seus trabalhos dos recentes junto, e desarquivar devolve o projeto mantendo os trabalhos em **Trabalhos arquivados** até você desarquivá-los individualmente.
+- Durante a execução de qualquer etapa, a barra de status do agente agora mostra uma **porcentagem estimada de progresso (`~XX%`)** e uma barra visual baseada nos passos internos do plano, marcos concluídos, atividade e tempo decorrido.
+
 ## [0.91.47] - 2026-12-19
 
 ### Fixed

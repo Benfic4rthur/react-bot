@@ -1375,7 +1375,13 @@ export function JobWorkspacePage({
                   <AgentCrewStatus
                     assignments={job.roleAssignments}
                     activeActor={job.status === "running" ? actorForStage(job.currentStage, job.roleAssignments) : null}
+                    activeStage={job.status === "running" ? job.currentStage : null}
                     activeStageLabel={stageLabel(job.currentStage)}
+                    stageStartedAt={
+                      job.status === "running"
+                        ? (stageRuns.findLast((run) => run.status === "running")?.startedAt ?? null)
+                        : null
+                    }
                     waitingFor={isAwaitingApproval || isAwaitingPlanApproval ? "approval" : "request"}
                     progress={job.status === "running" ? requestProgress(detail) : null}
                     liveActivity={job.status === "running" ? (detail.liveActivity ?? null) : null}
@@ -2002,33 +2008,95 @@ const STAGE_STATE_LABELS: Record<"done" | "active" | "interrupted" | "pending", 
   pending: "a fazer",
 };
 
+const EXPECTED_STAGE_SECONDS: Readonly<Record<JobStageId, number>> = {
+  gpt_plan: 90,
+  claude_implement: 420,
+  antigravity_review: 180,
+  gpt_evaluate: 60,
+  user_approval: 60,
+};
+
+function estimateStageProgress(
+  stage: JobStageId | null,
+  stageStartedAt: string | null,
+  liveActivity: JobDetail["liveActivity"],
+  tokens: number,
+  nowMs: number,
+): { percent: number; hint: string } {
+  const expected = stage ? EXPECTED_STAGE_SECONDS[stage] : 180;
+  const startedMs = stageStartedAt ? Date.parse(stageStartedAt) : Number.NaN;
+  const elapsedSec = Number.isFinite(startedMs) ? Math.max(0, (nowMs - startedMs) / 1_000) : 0;
+  const timeCurve = Math.round(5 + 77 * (1 - Math.exp(-elapsedSec / expected)));
+  const tokenBoost = tokens > 0 ? Math.min(10, Math.round(Math.log10(tokens + 1) * 2)) : 0;
+  const fallbackPercent = Math.min(90, Math.max(5, timeCurve + tokenBoost));
+  const reported = liveActivity?.progressPercent;
+  if (typeof reported === "number" && Number.isFinite(reported)) {
+    const blended = Math.min(96, Math.max(reported, Math.min(reported + 6, fallbackPercent)));
+    return {
+      percent: blended,
+      hint: liveActivity?.progressHint
+        ? `Estimativa baseada em: ${liveActivity.progressHint}`
+        : "Estimativa baseada nos marcos já concluídos nesta etapa",
+    };
+  }
+  return {
+    percent: fallbackPercent,
+    hint: "Estimativa baseada no tempo decorrido e na atividade desta etapa",
+  };
+}
+
 function AgentCrewStatus({
   assignments,
   activeActor,
+  activeStage,
   activeStageLabel,
+  stageStartedAt,
   waitingFor,
   progress,
   liveActivity,
 }: {
   assignments: JobDetail["job"]["roleAssignments"];
   activeActor: ReturnType<typeof actorForStage> | null;
+  activeStage: JobStageId | null;
   activeStageLabel: string;
+  stageStartedAt: string | null;
   waitingFor: "approval" | "request";
   progress: RequestProgress | null;
   liveActivity: JobDetail["liveActivity"];
 }) {
   const [expandedUpdates, setExpandedUpdates] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const stagePeakRef = useRef<{ key: string; percent: number }>({ key: "", percent: 0 });
   const crew = [...new Set([assignments.plan, assignments.implement, assignments.review, assignments.evaluate])];
   const working = activeActor !== null && activeActor !== "user";
   const previousUpdates =
     liveActivity && liveActivity.updates.length > 1 ? liveActivity.updates.slice(0, -1).reverse() : [];
+
+  useEffect(() => {
+    if (!working) return;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 2_000);
+    return () => window.clearInterval(timer);
+  }, [working]);
+
+  let stageEstimate: { percent: number; hint: string } | null = null;
+  if (working) {
+    const raw = estimateStageProgress(activeStage, stageStartedAt, liveActivity, progress?.tokens ?? 0, nowMs);
+    const stageKey = `${activeStage ?? ""}:${stageStartedAt ?? ""}`;
+    if (stagePeakRef.current.key !== stageKey) {
+      stagePeakRef.current = { key: stageKey, percent: raw.percent };
+    } else if (raw.percent > stagePeakRef.current.percent) {
+      stagePeakRef.current = { key: stageKey, percent: raw.percent };
+    }
+    stageEstimate = { percent: stagePeakRef.current.percent, hint: raw.hint };
+  }
+
   return (
     <div
       role="status"
       aria-label="Estado dos agentes"
       className={`mx-auto mb-2 max-w-3xl rounded-xl border px-3 py-2 text-xs ${working ? "border-blue-400/30 bg-blue-500/[0.06]" : "border-white/[0.07] bg-[#16171b]"}`}
     >
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <div className="flex items-end gap-1.5">
           {crew.map((agent) => (
             <AgentAvatar
@@ -2048,8 +2116,37 @@ function AgentCrewStatus({
               ? "Agentes em repouso · aguardando sua decisão"
               : "Agentes em repouso · aguardando seu próximo pedido"}
         </span>
+        {working && stageEstimate && (
+          <span
+            title={stageEstimate.hint}
+            className="rounded-full border border-teal-400/30 bg-teal-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-teal-200"
+          >
+            ~{stageEstimate.percent}%
+          </span>
+        )}
         {working && progress && <RequestProgressNote progress={progress} />}
       </div>
+      {working && stageEstimate && (
+        <div className="mt-2 flex items-center gap-2">
+          <div
+            role="progressbar"
+            aria-label={`Progresso estimado de ${activeStageLabel}`}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={stageEstimate.percent}
+            title={stageEstimate.hint}
+            className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-white/[0.08]"
+          >
+            <div
+              style={{ width: `${stageEstimate.percent}%` }}
+              className="h-full rounded-full bg-gradient-to-r from-sky-400 to-teal-300 transition-all duration-700"
+            />
+          </div>
+          {liveActivity?.progressHint && (
+            <span className="shrink-0 text-[10px] text-blue-200/75">{liveActivity.progressHint}</span>
+          )}
+        </div>
+      )}
       {working && liveActivity?.summary && (
         <div className="mt-2 border-t border-blue-400/15 pt-2">
           <div className="flex items-start justify-between gap-2">

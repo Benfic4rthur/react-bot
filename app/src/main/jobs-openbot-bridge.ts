@@ -141,6 +141,54 @@ function readRuntimeContextTokens(snapshot: AgentRuntimeSnapshot | null, agentId
   return best;
 }
 
+function readRuntimePlanStep(
+  snapshot: AgentRuntimeSnapshot | null,
+  agentId: string,
+): { current: number; total: number } | null {
+  if (!snapshot?.planSteps) return null;
+  const entry = snapshot.planSteps.find((step) => step.agentId === agentId && step.total > 0);
+  return entry ? { current: entry.current, total: entry.total } : null;
+}
+
+function estimateActivityProgress(
+  planStep: { current: number; total: number } | null,
+  updates: readonly string[],
+  summary: string,
+): { progressPercent: number | null; progressHint: string | null } {
+  if (planStep && planStep.total > 0) {
+    const ratio = Math.min(1, Math.max(0, planStep.current / planStep.total));
+    const percent = Math.min(95, Math.max(10, Math.round(ratio * 92)));
+    return {
+      progressPercent: percent,
+      progressHint: `Etapa interna ${planStep.current} de ${planStep.total}`,
+    };
+  }
+  const checklistDone = (summary.match(/\[[xX]\]/gu) ?? []).length;
+  const checklistOpen = (summary.match(/\[\s\]/gu) ?? []).length;
+  const checklistTotal = checklistDone + checklistOpen;
+  if (checklistTotal > 0) {
+    const percent = Math.min(94, Math.max(10, Math.round((checklistDone / checklistTotal) * 90)));
+    return {
+      progressPercent: percent,
+      progressHint: `${checklistDone} de ${checklistTotal} itens concluídos`,
+    };
+  }
+  if (/\b(?:veredicto|decis[ãa]o|pronto para aprova[çc][ãa]o|parecer final|todos os \d+ testes)\b/iu.test(summary)) {
+    return {
+      progressPercent: 92,
+      progressHint: "Fechando resumo final da etapa",
+    };
+  }
+  if (updates.length > 0) {
+    const percent = Math.min(86, 18 + updates.length * 14);
+    return {
+      progressPercent: percent,
+      progressHint: `${updates.length} ${updates.length === 1 ? "marco concluído" : "marcos concluídos"}`,
+    };
+  }
+  return { progressPercent: null, progressHint: null };
+}
+
 function readRuntimeWorkText(snapshot: AgentRuntimeSnapshot | null, agentId: string): string {
   if (!snapshot) return "";
   const item = snapshot.work.find(
@@ -666,6 +714,7 @@ export function createOpenBotLiveBridge(
       let markObservedActivity = () => {};
       let observedContextTokens = 0;
       let latestProgressText = "";
+      let observedPlanStep: { current: number; total: number } | null = null;
       const activeAgentId = agentId;
 
       const updateRuntimeMetrics = (snapshot: AgentRuntimeSnapshot | null) => {
@@ -673,6 +722,8 @@ export function createOpenBotLiveBridge(
         if (tokens > observedContextTokens) observedContextTokens = tokens;
         const workText = readRuntimeWorkText(snapshot, activeAgentId);
         if (workText) latestProgressText = workText;
+        const planStep = readRuntimePlanStep(snapshot, activeAgentId);
+        if (planStep) observedPlanStep = planStep;
       };
 
       const turnPromise = new Promise<TurnOutcome>((resolveTurn, rejectTurn) => {
@@ -892,13 +943,16 @@ export function createOpenBotLiveBridge(
               lastFootprint = extracted.footprint;
               markObservedActivity();
             }
-            const signature = `${extracted.summary}\u0000${extracted.updates.join("\u0001")}`;
-            if (extracted.summary && signature !== lastActivitySignature) {
+            const estimate = estimateActivityProgress(observedPlanStep, extracted.updates, extracted.summary);
+            const signature = `${extracted.summary}\u0000${extracted.updates.join("\u0001")}\u0000${estimate.progressPercent ?? ""}`;
+            if ((extracted.summary || estimate.progressPercent !== null) && signature !== lastActivitySignature) {
               lastActivitySignature = signature;
               input.onActivity?.({
-                summary: extracted.summary,
+                summary: extracted.summary || estimate.progressHint || "",
                 updates: extracted.updates,
                 updatedAt: new Date().toISOString(),
+                progressPercent: estimate.progressPercent,
+                progressHint: estimate.progressHint,
               });
             }
           })

@@ -1047,6 +1047,8 @@ export interface JobLiveActivity {
   summary: string;
   updates: string[];
   updatedAt: string;
+  progressPercent?: number | null;
+  progressHint?: string | null;
 }
 
 export function addTurnUsage(total: JobTurnUsage | null, next: JobTurnUsage): JobTurnUsage {

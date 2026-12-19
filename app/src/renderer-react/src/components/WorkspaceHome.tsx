@@ -7,6 +7,8 @@ import type {
   ReactBotUpdateState,
 } from "@openbot/contracts/ipc-jobs";
 import {
+  Archive,
+  ArchiveRestore,
   ArrowRight,
   ChevronDown,
   ChevronRight,
@@ -17,7 +19,9 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Sparkles,
   Trash2,
+  Wrench,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { GitHubConnectorRepository, GitHubConnectorStatus } from "../lib/github-api";
@@ -73,7 +77,11 @@ interface WorkspaceHomeProps {
   onRefresh: () => void;
 }
 
-type JobFilterTab = "all" | "active" | "approval";
+type JobFilterTab = "all" | "active" | "approval" | "archived";
+type CenterJobsTab = "recent" | "archived";
+type HomeContextMenu =
+  | { kind: "job"; job: JobSummary; x: number; y: number }
+  | { kind: "project"; project: JobProjectSummary; x: number; y: number };
 
 export function WorkspaceHome({
   projects,
@@ -102,17 +110,58 @@ export function WorkspaceHome({
 }: WorkspaceHomeProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [filterTab, setFilterTab] = useState<JobFilterTab>("all");
-  const [contextMenu, setContextMenu] = useState<{ job: JobSummary; x: number; y: number } | null>(null);
+  const [centerTab, setCenterTab] = useState<CenterJobsTab>("recent");
+  const [contextMenu, setContextMenu] = useState<HomeContextMenu | null>(null);
   const [pendingRenameJob, setPendingRenameJob] = useState<JobSummary | null>(null);
   const [pendingDeleteJob, setPendingDeleteJob] = useState<JobSummary | null>(null);
   const [showProjectAgents, setShowProjectAgents] = useState(false);
   const [quotaExpanded, setQuotaExpanded] = useState(() => readStoredBoolean(QUOTA_EXPANDED_STORAGE_KEY, false));
+  const [archivedJobIds, setArchivedJobIds] = useState<ReadonlySet<string>>(() =>
+    readStoredStringSet(ARCHIVED_JOBS_STORAGE_KEY),
+  );
+  const [archivedProjectIds, setArchivedProjectIds] = useState<ReadonlySet<string>>(() =>
+    readStoredStringSet(ARCHIVED_PROJECTS_STORAGE_KEY),
+  );
 
   function toggleQuotaExpanded() {
     setQuotaExpanded((current) => {
       writeStoredBoolean(QUOTA_EXPANDED_STORAGE_KEY, !current);
       return !current;
     });
+  }
+
+  function setJobArchived(jobId: string, archived: boolean) {
+    setArchivedJobIds((current) => {
+      const next = new Set(current);
+      if (archived) next.add(jobId);
+      else next.delete(jobId);
+      writeStoredStringSet(ARCHIVED_JOBS_STORAGE_KEY, next);
+      return next;
+    });
+  }
+
+  function setProjectArchived(projectId: string, archived: boolean) {
+    setArchivedProjectIds((current) => {
+      const next = new Set(current);
+      if (archived) next.add(projectId);
+      else next.delete(projectId);
+      writeStoredStringSet(ARCHIVED_PROJECTS_STORAGE_KEY, next);
+      return next;
+    });
+    if (archived) {
+      const projectJobIds = jobs.filter((job) => job.projectId === projectId).map((job) => job.id);
+      if (projectJobIds.length > 0) {
+        setArchivedJobIds((current) => {
+          const next = new Set(current);
+          for (const id of projectJobIds) next.add(id);
+          writeStoredStringSet(ARCHIVED_JOBS_STORAGE_KEY, next);
+          return next;
+        });
+      }
+      if (selectedProjectId === projectId) {
+        onSelectProject(null);
+      }
+    }
   }
 
   useEffect(() => {
@@ -132,9 +181,17 @@ export function WorkspaceHome({
   function openJobContextMenu(event: React.MouseEvent, job: JobSummary) {
     event.preventDefault();
     event.stopPropagation();
-    const x = Math.min(event.clientX, window.innerWidth - 210);
-    const y = Math.min(event.clientY, window.innerHeight - 120);
-    setContextMenu({ job, x: Math.max(8, x), y: Math.max(8, y) });
+    const x = Math.min(event.clientX, window.innerWidth - 220);
+    const y = Math.min(event.clientY, window.innerHeight - 170);
+    setContextMenu({ kind: "job", job, x: Math.max(8, x), y: Math.max(8, y) });
+  }
+
+  function openProjectContextMenu(event: React.MouseEvent, project: JobProjectSummary) {
+    event.preventDefault();
+    event.stopPropagation();
+    const x = Math.min(event.clientX, window.innerWidth - 220);
+    const y = Math.min(event.clientY, window.innerHeight - 130);
+    setContextMenu({ kind: "project", project, x: Math.max(8, x), y: Math.max(8, y) });
   }
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -142,16 +199,10 @@ export function WorkspaceHome({
     ? (projects.find((project) => project.id === selectedProjectId) ?? null)
     : null;
 
-  const filteredProjects = normalizedQuery
-    ? projects.filter(
-        (project) =>
-          project.name.toLowerCase().includes(normalizedQuery) ||
-          project.folderPath.toLowerCase().includes(normalizedQuery),
-      )
-    : projects;
+  const isJobArchived = (job: JobSummary): boolean =>
+    archivedJobIds.has(job.id) || (job.projectId !== null && archivedProjectIds.has(job.projectId));
 
-  const visibleJobs = jobs.filter((job) => {
-    if (selectedProjectId && job.projectId !== selectedProjectId) return false;
+  const matchesSearchAndStatus = (job: JobSummary): boolean => {
     if (filterTab === "active") {
       if (job.status === "approved" || job.status === "completed" || job.status === "cancelled") return false;
     }
@@ -163,7 +214,30 @@ export function WorkspaceHome({
       if (!hay.includes(normalizedQuery)) return false;
     }
     return true;
+  };
+
+  const filteredProjects = projects.filter((project) => {
+    const projectArchived = archivedProjectIds.has(project.id);
+    if (filterTab === "archived") {
+      const hasArchivedJobs = jobs.some((job) => job.projectId === project.id && archivedJobIds.has(job.id));
+      if (!projectArchived && !hasArchivedJobs) return false;
+    } else if (projectArchived) {
+      return false;
+    }
+    if (!normalizedQuery) return true;
+    return (
+      project.name.toLowerCase().includes(normalizedQuery) || project.folderPath.toLowerCase().includes(normalizedQuery)
+    );
   });
+
+  const scopedJobs = jobs.filter((job) => {
+    if (selectedProjectId && job.projectId !== selectedProjectId) return false;
+    return matchesSearchAndStatus(job);
+  });
+
+  const recentJobs = scopedJobs.filter((job) => !isJobArchived(job));
+  const archivedJobs = scopedJobs.filter((job) => isJobArchived(job));
+  const shownCenterJobs = centerTab === "archived" ? archivedJobs : recentJobs;
 
   const activeProviderIds = new Set<string>(
     jobs
@@ -190,17 +264,9 @@ export function WorkspaceHome({
   }
 
   const treeJobs = jobs.filter((job) => {
-    if (
-      filterTab === "active" &&
-      (job.status === "approved" || job.status === "completed" || job.status === "cancelled")
-    )
-      return false;
-    if (filterTab === "approval" && job.status !== "awaiting_approval" && job.status !== "awaiting_plan_approval")
-      return false;
-    if (normalizedQuery) {
-      const hay =
-        `${job.title} ${job.projectName ?? ""} ${job.projectPath ?? ""} ${job.lastEventPreview ?? ""}`.toLowerCase();
-      if (!hay.includes(normalizedQuery)) return false;
+    if (!matchesSearchAndStatus(job)) return false;
+    if (filterTab === "archived") {
+      return isJobArchived(job);
     }
     return true;
   });
@@ -210,6 +276,8 @@ export function WorkspaceHome({
   function renderJobRow(job: JobSummary) {
     const status = STATUS_META[job.status];
     const stageActor = actorForStage(job.currentStage, job.roleAssignments);
+    const jobArchived = isJobArchived(job);
+    const isMaintenance = job.jobKind === "maintenance";
     return (
       <button
         key={job.id}
@@ -224,7 +292,24 @@ export function WorkspaceHome({
           size={18}
           mood={job.status === "running" || job.githubPublishStatus === "publishing" ? "working" : "idle"}
         />
-        <span className="min-w-0 flex-1 truncate text-xs text-zinc-300 group-hover:text-white">{job.title}</span>
+        <span
+          className={`min-w-0 flex-1 truncate text-xs ${jobArchived ? "text-zinc-500 group-hover:text-zinc-200" : "text-zinc-300 group-hover:text-white"}`}
+        >
+          {job.title}
+        </span>
+        {jobArchived && (
+          <span title="Arquivado dos recentes" className="shrink-0 text-zinc-500">
+            <Archive className="h-3 w-3" />
+          </span>
+        )}
+        <span
+          title={isMaintenance ? "Manutenção" : "Criação"}
+          className={`shrink-0 rounded px-1 py-0.5 text-[9px] font-medium ${
+            isMaintenance ? "bg-amber-500/15 text-amber-300" : "bg-sky-500/15 text-sky-300"
+          }`}
+        >
+          {isMaintenance ? "Manut." : "Criação"}
+        </span>
         <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${status.dotClass}`} title={status.label} />
       </button>
     );
@@ -255,19 +340,27 @@ export function WorkspaceHome({
           </button>
         </div>
 
-        <div className="flex items-center gap-1 px-3.5 pb-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-1 px-3.5 pb-2.5 text-xs">
           {(
             [
               { id: "all", label: "Todos" },
               { id: "active", label: "Ativos" },
               { id: "approval", label: "Aprovação" },
+              { id: "archived", label: "Arquivados" },
             ] as const
           ).map((tab) => (
             <button
               key={tab.id}
               type="button"
-              onClick={() => setFilterTab(tab.id)}
-              className={`rounded-lg px-2.5 py-1 font-medium transition ${
+              onClick={() => {
+                setFilterTab(tab.id);
+                if (tab.id === "archived") {
+                  setCenterTab("archived");
+                } else if (centerTab === "archived") {
+                  setCenterTab("recent");
+                }
+              }}
+              className={`rounded-lg px-2 py-1 font-medium transition ${
                 filterTab === tab.id
                   ? "bg-white/[0.11] text-zinc-100"
                   : "text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-200"
@@ -280,7 +373,9 @@ export function WorkspaceHome({
 
         <div className="flex-1 space-y-0.5 overflow-y-auto px-2.5 pb-4">
           <div className="flex items-center justify-between px-2 pt-1 pb-1.5 text-[11px] font-medium text-zinc-500">
-            <span>Projetos ({filteredProjects.length})</span>
+            <span>
+              {filterTab === "archived" ? "Arquivados" : "Projetos"} ({filteredProjects.length})
+            </span>
             {selectedProjectId !== null && (
               <button
                 type="button"
@@ -294,12 +389,15 @@ export function WorkspaceHome({
 
           {filteredProjects.length === 0 && orphanJobs.length === 0 ? (
             <p className="px-3 py-2 text-xs leading-relaxed text-zinc-500">
-              Escolha a pasta de um projeto ao criar um trabalho para ele aparecer agrupado aqui.
+              {filterTab === "archived"
+                ? "Nenhum projeto ou trabalho arquivado."
+                : "Escolha a pasta de um projeto ao criar um trabalho para ele aparecer agrupado aqui."}
             </p>
           ) : (
             filteredProjects.map((project) => {
               const active = selectedProjectId === project.id;
               const expanded = !collapsedProjectIds.has(project.id);
+              const projectArchived = archivedProjectIds.has(project.id);
               const projectJobs = treeJobs.filter((job) => job.projectId === project.id);
               return (
                 <section key={project.id} aria-label={project.name} className="rounded-xl">
@@ -320,16 +418,24 @@ export function WorkspaceHome({
                     <button
                       type="button"
                       onClick={() => onSelectProject(project.id)}
-                      title={project.folderPath}
+                      onContextMenu={(event) => openProjectContextMenu(event, project)}
+                      title={`${project.folderPath} · Botão direito para arquivar`}
                       className="flex min-w-0 flex-1 items-center gap-2 py-1.5 text-left"
                     >
                       <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#23262e] text-[10px] font-semibold text-blue-300">
                         {project.name.slice(0, 2).toUpperCase()}
                       </span>
-                      <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-zinc-100">
+                      <span
+                        className={`min-w-0 flex-1 truncate text-[13px] font-medium ${projectArchived ? "text-zinc-400" : "text-zinc-100"}`}
+                      >
                         {project.name}
                       </span>
-                      {project.awaitingApprovalCount > 0 && (
+                      {projectArchived && (
+                        <span className="rounded-md border border-white/[0.08] bg-white/[0.04] px-1.5 py-0.5 text-[10px] font-medium text-zinc-400">
+                          Arq.
+                        </span>
+                      )}
+                      {project.awaitingApprovalCount > 0 && !projectArchived && (
                         <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-200">
                           {project.awaitingApprovalCount}
                         </span>
@@ -590,7 +696,7 @@ export function WorkspaceHome({
               </section>
             </div>
 
-            {visibleJobs.length === 0 ? (
+            {recentJobs.length === 0 && archivedJobs.length === 0 ? (
               <section className="rounded-2xl border border-white/[0.08] bg-[#16171b] p-8">
                 <div className="flex flex-col items-start gap-6 md:flex-row md:items-center md:justify-between">
                   <div className="flex items-start gap-4">
@@ -646,77 +752,145 @@ export function WorkspaceHome({
               </section>
             ) : (
               <section className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-medium text-zinc-300">
-                    {selectedProject ? `Trabalhos em ${selectedProject.name}` : "Trabalhos recentes"} (
-                    {visibleJobs.length})
-                  </h2>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5" role="tablist" aria-label="Lista de trabalhos">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={centerTab === "recent"}
+                      onClick={() => setCenterTab("recent")}
+                      className={`rounded-xl px-3 py-1.5 text-sm font-medium transition ${
+                        centerTab === "recent"
+                          ? "bg-white/[0.1] text-zinc-100"
+                          : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
+                      }`}
+                    >
+                      {selectedProject ? `Trabalhos em ${selectedProject.name}` : "Trabalhos recentes"} (
+                      {recentJobs.length})
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={centerTab === "archived"}
+                      onClick={() => setCenterTab("archived")}
+                      className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-sm font-medium transition ${
+                        centerTab === "archived"
+                          ? "bg-white/[0.1] text-zinc-100"
+                          : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
+                      }`}
+                    >
+                      <Archive className="h-3.5 w-3.5" />
+                      Trabalhos arquivados ({archivedJobs.length})
+                    </button>
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-                  {visibleJobs.map((job) => {
-                    const status = STATUS_META[job.status];
-                    const stageActor = actorForStage(job.currentStage, job.roleAssignments);
+                {shownCenterJobs.length === 0 ? (
+                  <div className="rounded-2xl border border-white/[0.07] bg-[#16171b] p-6 text-center text-xs text-zinc-400">
+                    {centerTab === "archived" ? (
+                      <p>Nenhum trabalho arquivado. Clique com o botão direito em um trabalho para arquivá-lo.</p>
+                    ) : (
+                      <div className="flex flex-col items-center gap-3">
+                        <p>Todos os trabalhos visíveis estão arquivados.</p>
+                        <button
+                          type="button"
+                          onClick={() => setCenterTab("archived")}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.05] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.1]"
+                        >
+                          <Archive className="h-3.5 w-3.5" />
+                          Ver trabalhos arquivados ({archivedJobs.length})
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                    {shownCenterJobs.map((job) => {
+                      const status = STATUS_META[job.status];
+                      const stageActor = actorForStage(job.currentStage, job.roleAssignments);
+                      const isMaintenance = job.jobKind === "maintenance";
+                      const jobArchived = isJobArchived(job);
 
-                    return (
-                      <button
-                        key={job.id}
-                        type="button"
-                        onClick={() => onOpenJob(job.id)}
-                        onContextMenu={(event) => openJobContextMenu(event, job)}
-                        title="Clique para abrir · Botão direito para excluir ou editar"
-                        className="group flex flex-col rounded-2xl border border-white/[0.07] bg-[#16171b] p-3.5 text-left transition hover:border-white/[0.16] hover:bg-[#1a1c21]"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/[0.05] px-2.5 py-1 text-xs font-medium text-zinc-200">
-                            <Folder className="h-3.5 w-3.5 text-blue-300" />
-                            {job.projectName ?? "Pasta pendente"}
-                          </span>
-                          <span
-                            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${status.badgeClass}`}
-                          >
-                            <span className={`h-1.5 w-1.5 rounded-full ${status.dotClass}`} />
-                            {status.label}
-                          </span>
-                        </div>
+                      return (
+                        <button
+                          key={job.id}
+                          type="button"
+                          onClick={() => onOpenJob(job.id)}
+                          onContextMenu={(event) => openJobContextMenu(event, job)}
+                          title="Clique para abrir · Botão direito para arquivar, renomear ou excluir"
+                          className={`group flex flex-col rounded-2xl border bg-[#16171b] p-3.5 text-left transition hover:bg-[#1a1c21] ${
+                            isMaintenance
+                              ? "border-amber-400/20 border-l-2 border-l-amber-400/70 hover:border-amber-400/40"
+                              : "border-sky-400/20 border-l-2 border-l-sky-400/70 hover:border-sky-400/40"
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                                  isMaintenance
+                                    ? "border-amber-400/35 bg-amber-500/15 text-amber-200"
+                                    : "border-sky-400/35 bg-sky-500/15 text-sky-200"
+                                }`}
+                              >
+                                {isMaintenance ? (
+                                  <Wrench className="h-2.5 w-2.5" />
+                                ) : (
+                                  <Sparkles className="h-2.5 w-2.5" />
+                                )}
+                                {isMaintenance ? "Manutenção" : "Criação"}
+                              </span>
+                              <span className="inline-flex items-center gap-1 rounded-lg bg-white/[0.05] px-2 py-0.5 text-[11px] font-medium text-zinc-200">
+                                <Folder className="h-3 w-3 text-blue-300" />
+                                {job.projectName ?? "Pasta pendente"}
+                              </span>
+                            </div>
+                            <span
+                              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${status.badgeClass}`}
+                            >
+                              <span className={`h-1.5 w-1.5 rounded-full ${status.dotClass}`} />
+                              {status.label}
+                            </span>
+                          </div>
 
-                        <h3 className="mt-3 line-clamp-2 text-sm font-medium text-zinc-100 group-hover:text-white">
-                          {job.title}
-                        </h3>
+                          <h3 className="mt-3 line-clamp-2 text-sm font-medium text-zinc-100 group-hover:text-white">
+                            {job.title}
+                          </h3>
 
-                        {job.projectPath && (
-                          <p className="mt-1 truncate font-mono text-[11px] text-zinc-500" title={job.projectPath}>
-                            {job.projectPath}
-                          </p>
-                        )}
+                          {job.projectPath && (
+                            <p className="mt-1 truncate font-mono text-[11px] text-zinc-500" title={job.projectPath}>
+                              {job.projectPath}
+                            </p>
+                          )}
 
-                        {job.lastEventPreview && (
-                          <p className="mt-2.5 line-clamp-2 text-xs text-zinc-400">{job.lastEventPreview}</p>
-                        )}
+                          {job.lastEventPreview && (
+                            <p className="mt-2.5 line-clamp-2 text-xs text-zinc-400">{job.lastEventPreview}</p>
+                          )}
 
-                        <div className="mt-auto flex items-center justify-between gap-3 pt-4 text-xs text-zinc-500">
-                          <span className="inline-flex items-center gap-2">
-                            <AgentAvatar
-                              agent={stageActor}
-                              size={20}
-                              mood={
-                                job.status === "running" || job.githubPublishStatus === "publishing"
-                                  ? "working"
-                                  : "idle"
-                              }
-                            />
-                            <Clock className="h-3 w-3" />
-                            {formatShortTime(job.updatedAt)} · {stageLabel(job.currentStage)}
-                          </span>
-                          <span className="inline-flex items-center gap-1 font-medium text-zinc-300 group-hover:text-white">
-                            Abrir
-                            <ArrowRight className="h-3.5 w-3.5" />
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
+                          <div className="mt-auto flex items-center justify-between gap-3 pt-4 text-xs text-zinc-500">
+                            <span className="inline-flex items-center gap-2">
+                              <AgentAvatar
+                                agent={stageActor}
+                                size={20}
+                                mood={
+                                  job.status === "running" || job.githubPublishStatus === "publishing"
+                                    ? "working"
+                                    : "idle"
+                                }
+                              />
+                              <Clock className="h-3 w-3" />
+                              {formatShortTime(job.updatedAt)} · {stageLabel(job.currentStage)}
+                            </span>
+                            <span className="inline-flex items-center gap-1 font-medium text-zinc-300 group-hover:text-white">
+                              {jobArchived ? "Abrir (arq.)" : "Abrir"}
+                              <ArrowRight className="h-3.5 w-3.5" />
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </section>
             )}
           </div>
@@ -727,52 +901,118 @@ export function WorkspaceHome({
         <div
           role="menu"
           style={{ left: contextMenu.x, top: contextMenu.y }}
-          className="fixed z-50 w-48 rounded-xl border border-white/[0.12] bg-[#181a1f] p-1.5 shadow-2xl"
+          className="fixed z-50 w-52 rounded-xl border border-white/[0.12] bg-[#181a1f] p-1.5 shadow-2xl"
           onClick={(event) => event.stopPropagation()}
           onKeyDown={(event) => {
             if (event.key === "Escape") setContextMenu(null);
           }}
         >
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              const target = contextMenu.job;
-              setContextMenu(null);
-              onOpenJob(target.id);
-            }}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-zinc-200 transition hover:bg-white/[0.08]"
-          >
-            <ArrowRight className="h-3.5 w-3.5 text-zinc-400" />
-            Abrir / Configurar
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              const target = contextMenu.job;
-              setContextMenu(null);
-              setPendingRenameJob(target);
-            }}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-zinc-200 transition hover:bg-white/[0.08]"
-          >
-            <Pencil className="h-3.5 w-3.5 text-zinc-400" />
-            Renomear trabalho
-          </button>
-          <div className="my-1 h-px bg-white/[0.07]" />
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              const target = contextMenu.job;
-              setContextMenu(null);
-              setPendingDeleteJob(target);
-            }}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-rose-300 transition hover:bg-rose-500/15"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            Excluir trabalho
-          </button>
+          {contextMenu.kind === "job" ? (
+            <>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const target = contextMenu.job;
+                  setContextMenu(null);
+                  onOpenJob(target.id);
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-zinc-200 transition hover:bg-white/[0.08]"
+              >
+                <ArrowRight className="h-3.5 w-3.5 text-zinc-400" />
+                Abrir / Configurar
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const target = contextMenu.job;
+                  setContextMenu(null);
+                  setPendingRenameJob(target);
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-zinc-200 transition hover:bg-white/[0.08]"
+              >
+                <Pencil className="h-3.5 w-3.5 text-zinc-400" />
+                Renomear trabalho
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const target = contextMenu.job;
+                  const currentlyArchived = isJobArchived(target);
+                  setContextMenu(null);
+                  setJobArchived(target.id, !currentlyArchived);
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-zinc-200 transition hover:bg-white/[0.08]"
+              >
+                {isJobArchived(contextMenu.job) ? (
+                  <>
+                    <ArchiveRestore className="h-3.5 w-3.5 text-zinc-400" />
+                    Desarquivar trabalho
+                  </>
+                ) : (
+                  <>
+                    <Archive className="h-3.5 w-3.5 text-zinc-400" />
+                    Arquivar trabalho
+                  </>
+                )}
+              </button>
+              <div className="my-1 h-px bg-white/[0.07]" />
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const target = contextMenu.job;
+                  setContextMenu(null);
+                  setPendingDeleteJob(target);
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-rose-300 transition hover:bg-rose-500/15"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Excluir trabalho
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const target = contextMenu.project;
+                  setContextMenu(null);
+                  onCreateJob(target.id);
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-zinc-200 transition hover:bg-white/[0.08]"
+              >
+                <Plus className="h-3.5 w-3.5 text-zinc-400" />
+                Novo trabalho
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const target = contextMenu.project;
+                  const currentlyArchived = archivedProjectIds.has(target.id);
+                  setContextMenu(null);
+                  setProjectArchived(target.id, !currentlyArchived);
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-zinc-200 transition hover:bg-white/[0.08]"
+              >
+                {archivedProjectIds.has(contextMenu.project.id) ? (
+                  <>
+                    <ArchiveRestore className="h-3.5 w-3.5 text-zinc-400" />
+                    Desarquivar projeto
+                  </>
+                ) : (
+                  <>
+                    <Archive className="h-3.5 w-3.5 text-zinc-400" />
+                    Arquivar projeto
+                  </>
+                )}
+              </button>
+            </>
+          )}
         </div>
       )}
 
@@ -801,6 +1041,8 @@ export function WorkspaceHome({
 
 const QUOTA_EXPANDED_STORAGE_KEY = "reactbot.homeQuotaExpanded";
 const COLLAPSED_PROJECTS_STORAGE_KEY = "reactbot.homeCollapsedProjects";
+const ARCHIVED_JOBS_STORAGE_KEY = "reactbot.homeArchivedJobs";
+const ARCHIVED_PROJECTS_STORAGE_KEY = "reactbot.homeArchivedProjects";
 
 function readStoredBoolean(key: string, fallback: boolean): boolean {
   try {

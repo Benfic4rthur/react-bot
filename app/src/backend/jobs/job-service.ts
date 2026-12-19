@@ -315,12 +315,19 @@ export class JobService {
         if (!run || this.#disposed) return;
         const summary = activity.summary.trim();
         const updates = activity.updates.map((item) => item.trim()).filter((item) => item.length > 0);
-        if (!summary && updates.length === 0) return;
+        const progressPercent =
+          typeof activity.progressPercent === "number" && Number.isFinite(activity.progressPercent)
+            ? Math.max(0, Math.min(99, Math.round(activity.progressPercent)))
+            : null;
+        const progressHint = activity.progressHint?.trim() || null;
+        if (!summary && updates.length === 0 && progressPercent === null) return;
         const previous = this.#liveActivity.get(jobId);
         const unchanged =
           previous !== undefined &&
           previous.stage === run.stage &&
           previous.summary === summary &&
+          (previous.progressPercent ?? null) === progressPercent &&
+          (previous.progressHint ?? null) === progressHint &&
           previous.updates.length === updates.length &&
           previous.updates.every((item, index) => item === updates[index]);
         if (unchanged && Date.parse(activity.updatedAt) - Date.parse(previous.updatedAt) < 10_000) return;
@@ -329,6 +336,8 @@ export class JobService {
           summary,
           updates,
           updatedAt: activity.updatedAt,
+          progressPercent,
+          progressHint,
         });
         this.#emit({ type: "job-updated", jobId });
       },
