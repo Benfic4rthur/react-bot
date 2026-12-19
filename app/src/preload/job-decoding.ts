@@ -1,5 +1,7 @@
 import {
+  JOB_DELIVERABLE_KINDS,
   JOB_FILE_PREVIEW_KINDS,
+  type JobDeliverableStatus,
   type JobDetail,
   type JobFilePreview,
   type JobImagePreview,
@@ -10,6 +12,7 @@ import {
   type JobRoleModelConfigs,
   type JobSummary,
   type JobWorkspaceOverview,
+  type LaunchJobDeliverableResult,
   type OpenJobLinkResult,
   type PickJobFolderResult,
   parseJobRoleAssignments,
@@ -160,4 +163,37 @@ export function decodeJobFilePreview(value: unknown): JobFilePreview {
     throw new Error("Invalid JobFilePreview payload.");
   }
   return validatedPayload<JobFilePreview>(value);
+}
+
+const DELIVERABLE_OUTCOMES = ["opened", "started", "missing", "failed"] as const;
+
+export function decodeJobDeliverableStatus(value: unknown): JobDeliverableStatus {
+  const record = requireRecord(value, "JobDeliverableStatus");
+  const kinds: readonly unknown[] = JOB_DELIVERABLE_KINDS;
+  const nullableString = (entry: unknown) => entry === null || isString(entry);
+  if (
+    !kinds.includes(record.kind) ||
+    !isString(record.name) ||
+    typeof record.installed !== "boolean" ||
+    !nullableString(record.installedExecutablePath) ||
+    !nullableString(record.installerPath) ||
+    !nullableString(record.unpackedExecutablePath) ||
+    !nullableString(record.webUrl) ||
+    !nullableString(record.githubPagesUrl) ||
+    typeof record.canStartLocalDev !== "boolean" ||
+    !nullableString(record.devCommandLabel) ||
+    !isString(record.summary)
+  ) {
+    throw new Error("Invalid JobDeliverableStatus payload.");
+  }
+  return validatedPayload<JobDeliverableStatus>(value);
+}
+
+export function decodeLaunchJobDeliverableResult(value: unknown): LaunchJobDeliverableResult {
+  const record = requireRecord(value, "LaunchJobDeliverableResult");
+  const outcome = DELIVERABLE_OUTCOMES.find((candidate) => candidate === record.outcome);
+  if (!outcome || !isString(record.message) || (record.url !== null && !isString(record.url))) {
+    throw new Error("Invalid LaunchJobDeliverableResult payload.");
+  }
+  return { outcome, message: record.message, url: record.url };
 }

@@ -3,6 +3,7 @@ import type {
   ConfirmJobStartInput,
   CreateJobInput,
   DecideJobApprovalInput,
+  JobDeliverableStatus,
   JobDetail,
   JobFilePreview,
   JobFileSource,
@@ -14,6 +15,8 @@ import type {
   JobRoleModelConfigs,
   JobSummary,
   JobWorkspaceOverview,
+  LaunchJobDeliverableInput,
+  LaunchJobDeliverableResult,
   ListJobsInput,
   OpenJobLinkInput,
   OpenJobLinkResult,
@@ -65,6 +68,8 @@ export interface JobsApi {
   getProviderAvailability(): Promise<JobProviderAvailability[]>;
   renameJob(input: RenameJobInput): Promise<JobDetail>;
   deleteJob(jobId: string): Promise<void>;
+  inspectDeliverable?(jobId: string): Promise<JobDeliverableStatus>;
+  launchDeliverable?(input: LaunchJobDeliverableInput): Promise<LaunchJobDeliverableResult>;
   openGitHubRepo?(fullName: string): Promise<void>;
   openJobLink?(input: OpenJobLinkInput): Promise<OpenJobLinkResult>;
   readJobImage?(input: OpenJobLinkInput): Promise<JobImagePreview>;

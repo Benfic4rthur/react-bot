@@ -86,7 +86,7 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
         turns.push(providerId);
         seenRuntime.push({ role, model, reasoningEffort });
         if (role === "implement") expect(prompt).toContain(replies.plan);
-        if (role === "evaluate") expect(prompt).toContain(replies.review);
+        if (role === "evaluate") expect(prompt).toContain("Exportação revisada.");
         return { agentId: role, replyText: replies[role] };
       },
     });

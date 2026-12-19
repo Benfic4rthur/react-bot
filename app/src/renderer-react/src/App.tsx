@@ -463,6 +463,53 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
     );
   }
 
+  function handleOpenMaintenanceFromJob(sourceJob: JobDetail["job"], existingJobId?: string) {
+    if (!api) return;
+    if (existingJobId) {
+      setSection("workspace");
+      setActiveJobId(existingJobId);
+      return;
+    }
+    void runAction(
+      async () => {
+        const created = await api.createJob({
+          ...(sourceJob.projectId ? { projectId: sourceJob.projectId } : {}),
+          jobKind: "maintenance",
+          executionMode: sourceJob.executionMode,
+          roleAssignments: sourceJob.roleAssignments,
+          roleModelConfigs: sourceJob.roleModelConfigs,
+        });
+        const folderPath = sourceJob.projectPath ?? sourceJob.draftFolderPath;
+        if (!folderPath) return created;
+        const baseName =
+          sourceJob.projectName ||
+          folderPath
+            .replace(/[\\/]+$/u, "")
+            .split(/[\\/]/u)
+            .at(-1) ||
+          "Projeto";
+        return api.confirmJobStart({
+          jobId: created.job.id,
+          jobKind: "maintenance",
+          title: `Manutenção ${baseName}`,
+          taskDescription: "",
+          folderPath,
+          executionMode: sourceJob.executionMode,
+          roleAssignments: sourceJob.roleAssignments,
+          roleModelConfigs: sourceJob.roleModelConfigs,
+          githubRepoFullName: sourceJob.githubRepoFullName,
+          githubRepoPrivate: sourceJob.githubRepoPrivate,
+        });
+      },
+      (detail) => {
+        setSection("workspace");
+        setActiveJobId(detail.job.id);
+        setActiveJob(detail);
+        void loadWorkspace();
+      },
+    );
+  }
+
   if (!api) {
     return (
       <div className="flex h-full items-center justify-center bg-[#111214] p-6">
@@ -813,6 +860,17 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
               onOpenGitHubRepo={(fullName) => {
                 void api.openGitHubRepo?.(fullName).catch((error: unknown) => setErrorMessage(toErrorMessage(error)));
               }}
+              existingMaintenanceJob={
+                activeJob.job.projectId
+                  ? (workspace.jobs.find(
+                      (candidate) =>
+                        candidate.projectId === activeJob.job.projectId &&
+                        candidate.jobKind === "maintenance" &&
+                        candidate.id !== activeJob.job.id,
+                    ) ?? null)
+                  : null
+              }
+              onOpenMaintenanceJob={(existingJobId) => handleOpenMaintenanceFromJob(activeJob.job, existingJobId)}
               onRenameJob={(title) =>
                 void runAction(
                   () => api.renameJob({ jobId: activeJob.job.id, title }),

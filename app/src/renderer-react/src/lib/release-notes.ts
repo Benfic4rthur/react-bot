@@ -6,6 +6,16 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.91.46",
+    date: "19/12/2026",
+    items: [
+      "Ao finalizar ou aprovar um trabalho, um banner com gráfico no fim da conversa detalha o tempo total, os tokens e a franquia consumida separadamente por agente (GPT · Codex, Claude Code e Antigravity).",
+      "Trabalhos de criação aprovados agora encerram o chat de texto para manter o histórico limpo e oferecem o botão Abrir trabalho de manutenção, já configurado com a mesma pasta, repositório GitHub e agentes.",
+      "O painel Detalhes (e o banner final) agora identifica se o projeto é um Aplicativo Windows instalado ou um Site Web, com botões diretos para abrir o aplicativo, rodar o instalador (.exe), abrir no GitHub Pages ou iniciar a prévia local.",
+      "Os marcadores de decisão e revisão agora usam português acentuado natural (ex.: Decisão: Pronto para aprovação e Veredicto: Correções necessárias), corrigindo também mensagens antigas já salvas e a leitura em voz alta.",
+    ],
+  },
+  {
     version: "0.91.45",
     date: "19/12/2026",
     items: [

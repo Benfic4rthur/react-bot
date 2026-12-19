@@ -1,4 +1,6 @@
 import type {
+  JobDeliverableAction,
+  JobDeliverableStatus,
   JobDetail,
   JobExecutionMode,
   JobKind,
@@ -7,6 +9,7 @@ import type {
   JobRoleModelConfigs,
   JobStageId,
   JobTimelineEventKind,
+  LaunchJobDeliverableResult,
   ReactBotUpdateState,
 } from "@openbot/contracts/ipc-jobs";
 import { type OpenJobLinkResult, splitJobMessageAttachments } from "@openbot/contracts/ipc-jobs";
@@ -70,7 +73,9 @@ import {
   SentAttachmentList,
   useJobAttachmentDraft,
 } from "./JobAttachments";
+import { JobDeliverableCard } from "./JobDeliverableCard";
 import { JobModeToggle } from "./JobModeToggle";
+import { JobUsageSummaryCard } from "./JobUsageSummaryCard";
 import { MarkdownMessage } from "./MarkdownMessage";
 import { PreviewPanel } from "./PreviewPanel";
 import { RenameJobDialog } from "./RenameJobDialog";
@@ -123,6 +128,8 @@ interface JobWorkspacePageProps {
   onRenameJob: (title: string) => void;
   onDeleteJob: () => void;
   onOpenGitHubRepo?: (fullName: string) => void;
+  existingMaintenanceJob?: { id: string; title: string } | null;
+  onOpenMaintenanceJob?: (existingJobId?: string) => void;
 }
 
 const DETAILS_PANEL_STORAGE_KEY = "reactbot.detailsPanelOpen";
@@ -180,6 +187,8 @@ export function JobWorkspacePage({
   onRenameJob,
   onDeleteJob,
   onOpenGitHubRepo,
+  existingMaintenanceJob = null,
+  onOpenMaintenanceJob,
 }: JobWorkspacePageProps) {
   const reader = useReaderPlayer();
   useEffect(() => {
@@ -280,6 +289,77 @@ export function JobWorkspacePage({
   const [showDetailsAgents, setShowDetailsAgents] = useState(() =>
     readStoredBoolean(DETAILS_AGENTS_STORAGE_KEY, false),
   );
+  const [deliverable, setDeliverable] = useState<JobDeliverableStatus | null>(null);
+  const [deliverableLoading, setDeliverableLoading] = useState(false);
+  const [launchingDeliverable, setLaunchingDeliverable] = useState<JobDeliverableAction | null>(null);
+  const [deliverableFeedback, setDeliverableFeedback] = useState<LaunchJobDeliverableResult | null>(null);
+
+  const refreshDeliverable = useCallback(async () => {
+    const api = resolveDesktopJobsApi();
+    if (!api?.inspectDeliverable) return;
+    setDeliverableLoading(true);
+    try {
+      const next = await api.inspectDeliverable(job.id);
+      setDeliverable(next);
+    } catch {
+      setDeliverable(null);
+    } finally {
+      setDeliverableLoading(false);
+    }
+  }, [job.id]);
+
+  useEffect(() => {
+    if ((!job.projectPath && !job.draftFolderPath) || job.status === "awaiting_intake") {
+      setDeliverable(null);
+      return;
+    }
+    void refreshDeliverable();
+  }, [job.status, job.projectPath, job.draftFolderPath, refreshDeliverable]);
+
+  const handleLaunchDeliverable = useCallback(
+    async (action: JobDeliverableAction) => {
+      const api = resolveDesktopJobsApi();
+      if (!api?.launchDeliverable) return;
+      setLaunchingDeliverable(action);
+      setDeliverableFeedback(null);
+      try {
+        const result = await api.launchDeliverable({ jobId: job.id, action });
+        setDeliverableFeedback(result);
+        if (result.url && previewUrlFor(result.url)) {
+          setPreviewUrl(result.url);
+        }
+        if (action === "run_installer" || action === "start_local_web") {
+          void refreshDeliverable();
+        }
+      } catch (error) {
+        setDeliverableFeedback({
+          outcome: "failed",
+          message: error instanceof Error ? error.message : "Não foi possível abrir a aplicação.",
+          url: null,
+        });
+      } finally {
+        setLaunchingDeliverable(null);
+      }
+    },
+    [job.id, refreshDeliverable],
+  );
+
+  const quickDeliverableAction: { action: JobDeliverableAction; label: string } | null =
+    deliverable?.kind === "desktop_app"
+      ? deliverable.installed
+        ? { action: "open_installed", label: "Abrir aplicativo" }
+        : deliverable.installerPath
+          ? { action: "run_installer", label: "Instalar aplicativo (.exe)" }
+          : deliverable.unpackedExecutablePath
+            ? { action: "open_unpacked", label: "Testar aplicativo" }
+            : null
+      : deliverable?.kind === "web_app"
+        ? deliverable.githubPagesUrl || deliverable.webUrl
+          ? { action: "open_web", label: deliverable.githubPagesUrl ? "Abrir site" : "Abrir prévia" }
+          : deliverable.canStartLocalDev
+            ? { action: "start_local_web", label: "Abrir prévia local" }
+            : null
+        : null;
 
   function toggleDetails() {
     setShowDetails((current) => {
@@ -317,6 +397,7 @@ export function JobWorkspacePage({
   const isFinished = job.status === "approved" || job.status === "completed";
   const isAwaitingPlanApproval = job.status === "awaiting_plan_approval";
   const publishing = job.githubPublishStatus === "publishing";
+  const isLockedApprovedCreation = job.jobKind === "task" && job.status === "approved" && !publishing;
   const currentRuns = stageRuns.slice(stageRuns.map((run) => run.stage).lastIndexOf("gpt_plan"));
   const isPreStart = job.status === "awaiting_intake" || job.status === "awaiting_confirmation";
   const isInterrupted = job.status === "paused_interrupted" || job.status === "failed";
@@ -1014,6 +1095,7 @@ export function JobWorkspacePage({
                       );
                     });
                   })()}
+                  {isFinished && <JobUsageSummaryCard detail={detail} />}
                 </section>
               ) : (
                 <div className="space-y-3">
@@ -1199,224 +1281,295 @@ export function JobWorkspacePage({
           </div>
 
           <div className="shrink-0 px-5 pb-4 pt-2">
-            {!isPreStart && (detailed || job.status === "running") && (
-              <AgentCrewStatus
-                assignments={job.roleAssignments}
-                activeActor={job.status === "running" ? actorForStage(job.currentStage, job.roleAssignments) : null}
-                activeStageLabel={stageLabel(job.currentStage)}
-                waitingFor={isAwaitingApproval || isAwaitingPlanApproval ? "approval" : "request"}
-                progress={job.status === "running" ? requestProgress(detail) : null}
-                liveActivity={job.status === "running" ? (detail.liveActivity ?? null) : null}
-              />
-            )}
-            {(detailed || !isFinished) && (
-              <div className="mx-auto mb-2 flex max-w-3xl flex-wrap items-center justify-between gap-2 px-1 text-xs text-zinc-400">
-                <span className="font-medium text-zinc-200" aria-live="polite">
-                  {publishing
-                    ? "Publicando no GitHub…"
-                    : isAwaitingApproval
-                      ? "Sua vez de aprovar ou solicitar ajustes"
-                      : isAwaitingPlanApproval
-                        ? `Alinhe o plano com ${coordinatorLabel} ou aprove acima`
-                        : isInterrupted
-                          ? "Trabalho pausado · Use Retomar trabalho"
-                          : isFinished
-                            ? "Continuar a conversa"
-                            : isPreStart
-                              ? "Descreva o que você precisa"
-                              : "Trabalho em andamento"}
-                </span>
-                {lastAction && !isPreStart && job.status !== "running" && (
-                  <span className="max-w-full truncate" title={lastAction.title}>
-                    {providerLabel(lastAction.actor)} ·{" "}
-                    {lastAction.kind === "approval_response"
-                      ? lastAction.metadata.approved === false
-                        ? "Ajustes solicitados"
-                        : "Resultado aprovado"
-                      : lastAction.title}
-                  </span>
-                )}
-              </div>
-            )}
-            <form
-              ref={composerForm}
-              onSubmit={handleSend}
-              onDragOver={(event) => {
-                event.preventDefault();
-              }}
-              onDrop={(event) => {
-                if (event.dataTransfer.files.length === 0) return;
-                event.preventDefault();
-                void attachmentDraft.addFiles(filesFromClipboard(event.dataTransfer));
-              }}
-              className="mx-auto flex max-w-3xl flex-col rounded-2xl border border-white/20 bg-[#1c1e22] p-3 shadow-sm focus-within:border-teal-400/70"
-            >
-              <DraftAttachmentList
-                attachments={attachmentDraft.attachments}
-                reading={attachmentDraft.reading}
-                onRemove={attachmentDraft.remove}
-                preview={filePreviewApi}
-              />
-              {sendingAttachments && (
-                <div className="px-1 pb-2">
-                  <ProgressChip
-                    name={sendingAttachments.name}
-                    loaded={null}
-                    size={sendingAttachments.size}
-                    label="Enviando"
-                  />
+            {isLockedApprovedCreation ? (
+              <section
+                aria-label="Trabalho de criação encerrado"
+                className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/25 bg-[#141a18] px-4 py-3.5"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium text-emerald-200">Trabalho de criação concluído e aprovado</p>
+                  <p className="mt-0.5 text-xs leading-relaxed text-zinc-300">
+                    Este chat foi encerrado para manter o histórico da criação organizado. Para solicitar alterações ou
+                    modificações, clique para abrir um trabalho de manutenção já configurado com a mesma pasta
+                    {job.githubRepoFullName ? ` e o repositório ${job.githubRepoFullName}` : ""}.
+                  </p>
                 </div>
-              )}
-              <div className="flex items-end gap-2">
-                {isPreStart && (
-                  <button
-                    type="button"
-                    onClick={onPickFolder}
-                    disabled={busy}
-                    title="Escolher pasta local do sistema"
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-zinc-300 transition hover:bg-white/[0.08] hover:text-white"
-                  >
-                    <Plus className="h-4 w-4" />
-                  </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {quickDeliverableAction && (
+                    <button
+                      type="button"
+                      disabled={busy || launchingDeliverable !== null}
+                      onClick={() => void handleLaunchDeliverable(quickDeliverableAction.action)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-sky-400 px-3.5 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-sky-300 disabled:opacity-50"
+                    >
+                      {launchingDeliverable === quickDeliverableAction.action ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Play className="h-3.5 w-3.5" />
+                      )}
+                      {quickDeliverableAction.label}
+                    </button>
+                  )}
+                  {existingMaintenanceJob ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => onOpenMaintenanceJob?.(existingMaintenanceJob.id)}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-4 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-emerald-300 disabled:opacity-50"
+                      >
+                        <Wrench className="h-3.5 w-3.5" />
+                        Abrir {existingMaintenanceJob.title}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => onOpenMaintenanceJob?.()}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.14] bg-[#1e2220] px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:bg-[#272c2a] disabled:opacity-50"
+                      >
+                        Nova manutenção
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => onOpenMaintenanceJob?.()}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-4 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-emerald-300 disabled:opacity-50"
+                    >
+                      <Wrench className="h-3.5 w-3.5" />
+                      Abrir trabalho de manutenção
+                    </button>
+                  )}
+                </div>
+              </section>
+            ) : (
+              <>
+                {!isPreStart && (detailed || job.status === "running") && (
+                  <AgentCrewStatus
+                    assignments={job.roleAssignments}
+                    activeActor={job.status === "running" ? actorForStage(job.currentStage, job.roleAssignments) : null}
+                    activeStageLabel={stageLabel(job.currentStage)}
+                    waitingFor={isAwaitingApproval || isAwaitingPlanApproval ? "approval" : "request"}
+                    progress={job.status === "running" ? requestProgress(detail) : null}
+                    liveActivity={job.status === "running" ? (detail.liveActivity ?? null) : null}
+                  />
                 )}
-                <textarea
-                  rows={2}
-                  aria-label="Mensagem"
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                      event.preventDefault();
-                      event.currentTarget.form?.requestSubmit();
-                    }
-                  }}
-                  disabled={publishing}
-                  value={composerText}
-                  onChange={(event) => setComposerText(event.target.value)}
-                  onPaste={(event) => {
-                    if (event.clipboardData.files.length === 0) return;
-                    event.preventDefault();
-                    void attachmentDraft.addFiles(filesFromClipboard(event.clipboardData));
-                  }}
-                  placeholder={
-                    isPreStart
-                      ? `Escreva para ${coordinatorLabel} (Coordenação)...`
-                      : isAwaitingPlanApproval
-                        ? `Responder a ${coordinatorLabel} para ajustar o plano ou tirar dúvidas...`
-                        : isFinished
-                          ? job.jobKind === "maintenance"
-                            ? "Converse com o Orquestrador, tire uma dúvida ou peça uma alteração..."
-                            : "Pedir mais alguma coisa neste trabalho..."
-                          : "Registrar uma observação no histórico..."
-                  }
-                  className="max-h-40 min-h-12 min-w-0 flex-1 resize-y bg-transparent px-1 text-sm leading-6 text-zinc-100 placeholder:text-zinc-400 focus:outline-none"
-                />
-                {dictation.available && (
-                  <button
-                    type="button"
-                    onClick={toggleDictation}
-                    disabled={busy || publishing || dictation.phase === "preparing" || dictation.phase === "finishing"}
-                    aria-label={dictation.phase === "recording" ? "Parar ditado" : "Ditar por voz"}
-                    title={
-                      dictation.phase === "recording"
-                        ? "Parar o ditado"
-                        : "Ditar por voz: fale e o texto aparece aqui. Roda no seu computador, sem internet."
-                    }
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition disabled:opacity-50 ${dictation.phase === "recording" ? "bg-red-500/20 text-red-300 hover:bg-red-500/30" : "text-zinc-300 hover:bg-white/[0.08] hover:text-white"}`}
-                  >
-                    {dictation.phase === "preparing" || dictation.phase === "finishing" ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : dictation.phase === "recording" ? (
-                      <Square className="h-3.5 w-3.5 fill-current" />
-                    ) : (
-                      <Mic className="h-4 w-4" />
-                    )}
-                  </button>
-                )}
-                <input
-                  ref={attachmentInputRef}
-                  type="file"
-                  multiple
-                  accept={JOB_ATTACHMENT_ACCEPT}
-                  className="hidden"
-                  aria-label="Escolher arquivos para anexar"
-                  onChange={(event) => {
-                    const files = Array.from(event.currentTarget.files ?? []);
-                    event.currentTarget.value = "";
-                    void attachmentDraft.addFiles(files);
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => attachmentInputRef.current?.click()}
-                  disabled={busy || publishing}
-                  aria-label="Anexar arquivos"
-                  title="Anexar arquivos (PDF, Word, imagens…). Também dá para arrastar ou colar com Ctrl+V"
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-zinc-300 transition hover:bg-white/[0.08] hover:text-white disabled:opacity-50"
-                >
-                  <Paperclip className="h-4 w-4" />
-                </button>
-                <button
-                  type="submit"
-                  disabled={
-                    busy ||
-                    publishing ||
-                    attachmentDraft.reading.length > 0 ||
-                    (composerText.trim().length === 0 && attachmentDraft.attachments.length === 0)
-                  }
-                  aria-label="Enviar mensagem"
-                  className="flex h-9 shrink-0 items-center gap-1 rounded-xl bg-teal-300 px-3 text-xs font-semibold text-zinc-950 hover:bg-teal-200 disabled:bg-white/10 disabled:text-zinc-400"
-                >
-                  {isAwaitingPlanApproval
-                    ? "Responder"
-                    : isFinished
-                      ? "Enviar pedido"
-                      : isPreStart
-                        ? "Enviar"
-                        : "Registrar nota"}
-                  <ArrowUp className="h-4 w-4" />
-                </button>
-              </div>
-            </form>
-            {dictation.phase === "preparing" && (
-              <p role="status" className="mx-auto mt-1.5 max-w-3xl px-1 text-xs text-sky-200">
-                {dictation.progress === null
-                  ? "Preparando o ditado…"
-                  : `Baixando o modelo de ditado (só na primeira vez, 670 MB): ${Math.round(dictation.progress)}%`}
-              </p>
-            )}
-            {dictation.phase === "recording" && (
-              <p role="status" className="mx-auto mt-1.5 flex max-w-3xl items-center gap-1.5 px-1 text-xs text-red-200">
-                <span className="h-2 w-2 animate-pulse rounded-full bg-red-400" />
-                {dictationSendMode === "silence"
-                  ? `Ouvindo… quando você parar de falar por ${DICTATION_SILENCE_SECONDS} segundos, o pedido é enviado sozinho.`
-                  : "Ouvindo… o texto aparece na caixa enquanto você fala. Clique no quadrado para terminar."}
-              </p>
-            )}
-            {dictation.error && (
-              <p role="alert" className="mx-auto mt-1.5 max-w-3xl px-1 text-xs text-red-300">
-                {dictation.error}
-              </p>
-            )}
-            {attachmentDraft.error && (
-              <p role="alert" className="mx-auto mt-1.5 max-w-3xl px-1 text-xs text-red-300">
-                {attachmentDraft.error}
-              </p>
-            )}
-            {(detailed || !(isFinished && !sandbox)) && (
-              <p className="mx-auto mt-1.5 max-w-3xl px-1 text-xs text-zinc-400">
-                {publishing
-                  ? "Aguarde o fim da publicação para continuar."
-                  : isAwaitingPlanApproval
-                    ? `Enviar continua a conversa com o Orquestrador sem mexer nos arquivos.${detailed ? " Use Shift + Enter para quebrar a linha." : ""}`
-                    : isFinished
-                      ? sandbox
-                        ? "Enviar inicia outra simulação. Para trabalhar nos arquivos, selecione Agentes reais."
-                        : "Enviar inicia um novo pedido nesta conversa. Use Shift + Enter para quebrar a linha."
-                      : isPreStart
-                        ? "Confirme a tarefa e a pasta acima para iniciar."
+                {(detailed || !isFinished) && (
+                  <div className="mx-auto mb-2 flex max-w-3xl flex-wrap items-center justify-between gap-2 px-1 text-xs text-zinc-400">
+                    <span className="font-medium text-zinc-200" aria-live="polite">
+                      {publishing
+                        ? "Publicando no GitHub…"
                         : isAwaitingApproval
-                          ? "Para mudar o resultado, descreva o ajuste acima e clique em Solicitar ajustes."
-                          : "A nota fica no histórico e não inicia outro pedido."}
-              </p>
+                          ? "Sua vez de aprovar ou solicitar ajustes"
+                          : isAwaitingPlanApproval
+                            ? `Alinhe o plano com ${coordinatorLabel} ou aprove acima`
+                            : isInterrupted
+                              ? "Trabalho pausado · Use Retomar trabalho"
+                              : isFinished
+                                ? "Continuar a conversa"
+                                : isPreStart
+                                  ? "Descreva o que você precisa"
+                                  : "Trabalho em andamento"}
+                    </span>
+                    {lastAction && !isPreStart && job.status !== "running" && (
+                      <span className="max-w-full truncate" title={lastAction.title}>
+                        {providerLabel(lastAction.actor)} ·{" "}
+                        {lastAction.kind === "approval_response"
+                          ? lastAction.metadata.approved === false
+                            ? "Ajustes solicitados"
+                            : "Resultado aprovado"
+                          : lastAction.title}
+                      </span>
+                    )}
+                  </div>
+                )}
+                <form
+                  ref={composerForm}
+                  onSubmit={handleSend}
+                  onDragOver={(event) => {
+                    event.preventDefault();
+                  }}
+                  onDrop={(event) => {
+                    if (event.dataTransfer.files.length === 0) return;
+                    event.preventDefault();
+                    void attachmentDraft.addFiles(filesFromClipboard(event.dataTransfer));
+                  }}
+                  className="mx-auto flex max-w-3xl flex-col rounded-2xl border border-white/20 bg-[#1c1e22] p-3 shadow-sm focus-within:border-teal-400/70"
+                >
+                  <DraftAttachmentList
+                    attachments={attachmentDraft.attachments}
+                    reading={attachmentDraft.reading}
+                    onRemove={attachmentDraft.remove}
+                    preview={filePreviewApi}
+                  />
+                  {sendingAttachments && (
+                    <div className="px-1 pb-2">
+                      <ProgressChip
+                        name={sendingAttachments.name}
+                        loaded={null}
+                        size={sendingAttachments.size}
+                        label="Enviando"
+                      />
+                    </div>
+                  )}
+                  <div className="flex items-end gap-2">
+                    {isPreStart && (
+                      <button
+                        type="button"
+                        onClick={onPickFolder}
+                        disabled={busy}
+                        title="Escolher pasta local do sistema"
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-zinc-300 transition hover:bg-white/[0.08] hover:text-white"
+                      >
+                        <Plus className="h-4 w-4" />
+                      </button>
+                    )}
+                    <textarea
+                      rows={2}
+                      aria-label="Mensagem"
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                          event.preventDefault();
+                          event.currentTarget.form?.requestSubmit();
+                        }
+                      }}
+                      disabled={publishing}
+                      value={composerText}
+                      onChange={(event) => setComposerText(event.target.value)}
+                      onPaste={(event) => {
+                        if (event.clipboardData.files.length === 0) return;
+                        event.preventDefault();
+                        void attachmentDraft.addFiles(filesFromClipboard(event.clipboardData));
+                      }}
+                      placeholder={
+                        isPreStart
+                          ? `Escreva para ${coordinatorLabel} (Coordenação)...`
+                          : isAwaitingPlanApproval
+                            ? `Responder a ${coordinatorLabel} para ajustar o plano ou tirar dúvidas...`
+                            : isFinished
+                              ? job.jobKind === "maintenance"
+                                ? "Converse com o Orquestrador, tire uma dúvida ou peça uma alteração..."
+                                : "Pedir mais alguma coisa neste trabalho..."
+                              : "Registrar uma observação no histórico..."
+                      }
+                      className="max-h-40 min-h-12 min-w-0 flex-1 resize-y bg-transparent px-1 text-sm leading-6 text-zinc-100 placeholder:text-zinc-400 focus:outline-none"
+                    />
+                    {dictation.available && (
+                      <button
+                        type="button"
+                        onClick={toggleDictation}
+                        disabled={
+                          busy || publishing || dictation.phase === "preparing" || dictation.phase === "finishing"
+                        }
+                        aria-label={dictation.phase === "recording" ? "Parar ditado" : "Ditar por voz"}
+                        title={
+                          dictation.phase === "recording"
+                            ? "Parar o ditado"
+                            : "Ditar por voz: fale e o texto aparece aqui. Roda no seu computador, sem internet."
+                        }
+                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition disabled:opacity-50 ${dictation.phase === "recording" ? "bg-red-500/20 text-red-300 hover:bg-red-500/30" : "text-zinc-300 hover:bg-white/[0.08] hover:text-white"}`}
+                      >
+                        {dictation.phase === "preparing" || dictation.phase === "finishing" ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : dictation.phase === "recording" ? (
+                          <Square className="h-3.5 w-3.5 fill-current" />
+                        ) : (
+                          <Mic className="h-4 w-4" />
+                        )}
+                      </button>
+                    )}
+                    <input
+                      ref={attachmentInputRef}
+                      type="file"
+                      multiple
+                      accept={JOB_ATTACHMENT_ACCEPT}
+                      className="hidden"
+                      aria-label="Escolher arquivos para anexar"
+                      onChange={(event) => {
+                        const files = Array.from(event.currentTarget.files ?? []);
+                        event.currentTarget.value = "";
+                        void attachmentDraft.addFiles(files);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => attachmentInputRef.current?.click()}
+                      disabled={busy || publishing}
+                      aria-label="Anexar arquivos"
+                      title="Anexar arquivos (PDF, Word, imagens…). Também dá para arrastar ou colar com Ctrl+V"
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-zinc-300 transition hover:bg-white/[0.08] hover:text-white disabled:opacity-50"
+                    >
+                      <Paperclip className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={
+                        busy ||
+                        publishing ||
+                        attachmentDraft.reading.length > 0 ||
+                        (composerText.trim().length === 0 && attachmentDraft.attachments.length === 0)
+                      }
+                      aria-label="Enviar mensagem"
+                      className="flex h-9 shrink-0 items-center gap-1 rounded-xl bg-teal-300 px-3 text-xs font-semibold text-zinc-950 hover:bg-teal-200 disabled:bg-white/10 disabled:text-zinc-400"
+                    >
+                      {isAwaitingPlanApproval
+                        ? "Responder"
+                        : isFinished
+                          ? "Enviar pedido"
+                          : isPreStart
+                            ? "Enviar"
+                            : "Registrar nota"}
+                      <ArrowUp className="h-4 w-4" />
+                    </button>
+                  </div>
+                </form>
+                {dictation.phase === "preparing" && (
+                  <p role="status" className="mx-auto mt-1.5 max-w-3xl px-1 text-xs text-sky-200">
+                    {dictation.progress === null
+                      ? "Preparando o ditado…"
+                      : `Baixando o modelo de ditado (só na primeira vez, 670 MB): ${Math.round(dictation.progress)}%`}
+                  </p>
+                )}
+                {dictation.phase === "recording" && (
+                  <p
+                    role="status"
+                    className="mx-auto mt-1.5 flex max-w-3xl items-center gap-1.5 px-1 text-xs text-red-200"
+                  >
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-red-400" />
+                    {dictationSendMode === "silence"
+                      ? `Ouvindo… quando você parar de falar por ${DICTATION_SILENCE_SECONDS} segundos, o pedido é enviado sozinho.`
+                      : "Ouvindo… o texto aparece na caixa enquanto você fala. Clique no quadrado para terminar."}
+                  </p>
+                )}
+                {dictation.error && (
+                  <p role="alert" className="mx-auto mt-1.5 max-w-3xl px-1 text-xs text-red-300">
+                    {dictation.error}
+                  </p>
+                )}
+                {attachmentDraft.error && (
+                  <p role="alert" className="mx-auto mt-1.5 max-w-3xl px-1 text-xs text-red-300">
+                    {attachmentDraft.error}
+                  </p>
+                )}
+                {(detailed || !(isFinished && !sandbox)) && (
+                  <p className="mx-auto mt-1.5 max-w-3xl px-1 text-xs text-zinc-400">
+                    {publishing
+                      ? "Aguarde o fim da publicação para continuar."
+                      : isAwaitingPlanApproval
+                        ? `Enviar continua a conversa com o Orquestrador sem mexer nos arquivos.${detailed ? " Use Shift + Enter para quebrar a linha." : ""}`
+                        : isFinished
+                          ? sandbox
+                            ? "Enviar inicia outra simulação. Para trabalhar nos arquivos, selecione Agentes reais."
+                            : "Enviar inicia um novo pedido nesta conversa. Use Shift + Enter para quebrar a linha."
+                          : isPreStart
+                            ? "Confirme a tarefa e a pasta acima para iniciar."
+                            : isAwaitingApproval
+                              ? "Para mudar o resultado, descreva o ajuste acima e clique em Solicitar ajustes."
+                              : "A nota fica no histórico e não inicia outro pedido."}
+                  </p>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -1462,6 +1615,15 @@ export function JobWorkspacePage({
                 </div>
               </form>
             </section>
+
+            <JobDeliverableCard
+              status={deliverable}
+              loading={deliverableLoading}
+              launchingAction={launchingDeliverable}
+              feedback={deliverableFeedback}
+              onRefresh={() => void refreshDeliverable()}
+              onLaunch={(action) => void handleLaunchDeliverable(action)}
+            />
 
             <section className="rounded-2xl border border-white/[0.07] bg-[#17181c] p-3.5">
               {isPreStart ? (
@@ -1590,6 +1752,15 @@ export function JobWorkspacePage({
               )}
             </section>
 
+            <JobDeliverableCard
+              status={deliverable}
+              loading={deliverableLoading}
+              launchingAction={launchingDeliverable}
+              feedback={deliverableFeedback}
+              onRefresh={() => void refreshDeliverable()}
+              onLaunch={(action) => void handleLaunchDeliverable(action)}
+            />
+
             <section className="rounded-2xl border border-white/[0.07] bg-[#17181c] p-3.5">
               <h3 className="flex items-center gap-2 text-xs font-medium text-zinc-300">
                 <FileCode2 className="h-3.5 w-3.5 text-violet-300" />
@@ -1611,6 +1782,15 @@ export function JobWorkspacePage({
                 </ul>
               )}
             </section>
+
+            <JobDeliverableCard
+              status={deliverable}
+              loading={deliverableLoading}
+              launchingAction={launchingDeliverable}
+              feedback={deliverableFeedback}
+              onRefresh={() => void refreshDeliverable()}
+              onLaunch={(action) => void handleLaunchDeliverable(action)}
+            />
 
             <section className="rounded-2xl border border-white/[0.07] bg-[#17181c] p-3.5">
               <h3 className="flex items-center gap-2 text-xs font-medium text-zinc-300">
@@ -1643,6 +1823,15 @@ export function JobWorkspacePage({
                 </ul>
               )}
             </section>
+
+            <JobDeliverableCard
+              status={deliverable}
+              loading={deliverableLoading}
+              launchingAction={launchingDeliverable}
+              feedback={deliverableFeedback}
+              onRefresh={() => void refreshDeliverable()}
+              onLaunch={(action) => void handleLaunchDeliverable(action)}
+            />
 
             <section className="rounded-2xl border border-white/[0.07] bg-[#17181c] p-3.5">
               <h3 className="flex items-center gap-2 text-xs font-medium text-zinc-300">

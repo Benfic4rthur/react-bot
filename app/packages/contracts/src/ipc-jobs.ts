@@ -1107,3 +1107,48 @@ export function parseJobFileSource(value: unknown): JobFileSource {
   }
   return { jobId, target: null, name, dataBase64: record.dataBase64 };
 }
+
+export const JOB_DELIVERABLE_KINDS = ["desktop_app", "web_app", "unknown"] as const;
+export type JobDeliverableKind = (typeof JOB_DELIVERABLE_KINDS)[number];
+
+export const JOB_DELIVERABLE_ACTIONS = [
+  "open_installed",
+  "run_installer",
+  "open_unpacked",
+  "open_web",
+  "start_local_web",
+] as const;
+export type JobDeliverableAction = (typeof JOB_DELIVERABLE_ACTIONS)[number];
+
+export interface JobDeliverableStatus {
+  kind: JobDeliverableKind;
+  name: string;
+  installed: boolean;
+  installedExecutablePath: string | null;
+  installerPath: string | null;
+  unpackedExecutablePath: string | null;
+  webUrl: string | null;
+  githubPagesUrl: string | null;
+  canStartLocalDev: boolean;
+  devCommandLabel: string | null;
+  summary: string;
+}
+
+export interface LaunchJobDeliverableInput {
+  jobId: string;
+  action: JobDeliverableAction;
+}
+
+export interface LaunchJobDeliverableResult {
+  outcome: "opened" | "started" | "missing" | "failed";
+  message: string;
+  url: string | null;
+}
+
+export function parseLaunchJobDeliverableInput(value: unknown): LaunchJobDeliverableInput {
+  const record = requireRecord(value, "LaunchJobDeliverableInput");
+  const jobId = requireNonEmptyString(record.jobId, "jobId");
+  const action = JOB_DELIVERABLE_ACTIONS.find((candidate) => candidate === record.action);
+  if (!action) throw new Error("Invalid deliverable action.");
+  return { jobId, action };
+}

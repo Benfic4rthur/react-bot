@@ -86,4 +86,22 @@ describe("StageReceipt", () => {
     expect(screen.getByRole("button", { name: "Copiar resposta" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Ouvir resposta" })).toBeInTheDocument();
   });
+
+  it("substitui marcadores antigos sem acento por português acentuado", () => {
+    render(
+      <StageReceipt
+        event={makeEvent({
+          id: "evt_unaccented",
+          kind: "decision",
+          actor: "codex",
+          stage: "gpt_evaluate",
+          body: "DECISAO: PRONTO_PARA_APROVACAO\nTudo verificado e pronto.",
+          metadata: { decision: "ready_for_approval" },
+        })}
+      />,
+    );
+
+    expect(screen.queryByText(/PRONTO_PARA_APROVACAO/)).toBeNull();
+    expect(screen.getByText(/Pronto para aprovação/)).toBeInTheDocument();
+  });
 });

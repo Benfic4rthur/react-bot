@@ -22,6 +22,7 @@ import {
 import type { ReactBotUpdateState } from "@openbot/contracts/ipc-jobs";
 import {
   parseJobFileSource,
+  parseLaunchJobDeliverableInput,
   parseOpenJobLinkInput,
   parseReaderVoice,
   parseSynthesizeReaderInput,
@@ -29,6 +30,7 @@ import {
 import { type BrowserWindow, shell } from "electron";
 import type { JobService } from "../../backend/jobs/job-service";
 import { pickFolder } from "../folder-dialog";
+import { inspectJobDeliverable, launchJobDeliverable } from "../job-deliverables";
 import { openJobFileExternally, previewJobFile, releaseJobFilePreview } from "../job-file-preview";
 import { openJobLink, readJobImage } from "../job-link-opener";
 import type { ReactBotUpdater } from "../reactbot-updater";
@@ -112,6 +114,13 @@ export function jobIpcHandlers({
       getProviderAvailability: handler(() => jobs.getProviderAvailability()),
       renameJob: payloadHandler(parseRenameJobInput, (input) => jobs.renameJob(input)),
       deleteJob: payloadHandler(parseJobId, (jobId) => jobs.deleteJob(jobId)),
+      inspectDeliverable: payloadHandler(parseJobId, (jobId) => inspectJobDeliverable(jobs.getJob(jobId))),
+      launchDeliverable: payloadHandler(parseLaunchJobDeliverableInput, (input) =>
+        launchJobDeliverable(jobs.getJob(input.jobId), input.action, {
+          openExternal: (url) => shell.openExternal(url),
+          openPath: (targetPath) => shell.openPath(targetPath),
+        }),
+      ),
       openGitHubRepo: payloadHandler(parseGitHubRepoFullName, (fullName) =>
         shell.openExternal(`https://github.com/${fullName}`),
       ),

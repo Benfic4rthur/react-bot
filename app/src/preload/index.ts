@@ -397,6 +397,7 @@ import {
 } from "./email-decoding";
 import { decodeHostReleaseStatusFromMain } from "./host-release-decoding";
 import {
+  decodeJobDeliverableStatus,
   decodeJobDetail,
   decodeJobFilePreview,
   decodeJobImagePreview,
@@ -407,6 +408,7 @@ import {
   decodeJobRoleModelConfigs,
   decodeJobSummaryList,
   decodeJobWorkspaceOverview,
+  decodeLaunchJobDeliverableResult,
   decodeOpenJobLinkResult,
   decodePickJobFolderResult,
   decodeReactBotUpdateState,
@@ -2075,6 +2077,8 @@ const openbotApi: OpenBotDesktopApi = {
     getProviderAvailability: decodeJobProviderAvailabilityList,
     renameJob: decodeJobDetail,
     deleteJob: decodeVoid,
+    inspectDeliverable: decodeJobDeliverableStatus,
+    launchDeliverable: decodeLaunchJobDeliverableResult,
     openGitHubRepo: decodeVoid,
     openJobLink: decodeOpenJobLinkResult,
     readJobImage: decodeJobImagePreview,

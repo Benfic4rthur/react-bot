@@ -682,13 +682,14 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         `Pasta local: ${ctx.projectPath}`,
         `Tarefa: ${ctx.job.taskDescription}`,
         `Arquivos alterados:\n${changedSummary || "(verificar git diff na pasta)"}`,
-        `Revise o código e procure regressões. Envie breves atualizações de progresso em português conforme concluir cada parte relevante da revisão. Responda claramente com "VEREDICTO: APROVADO" ou "VEREDICTO: CORRECOES_NECESSARIAS" seguido dos achados.`,
+        `Revise o código e procure regressões. Envie breves atualizações de progresso em português conforme concluir cada parte relevante da revisão. Responda claramente com "Veredicto: Aprovado" ou "Veredicto: Correções necessárias" seguido dos achados.`,
       ].join("\n"),
     );
-    const needsChanges = /VEREDICTO:\s*CORRECOES_NECESSARIAS|CHANGES_REQUESTED/iu.test(reply);
+    const needsChanges = /VEREDICTO:\s*CORRE[ÇC][ÕO]ES[\s_]+NECESS[ÁA]RIAS|CHANGES_REQUESTED/iu.test(reply);
+    const cleanReply = normalizeProtocolMarkers(reply);
     return {
       verdict: needsChanges ? "changes_requested" : "approved",
-      summary: reply,
+      summary: cleanReply,
       findings: needsChanges
         ? [
             {
@@ -696,7 +697,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
               severity: "blocking",
               filePath: ctx.changedFiles[0]?.filePath ?? null,
               title: `Achado reportado pela revisão de ${ctx.providerLabel}`,
-              description: reply,
+              description: cleanReply,
             },
           ]
         : [],
@@ -719,18 +720,23 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         `Você está atuando no papel de Avaliação da Revisão (${ctx.providerLabel}) na rodada ${ctx.round}/${ctx.job.maxRevisionRounds}.`,
         `Tarefa: ${ctx.job.taskDescription}`,
         `Revisão feita por ${reviewerLabel} (${ctx.latestReview?.verdict ?? "unknown"}):\n${ctx.latestReview?.summary ?? ""}`,
-        `Se houver correções necessárias e ainda restarem rodadas, inicie sua resposta com "DECISAO: SOLICITAR_CORRECOES" e liste as correções para ${implementerLabel}.`,
-        `Caso contrário, inicie com "DECISAO: PRONTO_PARA_APROVACAO" e escreva o resumo final para aprovação do usuário.`,
+        `Se houver correções necessárias e ainda restarem rodadas, inicie sua resposta com "Decisão: Solicitar correções" e liste as correções para ${implementerLabel}.`,
+        `Caso contrário, inicie com "Decisão: Pronto para aprovação" e escreva o resumo final em português para aprovação do usuário.`,
       ].join("\n"),
     );
     const wantsCorrection =
       ctx.round < ctx.job.maxRevisionRounds &&
-      (/DECISAO:\s*SOLICITAR_CORRECOES/iu.test(reply) || ctx.latestReview?.verdict === "changes_requested");
+      (/DECIS[ÃA]O:\s*SOLICITAR[\s_]+CORRE[ÇC][ÕO]ES/iu.test(reply) ||
+        ctx.latestReview?.verdict === "changes_requested");
+    const cleanReply = normalizeProtocolMarkers(reply);
     if (wantsCorrection) {
       return {
         decision: "request_corrections",
-        summary: firstLine(reply, `${ctx.providerLabel} solicitou correções com base na revisão de ${reviewerLabel}.`),
-        correctionPrompt: reply,
+        summary: firstLine(
+          cleanReply,
+          `${ctx.providerLabel} solicitou correções com base na revisão de ${reviewerLabel}.`,
+        ),
+        correctionPrompt: cleanReply,
         approvalTitle: "",
         approvalSummary: "",
       };
@@ -738,12 +744,12 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
     return {
       decision: "ready_for_approval",
       summary: firstLine(
-        reply,
+        cleanReply,
         `${ctx.providerLabel} aprovou a revisão e preparou a entrega para sua aprovação final.`,
       ),
       correctionPrompt: null,
       approvalTitle: `Aprovar entrega: ${ctx.job.title}`,
-      approvalSummary: reply,
+      approvalSummary: cleanReply,
     };
   }
 
@@ -767,7 +773,8 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         `2. Se a pasta ainda não tiver remote origin configurado para https://github.com/${ctx.repoFullName}.git, configure-o com segurança.`,
         `3. Escolha a melhor estratégia para este repositório: commit limpo direto na branch atual se estiver limpa e segura, ou criar uma branch dedicada (e abrir Pull Request se fizer sentido) caso haja proteção de branch, divergência ou risco de conflito.`,
         `4. Nunca use comandos destrutivos (proibido git push --force, git reset --hard ou apagar histórico) e nunca inclua segredos, tokens ou arquivos temporários no commit.`,
-        `5. Ao concluir, informe objetivamente qual estratégia escolheu, a branch, o hash do commit (e link do PR se criou) e o resultado do push.`,
+        `5. Se o projeto for um site ou aplicativo web estático compatível com GitHub Pages e o repositório permitir, configure e publique também no GitHub Pages (sem impedir ou falhar o push caso não seja aplicável) e informe o link final do site.`,
+        `6. Ao concluir, informe objetivamente qual estratégia escolheu, a branch, o hash do commit (e link do PR ou GitHub Pages se criou) e o resultado do push.`,
       ]
         .filter(Boolean)
         .join("\n"),
@@ -838,4 +845,29 @@ export function parseNothingToDoReply(reply: string): { nothingToDo: boolean; bo
 
 export function startsWithNothingToDoMarker(reply: string): boolean {
   return parseNothingToDoReply(reply).nothingToDo;
+}
+
+const PROTOCOL_MARKER_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
+  [
+    /^[\s*`'"_#-]*DECIS[ÃA]O:\s*PRONTO[\s_]+PARA[\s_]+APROVA[ÇC][ÃA]O[\s*`'"_.:!-]*$/iu,
+    "**Decisão:** Pronto para aprovação",
+  ],
+  [/^[\s*`'"_#-]*DECIS[ÃA]O:\s*SOLICITAR[\s_]+CORRE[ÇC][ÕO]ES[\s*`'"_.:!-]*$/iu, "**Decisão:** Solicitar correções"],
+  [
+    /^[\s*`'"_#-]*VEREDICTO:\s*CORRE[ÇC][ÕO]ES[\s_]+NECESS[ÁA]RIAS[\s*`'"_.:!-]*$/iu,
+    "**Veredicto:** Correções necessárias",
+  ],
+  [/^[\s*`'"_#-]*VEREDICTO:\s*APROVADO[\s*`'"_.:!-]*$/iu, "**Veredicto:** Aprovado"],
+];
+
+export function normalizeProtocolMarkers(reply: string): string {
+  return reply
+    .split(/\r?\n/u)
+    .map((line) => {
+      for (const [pattern, replacement] of PROTOCOL_MARKER_PATTERNS) {
+        if (pattern.test(line)) return replacement;
+      }
+      return line;
+    })
+    .join("\n");
 }

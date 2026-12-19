@@ -229,7 +229,15 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
       await waitFor(() => {
         expect(screen.getByRole("status", { name: "Status do trabalho" })).toHaveTextContent("Aprovado");
       });
-      fireEvent.change(screen.getByPlaceholderText(/Pedir mais alguma coisa/), {
+      fireEvent.click(screen.getByRole("button", { name: "Voltar à conversa" }));
+      expect(screen.getByRole("region", { name: "Resumo de consumo e tempo" })).toBeInTheDocument();
+      expect(screen.getByRole("region", { name: "Trabalho de criação encerrado" })).toBeInTheDocument();
+      expect(screen.queryByPlaceholderText(/Pedir mais alguma coisa/)).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: "Abrir trabalho de manutenção" }));
+      await screen.findByRole("heading", { name: "Manutenção sample-glint" });
+
+      fireEvent.change(screen.getByPlaceholderText(/Converse com o Orquestrador/), {
         target: { value: "Adicionar testes" },
       });
       fireEvent.click(screen.getByRole("button", { name: "Enviar mensagem" }));

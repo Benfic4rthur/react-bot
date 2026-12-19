@@ -6,6 +6,18 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.46] - 2026-12-19
+
+### Added
+
+- Ao finalizar ou aprovar um trabalho, a conversa exibe um banner com gráfico de resumo mostrando tempo total, total de tokens e o detalhamento separado por agente (**GPT · Codex**, **Claude Code** e **Antigravity**), com tempo, tokens e consumo de franquia de cada provedor.
+- Trabalhos de criação concluídos e aprovados agora encerram o campo de texto para preservar o histórico original e exibem um botão **Abrir trabalho de manutenção**, que cria e abre em um clique o trabalho de manutenção do mesmo projeto herdando pasta local, repositório GitHub e configuração dos agentes.
+- O painel **Detalhes** (e o banner final de entrega) agora detecta automaticamente se o projeto é um **Aplicativo Windows** (mostrando se já está instalado ou não, com botões para **Abrir aplicativo**, **Instalar (.exe)** ou **Testar compilado**) ou um **Site / Aplicação Web** (com acesso direto ao GitHub Pages ou **Abrir prévia local**).
+
+### Fixed
+
+- Removidos os marcadores internos sem acento e com underline (`DECISAO: PRONTO_PARA_APROVACAO`, `DECISAO: SOLICITAR_CORRECOES`, `VEREDICTO: CORRECOES_NECESSARIAS` e `VEREDICTO: APROVADO`) tanto nos prompts dos agentes quanto na exibição de mensagens antigas, passando a mostrar e ler em português acentuado (**Decisão:** Pronto para aprovação, **Decisão:** Solicitar correções, **Veredicto:** Correções necessárias e **Veredicto:** Aprovado).
+
 ## [0.91.45] - 2026-12-19
 
 ### Fixed

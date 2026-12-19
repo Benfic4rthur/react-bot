@@ -1,4 +1,5 @@
-import { addTurnUsage, type JobDetail, type JobTurnUsage } from "@openbot/contracts/ipc-jobs";
+import type { AgentProviderId } from "@openbot/contracts/ipc";
+import { addTurnUsage, type JobDetail, type JobQuotaSpend, type JobTurnUsage } from "@openbot/contracts/ipc-jobs";
 
 export interface ShownUsage extends JobTurnUsage {
   durationMs?: number;
@@ -109,4 +110,162 @@ function requestTotal(detail: JobDetail, until: string, byRun: ReadonlyMap<strin
   const request = detail.timeline.findLast((item) => item.actor === "user" && item.createdAt <= firstRun.startedAt);
   const startedAt = Date.parse(request?.createdAt ?? firstRun.startedAt);
   return { ...total, durationMs: Date.parse(until) - startedAt };
+}
+
+export interface ProviderUsageBreakdown {
+  providerId: AgentProviderId;
+  stagesCount: number;
+  durationMs: number;
+  newTokens: number;
+  cachedTokens: number;
+  outputTokens: number;
+  billedTokens: number;
+  sharePercent: number;
+  quota: JobQuotaSpend[];
+}
+
+export interface JobUsageBreakdown {
+  totalDurationMs: number;
+  activeWorkDurationMs: number;
+  totalBilledTokens: number;
+  totalCachedTokens: number;
+  totalStages: number;
+  providers: ProviderUsageBreakdown[];
+}
+
+function isProviderActor(actor: string): actor is AgentProviderId {
+  return actor !== "user" && actor !== "system";
+}
+
+function addQuotaSpends(target: Map<number, number>, spends: readonly JobQuotaSpend[] | null): void {
+  if (!spends) return;
+  for (const spend of spends) {
+    target.set(spend.windowMinutes, (target.get(spend.windowMinutes) ?? 0) + spend.percent);
+  }
+}
+
+export function buildJobUsageBreakdown(detail: JobDetail): JobUsageBreakdown | null {
+  const usageByRun = new Map((detail.stageUsage ?? []).map((usage) => [usage.stageRunId, usage]));
+  const consumedUsageIds = new Set<string>();
+
+  interface Bucket {
+    providerId: AgentProviderId;
+    stagesCount: number;
+    durationMs: number;
+    newTokens: number;
+    cachedTokens: number;
+    outputTokens: number;
+    quotaMap: Map<number, number>;
+  }
+
+  const buckets = new Map<AgentProviderId, Bucket>();
+  const ensureBucket = (providerId: AgentProviderId): Bucket => {
+    const existing = buckets.get(providerId);
+    if (existing) return existing;
+    const created: Bucket = {
+      providerId,
+      stagesCount: 0,
+      durationMs: 0,
+      newTokens: 0,
+      cachedTokens: 0,
+      outputTokens: 0,
+      quotaMap: new Map<number, number>(),
+    };
+    buckets.set(providerId, created);
+    return created;
+  };
+
+  let activeWorkDurationMs = 0;
+  let totalStages = 0;
+  let earliestStartMs = Number.POSITIVE_INFINITY;
+  let latestEndMs = 0;
+
+  for (const run of detail.stageRuns) {
+    if (run.stage === "user_approval") continue;
+    const usage = usageByRun.get(run.id);
+    const providerId = usage?.providerId ?? (isProviderActor(run.actor) ? run.actor : null);
+    if (!providerId) continue;
+
+    const bucket = ensureBucket(providerId);
+    bucket.stagesCount += 1;
+    totalStages += 1;
+
+    const startMs = Date.parse(run.startedAt);
+    const endMs = run.completedAt ? Date.parse(run.completedAt) : Number.NaN;
+    if (Number.isFinite(startMs)) {
+      earliestStartMs = Math.min(earliestStartMs, startMs);
+      if (Number.isFinite(endMs) && endMs >= startMs) {
+        const delta = endMs - startMs;
+        bucket.durationMs += delta;
+        activeWorkDurationMs += delta;
+        latestEndMs = Math.max(latestEndMs, endMs);
+      }
+    }
+
+    if (usage) {
+      consumedUsageIds.add(run.id);
+      bucket.newTokens += usage.newTokens;
+      bucket.cachedTokens += usage.cachedTokens;
+      bucket.outputTokens += usage.outputTokens;
+      addQuotaSpends(bucket.quotaMap, usage.quota);
+    }
+  }
+
+  for (const usage of detail.stageUsage ?? []) {
+    if (consumedUsageIds.has(usage.stageRunId)) continue;
+    const bucket = ensureBucket(usage.providerId);
+    bucket.newTokens += usage.newTokens;
+    bucket.cachedTokens += usage.cachedTokens;
+    bucket.outputTokens += usage.outputTokens;
+    addQuotaSpends(bucket.quotaMap, usage.quota);
+  }
+
+  if (buckets.size === 0) return null;
+
+  for (const approval of detail.approvals) {
+    if (approval.resolvedAt) {
+      const resolvedMs = Date.parse(approval.resolvedAt);
+      if (Number.isFinite(resolvedMs)) latestEndMs = Math.max(latestEndMs, resolvedMs);
+    }
+  }
+
+  const rawProviders = [...buckets.values()].map((bucket) => ({
+    providerId: bucket.providerId,
+    stagesCount: bucket.stagesCount,
+    durationMs: bucket.durationMs,
+    newTokens: bucket.newTokens,
+    cachedTokens: bucket.cachedTokens,
+    outputTokens: bucket.outputTokens,
+    billedTokens: bucket.newTokens + bucket.outputTokens,
+    quota: [...bucket.quotaMap.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([windowMinutes, percent]) => ({ windowMinutes, percent: Math.round(percent * 10) / 10 })),
+  }));
+
+  const totalBilledTokens = rawProviders.reduce((sum, item) => sum + item.billedTokens, 0);
+  const totalCachedTokens = rawProviders.reduce((sum, item) => sum + item.cachedTokens, 0);
+
+  const providers: ProviderUsageBreakdown[] = rawProviders
+    .sort((a, b) => b.billedTokens - a.billedTokens || b.durationMs - a.durationMs)
+    .map((item) => {
+      const sharePercent =
+        totalBilledTokens > 0
+          ? Math.round((item.billedTokens / totalBilledTokens) * 1000) / 10
+          : activeWorkDurationMs > 0
+            ? Math.round((item.durationMs / activeWorkDurationMs) * 1000) / 10
+            : Math.round((100 / rawProviders.length) * 10) / 10;
+      return { ...item, sharePercent };
+    });
+
+  const wallDurationMs =
+    Number.isFinite(earliestStartMs) && latestEndMs >= earliestStartMs ? latestEndMs - earliestStartMs : 0;
+
+  return {
+    totalDurationMs: Math.max(wallDurationMs, activeWorkDurationMs),
+    activeWorkDurationMs,
+    totalBilledTokens,
+    totalCachedTokens,
+    totalStages,
+    providers,
+  };
 }

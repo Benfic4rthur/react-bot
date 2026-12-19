@@ -99,7 +99,7 @@ export function StageReceipt({
   const text = body
     .split("\n")
     .map(cleanPreviewLine)
-    .find((line) => line && !/^(?:VEREDICTO|DECISAO|Plano de investigação|Agente de coordenação)/iu.test(line));
+    .find((line) => line && !/^(?:VEREDICTO|DECIS[ÃA]O|Plano de investigação|Agente de coordenação)/iu.test(line));
   const summary =
     metadata.decision === "request_corrections"
       ? "Solicitou ajustes ao implementador."
