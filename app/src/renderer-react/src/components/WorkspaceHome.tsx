@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { GitHubConnectorRepository, GitHubConnectorStatus } from "../lib/github-api";
+import { plainMarkdownPreview } from "../lib/markdown-blocks";
 import {
   type CoreProviderId,
   type ProviderQuotaSummary,
@@ -340,7 +341,7 @@ export function WorkspaceHome({
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 px-3.5 pb-2.5 text-xs">
+        <div className="flex flex-nowrap items-center gap-0.5 px-3 pb-2.5 text-[11px]">
           {(
             [
               { id: "all", label: "Todos" },
@@ -360,7 +361,7 @@ export function WorkspaceHome({
                   setCenterTab("recent");
                 }
               }}
-              className={`rounded-lg px-2 py-1 font-medium transition ${
+              className={`shrink-0 whitespace-nowrap rounded-lg px-2 py-1 font-medium transition ${
                 filterTab === tab.id
                   ? "bg-white/[0.11] text-zinc-100"
                   : "text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-200"
@@ -864,7 +865,9 @@ export function WorkspaceHome({
                           )}
 
                           {job.lastEventPreview && (
-                            <p className="mt-2.5 line-clamp-2 text-xs text-zinc-400">{job.lastEventPreview}</p>
+                            <p className="mt-2.5 line-clamp-2 text-xs text-zinc-400">
+                              {plainMarkdownPreview(job.lastEventPreview)}
+                            </p>
                           )}
 
                           <div className="mt-auto flex items-center justify-between gap-3 pt-4 text-xs text-zinc-500">

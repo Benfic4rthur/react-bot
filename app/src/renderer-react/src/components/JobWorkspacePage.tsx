@@ -46,6 +46,7 @@ import { DICTATION_SILENCE_SECONDS, useDictationSendMode } from "../lib/dictatio
 import type { GitHubConnectorRepository, GitHubConnectorStatus } from "../lib/github-api";
 import { useJobViewMode } from "../lib/job-view-preference";
 import { resolveDesktopJobsApi } from "../lib/jobs-api";
+import { plainMarkdownPreview } from "../lib/markdown-blocks";
 import { previewUrlFor } from "../lib/preview-url";
 import { prefetchReading, useReaderPlayer } from "../lib/reader-player";
 import {
@@ -455,8 +456,16 @@ export function JobWorkspacePage({
         (event.kind !== "decision" || event.stage !== "intake" || event.metadata.task),
     );
   const pendingApproval = approvals.find((entry) => entry.status === "pending") ?? null;
+  const pendingApprovalEventIndex = pendingApproval
+    ? timeline.findLastIndex(
+        (event) => event.kind === "approval_request" && event.metadata.approvalId === pendingApproval.id,
+      )
+    : -1;
   const recent = useMemo(() => {
     const replies: { id: string; text: string }[] = [];
+    if (isAwaitingApproval && pendingApproval?.summary.trim()) {
+      replies.unshift({ id: `approval:${pendingApproval.id}`, text: pendingApproval.summary });
+    }
     for (let index = timeline.length - 1; index >= 0 && replies.length < 3; index--) {
       const event = timeline[index];
       if (!event || event.actor === "user") continue;
@@ -470,7 +479,7 @@ export function JobWorkspacePage({
       if (text) replies.unshift({ id: event.id, text });
     }
     return replies;
-  }, [timeline, pendingApproval?.id, isPreStart]);
+  }, [timeline, pendingApproval?.id, pendingApproval?.summary, isAwaitingApproval, isPreStart]);
   const lastReplyId = recent.at(-1)?.id;
   const [first, second, third] = recent.map((reply) => reply.text);
   const { voice, voiceReadyCount } = reader;
@@ -1211,9 +1220,21 @@ export function JobWorkspacePage({
                     <CheckCircle2 className="h-5 w-5" />
                     <h2 className="text-sm font-medium">{pendingApproval.title}</h2>
                   </div>
-                  <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-zinc-200">
-                    {pendingApproval.summary}
-                  </p>
+                  <div className="mt-3">
+                    <MarkdownMessage
+                      text={pendingApproval.summary}
+                      activeBlock={reader.key === `approval:${pendingApproval.id}` ? reader.block : null}
+                      onOpenLink={openLink}
+                    />
+                    <ReplyActions
+                      messageKey={`approval:${pendingApproval.id}`}
+                      text={pendingApproval.summary}
+                      usage={
+                        pendingApprovalEventIndex >= 0 ? usageForTimelineEvent(detail, pendingApprovalEventIndex) : null
+                      }
+                      alwaysVisible
+                    />
+                  </div>
 
                   <div className="mt-3 rounded-xl border border-white/[0.08] bg-[#111214]/90 p-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1883,7 +1904,9 @@ export function JobWorkspacePage({
                           {review.verdict === "approved" ? "APROVADA" : "AJUSTES"}
                         </span>
                       </div>
-                      <p className="mt-1 line-clamp-3 text-[11px] text-zinc-400">{review.summary}</p>
+                      <p className="mt-1 line-clamp-3 text-[11px] text-zinc-400">
+                        {plainMarkdownPreview(review.summary)}
+                      </p>
                     </li>
                   ))}
                 </ul>
@@ -2152,7 +2175,7 @@ function AgentCrewStatus({
           <div className="flex items-start justify-between gap-2">
             <p className="min-w-0 flex-1 text-[11px] leading-relaxed text-blue-100/90">
               <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-emerald-400 align-middle" />
-              {liveActivity.summary}
+              {plainMarkdownPreview(liveActivity.summary)}
             </p>
             <LiveActivityAge updatedAt={liveActivity.updatedAt} />
           </div>
@@ -2171,7 +2194,7 @@ function AgentCrewStatus({
                 <ul className="mt-1.5 space-y-1 border-l border-blue-400/20 pl-2.5 text-[11px] text-zinc-300/85">
                   {previousUpdates.map((item) => (
                     <li key={item} className="leading-snug">
-                      {item}
+                      {plainMarkdownPreview(item)}
                     </li>
                   ))}
                 </ul>

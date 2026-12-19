@@ -6,6 +6,16 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.91.49",
+    date: "19/12/2026",
+    items: [
+      "O card de Aprovação final (Aprovar entrega) agora renderiza Markdown completo (tabelas, títulos, listas, negrito e links clicáveis) e inclui os botões de Copiar, Ouvir e resumo de tokens/franquia.",
+      "Os achados da revisão em Ver registro também usam Markdown completo, e prévias curtas não exibem mais sintaxe crua.",
+      "A barra de filtros (Todos, Ativos, Aprovação e Arquivados) agora fica sempre em uma única linha, sem quebrar Arquivados para baixo.",
+      "O ReactBot agora sempre abre maximizado ao iniciar.",
+    ],
+  },
+  {
     version: "0.91.48",
     date: "19/12/2026",
     items: [

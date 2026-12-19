@@ -176,7 +176,9 @@ export function TimelineItem({ event, duplicateOfNext = false, onOpenLink }: Tim
                   <span className="font-medium text-zinc-100">{finding.title}</span>
                   {finding.filePath && <code className="font-mono text-zinc-400">{finding.filePath}</code>}
                 </div>
-                <p className="mt-1 text-xs text-zinc-300">{finding.description}</p>
+                <div className="mt-1">
+                  <MarkdownMessage text={finding.description} onOpenLink={onOpenLink} />
+                </div>
               </div>
             ))}
           </div>

@@ -32,6 +32,17 @@ export function visibleMarkdown(text: string): string {
     .join("\n");
 }
 
+export function plainMarkdownPreview(text: string): string {
+  return visibleMarkdown(text)
+    .replace(/\[([^\]]+)\]\([^)]+\)/gu, "$1")
+    .replaceAll("**", "")
+    .replaceAll("__", "")
+    .replaceAll("`", "")
+    .replace(/^[#>*\s-]+/gmu, "")
+    .replace(/\s+/gu, " ")
+    .trim();
+}
+
 export function markdownBlocks(text: string): Token[] {
   return markdown.lexer(visibleMarkdown(text));
 }

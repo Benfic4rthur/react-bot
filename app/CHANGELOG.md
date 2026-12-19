@@ -6,6 +6,15 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.49] - 2026-12-19
+
+### Fixed
+
+- O card de **Aprovação final** (`Aprovar entrega`) agora renderiza o parecer em Markdown completo (títulos, listas, negrito, tabelas e links clicáveis) e exibe os botões de **Copiar**, **Ouvir** (com pré-cache de áudio e destaque do bloco lido) e resumo de tokens/franquia.
+- Os achados da revisão em **Ver registro** também passaram a renderizar Markdown completo, e as prévias curtas da barra ao vivo, painel Detalhes e cards da tela inicial limpam a sintaxe Markdown crua.
+- Os filtros da barra lateral (**Todos**, **Ativos**, **Aprovação** e **Arquivados**) agora ficam sempre em uma única linha, sem quebra.
+- O ReactBot agora sempre abre **maximizado** ao iniciar.
+
 ## [0.91.48] - 2026-12-19
 
 ### Added
