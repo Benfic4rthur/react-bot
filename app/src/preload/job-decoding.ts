@@ -36,6 +36,11 @@ export function decodeJobRoleModelConfigs(value: unknown): JobRoleModelConfigs {
   return parseJobRoleModelConfigs(value);
 }
 
+export function decodeJobBoolean(value: unknown): boolean {
+  if (typeof value !== "boolean") throw new Error("Invalid boolean payload.");
+  return value;
+}
+
 export function decodeJobWorkspaceOverview(value: unknown): JobWorkspaceOverview {
   const record = requireRecord(value, "JobWorkspaceOverview");
   if (!Array.isArray(record.projects) || !Array.isArray(record.jobs) || !Array.isArray(record.providerStatus)) {

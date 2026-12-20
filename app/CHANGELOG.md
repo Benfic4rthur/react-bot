@@ -6,6 +6,22 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.52] - 2026-12-20
+
+### Added
+
+- Escalonamento inteligente e automático do nível de esforço, exclusivo do agente de **Revisão e busca de regressões**: a rodada 1 respeita exatamente a configuração do usuário; após cada revisão, o avaliador analisa o contexto (gravidade, impacto funcional, risco de regressão, segurança, complexidade, abrangência arquitetural e reincidência) e aumenta em 1 nível apenas o esforço da revisão quando justificado, respeitando os níveis suportados pelo modelo selecionado.
+- Nova chave **Escalonamento automático de esforço na revisão** em **Configuração dos agentes e franquias** para ligar ou desligar o recurso (ligada por padrão e salva localmente). Alterações manuais durante um trabalho têm prioridade e novos trabalhos sempre usam os padrões do usuário.
+- Todas as decisões de escalonamento (aplicadas ou mantidas, com nível anterior, novo nível, rodada e justificativa) ficam registradas no histórico do trabalho.
+
+### Changed
+
+- **Cards de trabalhos recentes** redesenhados em formato mais minimalista, compacto e limpo: exibem tipo (**Manutenção** ou **Criação**) com menu `⋯`, título, projeto associado, badge discreto de status, avatar real do agente responsável, etapa em execução e horário da última atualização. Toda a superfície do card é clicável, sem caminhos de pasta, prévias internas, bordas laterais pesadas ou botão **Abrir** redundante.
+
+### Fixed
+
+- Na barra lateral esquerda da tela de **Projetos e Trabalhos**, trabalhos arquivados não aparecem mais nas listagens normais dos projetos (nem com o filtro **Todos** selecionado). Eles agora aparecem exclusivamente quando o filtro **Arquivados** está ativo ou na aba **Trabalhos arquivados**.
+
 ## [0.91.51] - 2026-12-19
 
 ### Added

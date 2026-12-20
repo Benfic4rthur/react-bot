@@ -67,6 +67,7 @@ interface JobRow {
   execution_mode: JobExecutionMode;
   role_assignments_json: string | null;
   role_model_configs_json: string | null;
+  review_effort_manual_override: number | null;
   openbot_session_map_json: string;
   created_at: string;
   updated_at: string;
@@ -182,6 +183,7 @@ export type JobSessionMap = Record<string, string>;
 
 const DEFAULT_ROLES_SETTING_KEY = "default_role_assignments";
 const DEFAULT_ROLE_MODELS_SETTING_KEY = "default_role_model_configs";
+const AUTO_ESCALATE_REVIEW_EFFORT_SETTING_KEY = "auto_escalate_review_effort";
 
 export class JobDatabase {
   readonly db: DatabaseSync;
@@ -364,6 +366,9 @@ export class JobDatabase {
     if (!jobColumns.some((col) => col.name === "github_publish_summary")) {
       this.db.exec("ALTER TABLE jobs ADD COLUMN github_publish_summary TEXT");
     }
+    if (!jobColumns.some((col) => col.name === "review_effort_manual_override")) {
+      this.db.exec("ALTER TABLE jobs ADD COLUMN review_effort_manual_override INTEGER NOT NULL DEFAULT 0");
+    }
   }
 
   close(): void {
@@ -422,6 +427,30 @@ export class JobDatabase {
       `)
       .run(DEFAULT_ROLE_MODELS_SETTING_KEY, JSON.stringify(normalized), updatedAt);
     return normalized;
+  }
+
+  getAutoEscalateReviewEffort(): boolean {
+    const row = this.db
+      .prepare("SELECT value_json FROM job_settings WHERE key = ?")
+      .get(AUTO_ESCALATE_REVIEW_EFFORT_SETTING_KEY) as { value_json: string } | undefined;
+    if (!row) return true;
+    try {
+      const parsed: unknown = JSON.parse(row.value_json);
+      return typeof parsed === "boolean" ? parsed : true;
+    } catch {
+      return true;
+    }
+  }
+
+  setAutoEscalateReviewEffort(enabled: boolean, updatedAt: string): boolean {
+    this.db
+      .prepare(`
+        INSERT INTO job_settings(key, value_json, updated_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at
+      `)
+      .run(AUTO_ESCALATE_REVIEW_EFFORT_SETTING_KEY, JSON.stringify(Boolean(enabled)), updatedAt);
+    return Boolean(enabled);
   }
 
   upsertProjectByFolder(folderPath: string, now: string): JobProjectSummary {
@@ -641,6 +670,7 @@ export class JobDatabase {
       executionMode?: JobExecutionMode;
       roleAssignments?: JobRoleAssignments;
       roleModelConfigs?: JobRoleModelConfigs;
+      reviewEffortManualOverride?: boolean;
       confirmedAt?: string | null;
       completedAt?: string | null;
       updatedAt: string;
@@ -716,6 +746,10 @@ export class JobDatabase {
     if (patch.roleModelConfigs !== undefined) {
       assignments.push("role_model_configs_json = ?");
       values.push(JSON.stringify(patch.roleModelConfigs));
+    }
+    if (patch.reviewEffortManualOverride !== undefined) {
+      assignments.push("review_effort_manual_override = ?");
+      values.push(patch.reviewEffortManualOverride ? 1 : 0);
     }
     if (patch.confirmedAt !== undefined) {
       assignments.push("confirmed_at = ?");
@@ -1155,6 +1189,7 @@ function mapJobRow(row: JobRow): JobSummary {
     executionMode: row.execution_mode,
     roleAssignments,
     roleModelConfigs,
+    reviewEffortManualOverride: Number(row.review_effort_manual_override ?? 0) === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     confirmedAt: row.confirmed_at,

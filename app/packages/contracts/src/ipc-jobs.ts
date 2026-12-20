@@ -48,6 +48,59 @@ export interface JobRoleModelConfigs {
 
 export const DEFAULT_JOB_REASONING_EFFORT: AgentReasoningEffort = "medium";
 
+export const REASONING_EFFORT_ORDER: readonly AgentReasoningEffort[] = [
+  "none",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+  "ultra",
+  "persistent",
+];
+
+const FALLBACK_ESCALATION_EFFORTS: readonly AgentReasoningEffort[] = ["low", "medium", "high", "xhigh", "max"];
+
+export function reasoningEffortRank(effort: AgentReasoningEffort): number {
+  return REASONING_EFFORT_ORDER.indexOf(effort);
+}
+
+export function nextSupportedReasoningEffort(
+  current: AgentReasoningEffort | null | undefined,
+  supported: readonly AgentReasoningEffort[] | null | undefined,
+): AgentReasoningEffort | null {
+  const effectiveCurrent: AgentReasoningEffort = current ?? DEFAULT_JOB_REASONING_EFFORT;
+  const currentRank = reasoningEffortRank(effectiveCurrent);
+  const pool = supported && supported.length > 0 ? [...new Set(supported)] : [...FALLBACK_ESCALATION_EFFORTS];
+  pool.sort((a, b) => reasoningEffortRank(a) - reasoningEffortRank(b));
+  for (const candidate of pool) {
+    if (reasoningEffortRank(candidate) > currentRank) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+export type ReviewEffortEscalationReason =
+  | "escalated"
+  | "kept_trivial"
+  | "disabled"
+  | "manual_override"
+  | "at_max_effort";
+
+export interface ReviewEffortEscalationRecord {
+  shouldEscalate: boolean;
+  applied: boolean;
+  reason: ReviewEffortEscalationReason;
+  previousEffort: AgentReasoningEffort;
+  nextEffort: AgentReasoningEffort;
+  round: number;
+  reviewerProviderId: AgentProviderId;
+  reviewerModel: string | null;
+  justification: string | null;
+}
+
 export const DEFAULT_JOB_ROLE_MODEL_CONFIGS: JobRoleModelConfigs = {
   plan: { model: null, reasoningEffort: DEFAULT_JOB_REASONING_EFFORT },
   implement: { model: null, reasoningEffort: DEFAULT_JOB_REASONING_EFFORT },
@@ -262,6 +315,7 @@ export interface JobSummary {
   executionMode: JobExecutionMode;
   roleAssignments: JobRoleAssignments;
   roleModelConfigs: JobRoleModelConfigs;
+  reviewEffortManualOverride?: boolean;
   createdAt: string;
   updatedAt: string;
   confirmedAt: string | null;
@@ -370,6 +424,7 @@ export interface JobWorkspaceOverview {
   providerStatus: JobProviderAvailability[];
   defaultRoleAssignments: JobRoleAssignments;
   defaultRoleModelConfigs: JobRoleModelConfigs;
+  autoEscalateReviewEffort?: boolean;
 }
 
 export interface JobDetail {
@@ -384,6 +439,7 @@ export interface JobDetail {
   providerStatus: JobProviderAvailability[];
   defaultRoleAssignments: JobRoleAssignments;
   defaultRoleModelConfigs: JobRoleModelConfigs;
+  autoEscalateReviewEffort?: boolean;
   stageUsage?: JobStageUsage[];
   liveUsage?: JobLiveUsage | null;
   liveActivity?: JobLiveActivity | null;

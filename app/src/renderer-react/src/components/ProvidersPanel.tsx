@@ -70,6 +70,7 @@ interface ProvidersPanelProps {
   roleProviderAvailability: JobProviderAvailability[];
   defaultRoleAssignments: JobRoleAssignments;
   defaultRoleModelConfigs: JobRoleModelConfigs;
+  autoEscalateReviewEffort?: boolean;
   githubStatus: GitHubConnectorStatus;
   githubRepositories: GitHubConnectorRepository[];
   githubBusy: boolean;
@@ -88,6 +89,7 @@ interface ProvidersPanelProps {
   onDownload: (provider: DownloadableProviderId) => void;
   onSaveDefaultRoles: (next: JobRoleAssignments) => void;
   onSaveDefaultRoleModelConfigs: (next: JobRoleModelConfigs) => void;
+  onToggleAutoEscalateReviewEffort?: (enabled: boolean) => void;
   onConnectGitHub: () => void;
   onCancelGitHub: () => void;
   onDisconnectGitHub: () => void;
@@ -101,6 +103,7 @@ export function ProvidersPanel({
   roleProviderAvailability,
   defaultRoleAssignments,
   defaultRoleModelConfigs,
+  autoEscalateReviewEffort = true,
   githubStatus,
   githubRepositories,
   githubBusy,
@@ -119,6 +122,7 @@ export function ProvidersPanel({
   onDownload,
   onSaveDefaultRoles,
   onSaveDefaultRoleModelConfigs,
+  onToggleAutoEscalateReviewEffort,
   onConnectGitHub,
   onCancelGitHub,
   onDisconnectGitHub,
@@ -223,6 +227,39 @@ export function ProvidersPanel({
               onChange={onSaveDefaultRoles}
               onChangeModelConfigs={onSaveDefaultRoleModelConfigs}
             />
+            {onToggleAutoEscalateReviewEffort && (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-[#121316] px-4 py-3">
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-medium text-zinc-200">
+                    Escalonamento automático de esforço na revisão
+                  </div>
+                  <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-400">
+                    Aumenta em 1 nível o esforço apenas do agente de revisão quando a avaliação aponta riscos críticos,
+                    regressões recorrentes ou correções complexas. Alterações manuais no trabalho têm prioridade e novos
+                    trabalhos sempre usam o padrão.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={autoEscalateReviewEffort}
+                  aria-label="Escalonamento automático de esforço na revisão"
+                  disabled={busyProvider === "roles"}
+                  onClick={() => onToggleAutoEscalateReviewEffort(!autoEscalateReviewEffort)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition disabled:opacity-50 ${
+                    autoEscalateReviewEffort
+                      ? "border-blue-400/50 bg-blue-500/80"
+                      : "border-white/[0.12] bg-white/[0.08]"
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                      autoEscalateReviewEffort ? "translate-x-5.5" : "translate-x-1"
+                    }`}
+                  />
+                </button>
+              </div>
+            )}
           </SettingsSection>
 
           <SettingsSection

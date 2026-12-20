@@ -5,6 +5,7 @@ import {
   cloneRoleModelConfigs,
   DEFAULT_JOB_ROLE_ASSIGNMENTS,
   DEFAULT_JOB_ROLE_MODEL_CONFIGS,
+  nextSupportedReasoningEffort,
 } from "@openbot/contracts/ipc-jobs";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -19,6 +20,7 @@ import {
   LocalSandboxStageExecutor,
   OpenBotLiveStageExecutor,
   parseNothingToDoReply,
+  parseReviewEscalationDecision,
   startsWithNothingToDoMarker,
 } from "./job-executor";
 import { JobService } from "./job-service";
@@ -812,6 +814,361 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       expect(dismissed.job.currentStage).toBeNull();
       expect(dismissed.stageRuns.some((run) => run.stage === "claude_implement")).toBe(false);
       expect(dismissed.timeline.some((evt) => evt.metadata.planDismissed === true)).toBe(true);
+    } finally {
+      await service.dispose();
+    }
+  });
+
+  it("interpreta decisão e justificativa de escalonamento da revisão no texto do avaliador", () => {
+    expect(
+      parseReviewEscalationDecision(
+        "Decisão: Solicitar correções\nEscalonamento da revisão: Aumentar\nJustificativa do escalonamento: Falha de segurança recorrente na autenticação.",
+      ),
+    ).toEqual({
+      escalateReviewEffort: true,
+      justification: "Falha de segurança recorrente na autenticação.",
+    });
+
+    expect(
+      parseReviewEscalationDecision(
+        "Decisão: Solicitar correções\nEscalonamento da revisão: Manter\nJustificativa do escalonamento: Apenas ajuste cosmético trivial.",
+      ),
+    ).toEqual({
+      escalateReviewEffort: false,
+      justification: "Apenas ajuste cosmético trivial.",
+    });
+  });
+
+  it("calcula próximo nível de esforço respeitando dinamicamente os níveis suportados pelo modelo", () => {
+    expect(nextSupportedReasoningEffort("low", ["low", "medium", "high"])).toBe("medium");
+    expect(nextSupportedReasoningEffort("medium", ["low", "medium", "high", "xhigh"])).toBe("high");
+    expect(nextSupportedReasoningEffort("low", ["low", "high", "max"])).toBe("high");
+    expect(nextSupportedReasoningEffort("high", ["low", "medium", "high"])).toBeNull();
+    expect(nextSupportedReasoningEffort("xhigh", ["low", "medium", "high", "xhigh"])).toBeNull();
+    expect(nextSupportedReasoningEffort("medium", [])).toBe("high");
+  });
+
+  it("escalona apenas o agente de revisão em problemas críticos, respeita níveis do modelo, registra logs e não altera padrões de novos trabalhos", async () => {
+    const { dbPath, protectedDir, glintFolder } = createTempWorkspace();
+    const seenEfforts: Array<{ role: string; round: number; effort: string | null }> = [];
+    const customExecutor: JobStageExecutor = {
+      getProviderAvailability: () => [
+        {
+          role: "gpt",
+          providerId: "codex",
+          label: "GPT (Codex)",
+          available: true,
+          reason: null,
+          models: [
+            {
+              provider: "codex",
+              id: "gpt-test",
+              name: "GPT Test",
+              defaultReasoningEffort: "medium",
+              supportedReasoningEfforts: ["low", "medium", "high"],
+            },
+          ],
+        },
+        {
+          role: "claude",
+          providerId: "claude",
+          label: "Claude",
+          available: true,
+          reason: null,
+          models: [
+            {
+              provider: "claude",
+              id: "claude-test",
+              name: "Claude Test",
+              defaultReasoningEffort: "medium",
+              supportedReasoningEfforts: ["low", "medium", "high"],
+            },
+          ],
+        },
+        {
+          role: "antigravity",
+          providerId: "antigravity",
+          label: "Antigravity",
+          available: true,
+          reason: null,
+          models: [
+            {
+              provider: "antigravity",
+              id: "ag-custom",
+              name: "AG Custom",
+              defaultReasoningEffort: "low",
+              supportedReasoningEfforts: ["low", "high", "max"],
+            },
+          ],
+        },
+      ],
+      async runGptPlan(ctx) {
+        seenEfforts.push({ role: "plan", round: ctx.round, effort: ctx.reasoningEffort });
+        return {
+          summary: "Plano pronto",
+          planMarkdown: "Plano de teste",
+          inspectedFiles: [],
+          targetFiles: ["src/auth.ts"],
+          nothingToDo: false,
+        };
+      },
+      async runClaudeImplement(ctx) {
+        seenEfforts.push({ role: "implement", round: ctx.round, effort: ctx.reasoningEffort });
+        return {
+          summary: "Implementado",
+          changedFiles: [],
+          testResult: {
+            command: "test",
+            status: "passed",
+            passedCount: 1,
+            failedCount: 0,
+            durationMs: 10,
+            output: "ok",
+          },
+        };
+      },
+      async runAntigravityReview(ctx) {
+        seenEfforts.push({ role: "review", round: ctx.round, effort: ctx.reasoningEffort });
+        return {
+          verdict: ctx.round < 3 ? "changes_requested" : "approved",
+          summary: ctx.round < 3 ? "Risco de segurança crítico" : "Aprovado",
+          findings:
+            ctx.round < 3
+              ? [
+                  {
+                    id: `f_${ctx.round}`,
+                    severity: "blocking",
+                    filePath: "src/auth.ts",
+                    title: "Risco crítico",
+                    description: "Validação ausente",
+                  },
+                ]
+              : [],
+          regressionsChecked: ["segurança"],
+        };
+      },
+      async runGptEvaluate(ctx) {
+        seenEfforts.push({ role: "evaluate", round: ctx.round, effort: ctx.reasoningEffort });
+        if (ctx.round === 1) {
+          return {
+            decision: "request_corrections",
+            summary: "Risco crítico encontrado",
+            correctionPrompt: "Corrigir validação de segurança",
+            approvalTitle: "",
+            approvalSummary: "",
+            escalateReviewEffort: true,
+            escalationJustification: "Vulnerabilidade crítica na autenticação exige auditoria mais profunda.",
+          };
+        }
+        if (ctx.round === 2) {
+          return {
+            decision: "request_corrections",
+            summary: "Ajuste menor restante",
+            correctionPrompt: "Ajustar mensagem de erro",
+            approvalTitle: "",
+            approvalSummary: "",
+            escalateReviewEffort: false,
+            escalationJustification: "Pendência cosmética trivial na rodada 2.",
+          };
+        }
+        return {
+          decision: "ready_for_approval",
+          summary: "Aprovado",
+          correctionPrompt: null,
+          approvalTitle: "Aprovar",
+          approvalSummary: "Tudo certo",
+        };
+      },
+    };
+
+    const service = new JobService({
+      dbPath,
+      protectedRoots: [protectedDir],
+      sandboxExecutor: customExecutor,
+      maxRevisionRounds: 3,
+    });
+    try {
+      const initialModels = cloneRoleModelConfigs(DEFAULT_JOB_ROLE_MODEL_CONFIGS);
+      initialModels.plan = { model: "gpt-test", reasoningEffort: "low" };
+      initialModels.implement = { model: "claude-test", reasoningEffort: "low" };
+      initialModels.review = { model: "ag-custom", reasoningEffort: "low" };
+      initialModels.evaluate = { model: "gpt-test", reasoningEffort: "low" };
+      service.setDefaultRoleModelConfigs(initialModels);
+
+      const created = service.createJob();
+      await service.confirmJobStart({
+        jobId: created.job.id,
+        folderPath: glintFolder,
+        taskDescription: "Hardening de autenticação",
+      });
+      await service.waitForIdle(created.job.id);
+      service.approveJobPlan({ jobId: created.job.id });
+      await service.waitForIdle(created.job.id);
+
+      // Rodada 1 respeita exatamente a configuração do usuário (low)
+      expect(seenEfforts.filter((e) => e.role === "review")).toEqual([
+        { role: "review", round: 1, effort: "low" },
+        // Rodada 2 salta de low -> high (modelo ag-custom não tem medium!)
+        { role: "review", round: 2, effort: "high" },
+        // Rodada 3 mantém high (achado trivial na avaliação da rodada 2)
+        { role: "review", round: 3, effort: "high" },
+      ]);
+
+      // Outros papéis permanecem isolados e intactos em "low"
+      expect(seenEfforts.filter((e) => e.role !== "review").every((e) => e.effort === "low")).toBe(true);
+
+      // Logs de escalonamento gravados na timeline com nível anterior, novo nível, rodada e justificativa
+      const detail = service.getJob(created.job.id);
+      const escalationLogs = detail.timeline.filter(
+        (evt) => evt.metadata.reviewEffortEscalation !== undefined && evt.kind === "system_notice",
+      );
+      expect(escalationLogs).toHaveLength(2);
+      expect(escalationLogs[0]?.metadata.reviewEffortEscalation).toMatchObject({
+        applied: true,
+        reason: "escalated",
+        previousEffort: "low",
+        nextEffort: "high",
+        round: 2,
+        reviewerModel: "ag-custom",
+        justification: "Vulnerabilidade crítica na autenticação exige auditoria mais profunda.",
+      });
+      expect(escalationLogs[1]?.metadata.reviewEffortEscalation).toMatchObject({
+        applied: false,
+        reason: "kept_trivial",
+        previousEffort: "high",
+        nextEffort: "high",
+        round: 3,
+      });
+
+      // Novo trabalho volta a usar os padrões do usuário (low)
+      const secondJob = service.createJob();
+      expect(secondJob.job.roleModelConfigs.review.reasoningEffort).toBe("low");
+      expect(service.getDefaultRoleModelConfigs().review.reasoningEffort).toBe("low");
+    } finally {
+      await service.dispose();
+    }
+  });
+
+  it("respeita configuração desabilitada e prioridade de alteração manual na revisão", async () => {
+    const { dbPath, protectedDir, glintFolder } = createTempWorkspace();
+    const reviewEfforts: Array<{ round: number; effort: string | null }> = [];
+    const executor: JobStageExecutor = {
+      getProviderAvailability: () => [
+        { role: "gpt", providerId: "codex", label: "GPT (Codex)", available: true, reason: null, models: [] },
+        { role: "claude", providerId: "claude", label: "Claude", available: true, reason: null, models: [] },
+        {
+          role: "antigravity",
+          providerId: "antigravity",
+          label: "Antigravity",
+          available: true,
+          reason: null,
+          models: [],
+        },
+      ],
+      async runGptPlan() {
+        return { summary: "ok", planMarkdown: "plano", inspectedFiles: [], targetFiles: [], nothingToDo: false };
+      },
+      async runClaudeImplement() {
+        return {
+          summary: "ok",
+          changedFiles: [],
+          testResult: {
+            command: "test",
+            status: "passed",
+            passedCount: 1,
+            failedCount: 0,
+            durationMs: 5,
+            output: "ok",
+          },
+        };
+      },
+      async runAntigravityReview(ctx) {
+        reviewEfforts.push({ round: ctx.round, effort: ctx.reasoningEffort });
+        return {
+          verdict: ctx.round === 1 ? "changes_requested" : "approved",
+          summary: "revisão",
+          findings:
+            ctx.round === 1
+              ? [{ id: "f1", severity: "blocking", filePath: "a.ts", title: "Crítico", description: "bug" }]
+              : [],
+          regressionsChecked: [],
+        };
+      },
+      async runGptEvaluate(ctx) {
+        if (ctx.round === 1) {
+          return {
+            decision: "request_corrections",
+            summary: "corrigir",
+            correctionPrompt: "corrigir",
+            approvalTitle: "",
+            approvalSummary: "",
+            escalateReviewEffort: true,
+            escalationJustification: "Problema crítico.",
+          };
+        }
+        return {
+          decision: "ready_for_approval",
+          summary: "pronto",
+          correctionPrompt: null,
+          approvalTitle: "Aprovar",
+          approvalSummary: "ok",
+        };
+      },
+    };
+
+    const service = new JobService({ dbPath, protectedRoots: [protectedDir], sandboxExecutor: executor });
+    try {
+      // 1. Configuração desabilitada impede escalonamento
+      expect(service.setAutoEscalateReviewEffort(false)).toBe(false);
+      const jobDisabled = service.createJob();
+      await service.confirmJobStart({
+        jobId: jobDisabled.job.id,
+        folderPath: glintFolder,
+        taskDescription: "Teste desabilitado",
+      });
+      await service.waitForIdle(jobDisabled.job.id);
+      service.approveJobPlan({ jobId: jobDisabled.job.id });
+      await service.waitForIdle(jobDisabled.job.id);
+      expect(reviewEfforts).toEqual([
+        { round: 1, effort: "medium" },
+        { round: 2, effort: "medium" },
+      ]);
+      const disabledLog = service
+        .getJob(jobDisabled.job.id)
+        .timeline.find((evt) => evt.kind === "system_notice" && evt.metadata.reviewEffortEscalation);
+      expect(disabledLog?.metadata.reviewEffortEscalation).toMatchObject({ applied: false, reason: "disabled" });
+
+      // 2. Habilitado + alteração manual na revisão tem prioridade
+      reviewEfforts.length = 0;
+      expect(service.setAutoEscalateReviewEffort(true)).toBe(true);
+      const jobManual = service.createJob();
+      await service.confirmJobStart({
+        jobId: jobManual.job.id,
+        folderPath: glintFolder,
+        taskDescription: "Teste manual",
+      });
+      await service.waitForIdle(jobManual.job.id);
+
+      const manualModels = cloneRoleModelConfigs(service.getJob(jobManual.job.id).job.roleModelConfigs);
+      manualModels.review = { model: null, reasoningEffort: "low" };
+      const updated = service.setJobRoleModelConfigs({ jobId: jobManual.job.id, roleModelConfigs: manualModels });
+      expect(updated.job.reviewEffortManualOverride).toBe(true);
+
+      service.approveJobPlan({ jobId: jobManual.job.id });
+      await service.waitForIdle(jobManual.job.id);
+      expect(reviewEfforts).toEqual([
+        { round: 1, effort: "low" },
+        { round: 2, effort: "low" },
+      ]);
+      const manualLog = service
+        .getJob(jobManual.job.id)
+        .timeline.find((evt) => evt.kind === "system_notice" && evt.metadata.reviewEffortEscalation);
+      expect(manualLog?.metadata.reviewEffortEscalation).toMatchObject({
+        applied: false,
+        reason: "manual_override",
+        previousEffort: "low",
+        nextEffort: "low",
+      });
     } finally {
       await service.dispose();
     }

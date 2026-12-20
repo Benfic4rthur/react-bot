@@ -6,6 +6,16 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.91.52",
+    date: "20/12/2026",
+    items: [
+      "Escalonamento automático e configurável de esforço exclusivo da Revisão: a rodada 1 respeita a configuração do usuário e, nas rodadas seguintes, o avaliador pode subir 1 nível apenas da revisão quando há riscos críticos, regressões recorrentes ou correções complexas.",
+      "Nova chave para ligar ou desligar o escalonamento automático em Configuração dos agentes e franquias, com prioridade para alterações manuais, registros completos no histórico e restauração do padrão em novos trabalhos.",
+      "Cards de trabalhos recentes redesenhados em visual minimalista e inteiro clicável, com tipo, menu ⋯, título, projeto, status, avatar real do agente, etapa e horário.",
+      "Trabalhos arquivados não aparecem mais na barra lateral dos projetos com o filtro Todos ativo — somente em Arquivados ou na aba Trabalhos arquivados.",
+    ],
+  },
+  {
     version: "0.91.51",
     date: "19/12/2026",
     items: [

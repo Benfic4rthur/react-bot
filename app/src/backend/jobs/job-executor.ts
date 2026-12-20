@@ -90,6 +90,8 @@ export interface GptEvaluateStageOutput {
   correctionPrompt: string | null;
   approvalTitle: string;
   approvalSummary: string;
+  escalateReviewEffort?: boolean;
+  escalationJustification?: string | null;
 }
 
 export interface GitHubPublishStageOutput {
@@ -432,12 +434,17 @@ export class LocalSandboxStageExecutor implements JobStageExecutor {
 
     if (hasBlocking && ctx.round < ctx.job.maxRevisionRounds) {
       const reasons = review.findings.map((finding) => `- ${finding.title}: ${finding.description}`).join("\n");
+      const hasCriticalOrBlocking = review.findings.some((finding) => finding.severity === "blocking");
       return {
         decision: "request_corrections",
         summary: `${ctx.providerLabel} avaliou os apontamentos de ${reviewerLabel} (rodada ${ctx.round}) e solicitou correções para ${implementerLabel}.`,
         correctionPrompt: `Corrigir os achados da revisão de ${reviewerLabel} (rodada ${ctx.round}):\n${reasons}`,
         approvalTitle: "",
         approvalSummary: "",
+        escalateReviewEffort: hasCriticalOrBlocking,
+        escalationJustification: hasCriticalOrBlocking
+          ? `Achado bloqueante identificado na rodada ${ctx.round} exigindo auditoria mais rigorosa na próxima rodada.`
+          : `Apontamentos não bloqueantes na rodada ${ctx.round}; esforço atual mantido.`,
       };
     }
 
@@ -714,6 +721,16 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
       `Decidindo entre solicitar correções para ${implementerLabel} ou encaminhar para sua aprovação final.`,
       { providerId: ctx.providerId, round: ctx.round },
     );
+    const escalationPromptLines =
+      ctx.round < ctx.job.maxRevisionRounds
+        ? [
+            `Se solicitar correções, avalie de forma contextual (sem depender apenas de número de arquivos, linhas ou achados) se a próxima auditoria de ${reviewerLabel} deve aumentar o nível de esforço em 1 grau.`,
+            `Considere: gravidade, impacto funcional, risco de regressão, segurança, complexidade das correções, abrangência arquitetural e reincidência de problemas anteriores.`,
+            `Para problemas triviais, mantenha o esforço atual e escreva "Escalonamento da revisão: Manter".`,
+            `Para problemas críticos, moderados recorrentes ou correções de risco relevante, escreva "Escalonamento da revisão: Aumentar".`,
+            `Em seguida, escreva "Justificativa do escalonamento: <resumo objetivo e contextual>".`,
+          ]
+        : [];
     const reply = await this.#invoke(
       ctx,
       [
@@ -721,6 +738,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         `Tarefa: ${ctx.job.taskDescription}`,
         `Revisão feita por ${reviewerLabel} (${ctx.latestReview?.verdict ?? "unknown"}):\n${ctx.latestReview?.summary ?? ""}`,
         `Se houver correções necessárias e ainda restarem rodadas, inicie sua resposta com "Decisão: Solicitar correções" e liste as correções para ${implementerLabel}.`,
+        ...escalationPromptLines,
         `Caso contrário, inicie com "Decisão: Pronto para aprovação" e escreva o resumo final em português para aprovação do usuário.`,
       ].join("\n"),
     );
@@ -728,6 +746,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
       ctx.round < ctx.job.maxRevisionRounds &&
       (/DECIS[ÃA]O:\s*SOLICITAR[\s_]+CORRE[ÇC][ÕO]ES/iu.test(reply) ||
         ctx.latestReview?.verdict === "changes_requested");
+    const escalationDecision = parseReviewEscalationDecision(reply);
     const cleanReply = normalizeProtocolMarkers(reply);
     if (wantsCorrection) {
       return {
@@ -739,6 +758,8 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         correctionPrompt: cleanReply,
         approvalTitle: "",
         approvalSummary: "",
+        escalateReviewEffort: escalationDecision.escalateReviewEffort,
+        escalationJustification: escalationDecision.justification,
       };
     }
     return {
@@ -858,7 +879,38 @@ const PROTOCOL_MARKER_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
     "**Veredicto:** Correções necessárias",
   ],
   [/^[\s*`'"_#-]*VEREDICTO:\s*APROVADO[\s*`'"_.:!-]*$/iu, "**Veredicto:** Aprovado"],
+  [
+    /^[\s*`'"_#-]*ESCALONAMENTO(?:\s+DA\s+REVIS[ÃA]O)?:\s*AUMENTAR[\s*`'"_.:!-]*$/iu,
+    "**Escalonamento da revisão:** Aumentar esforço",
+  ],
+  [
+    /^[\s*`'"_#-]*ESCALONAMENTO(?:\s+DA\s+REVIS[ÃA]O)?:\s*MANTER[\s*`'"_.:!-]*$/iu,
+    "**Escalonamento da revisão:** Manter esforço",
+  ],
 ];
+
+export function parseReviewEscalationDecision(reply: string): {
+  escalateReviewEffort: boolean;
+  justification: string | null;
+} {
+  let escalateReviewEffort = false;
+  let justification: string | null = null;
+  for (const rawLine of reply.split(/\r?\n/u)) {
+    const line = rawLine.trim();
+    if (/^[*`'"_#-]*ESCALONAMENTO(?:\s+DA\s+REVIS[ÃA]O)?[*`'"_]*\s*:\s*[*`'"_]*AUMENTAR/iu.test(line)) {
+      escalateReviewEffort = true;
+    } else if (/^[*`'"_#-]*ESCALONAMENTO(?:\s+DA\s+REVIS[ÃA]O)?[*`'"_]*\s*:\s*[*`'"_]*MANTER/iu.test(line)) {
+      escalateReviewEffort = false;
+    } else {
+      const justMatch = /^[*`'"_#-]*JUSTIFICATIVA(?:\s+DO\s+ESCALONAMENTO)?[*`'"_]*\s*:\s*(.+)$/iu.exec(line);
+      if (justMatch?.[1]) {
+        const cleaned = justMatch[1].replace(/[*`]+$/u, "").trim();
+        if (cleaned.length > 0) justification = cleaned;
+      }
+    }
+  }
+  return { escalateReviewEffort, justification };
+}
 
 export function normalizeProtocolMarkers(reply: string): string {
   return reply

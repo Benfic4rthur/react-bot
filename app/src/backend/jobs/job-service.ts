@@ -9,6 +9,7 @@ import {
   type ConfirmJobStartInput,
   type CreateJobInput,
   cloneRoleModelConfigs,
+  DEFAULT_JOB_REASONING_EFFORT,
   type DecideJobApprovalInput,
   JOB_WORKFLOW_ROLES,
   type JobDetail,
@@ -28,9 +29,12 @@ import {
   type JobWorkspaceOverview,
   jobProviderDisplayName,
   type ListJobsInput,
+  nextSupportedReasoningEffort,
   normalizeRoleAssignments,
   normalizeRoleModelConfigs,
+  pickLatestProviderModel,
   type RenameJobInput,
+  type ReviewEffortEscalationRecord,
   type SendJobMessageInput,
   type SetJobExecutionModeInput,
   type SetJobFolderInput,
@@ -176,6 +180,16 @@ export class JobService {
     return saved;
   }
 
+  getAutoEscalateReviewEffort(): boolean {
+    return this.db.getAutoEscalateReviewEffort();
+  }
+
+  setAutoEscalateReviewEffort(enabled: boolean): boolean {
+    const saved = this.db.setAutoEscalateReviewEffort(enabled, this.#now());
+    this.#emit({ type: "workspace-updated" });
+    return saved;
+  }
+
   setProjectAgentConfig(input: SetProjectAgentConfigInput): JobProjectSummary {
     const existing = this.db.getProjectById(input.projectId);
     if (!existing) throw new Error(`Projeto não encontrado: ${input.projectId}`);
@@ -261,6 +275,7 @@ export class JobService {
       providerStatus: this.getProviderAvailability(),
       defaultRoleAssignments: this.db.getDefaultRoleAssignments(),
       defaultRoleModelConfigs: this.db.getDefaultRoleModelConfigs(),
+      autoEscalateReviewEffort: this.db.getAutoEscalateReviewEffort(),
     };
   }
 
@@ -288,6 +303,7 @@ export class JobService {
       providerStatus: this.getProviderAvailability(job.executionMode),
       defaultRoleAssignments: this.db.getDefaultRoleAssignments(),
       defaultRoleModelConfigs: this.db.getDefaultRoleModelConfigs(),
+      autoEscalateReviewEffort: this.db.getAutoEscalateReviewEffort(),
       stageUsage: this.#usage.list(jobId),
       liveUsage: job.status === "running" ? (this.#liveUsage.get(jobId) ?? null) : null,
       liveActivity: job.status === "running" ? (this.#liveActivity.get(jobId) ?? null) : null,
@@ -463,12 +479,14 @@ export class JobService {
         modelsUpdated = true;
       }
     }
+    const reviewProviderChanged = job.roleAssignments.review !== normalized.review;
     const now = this.#now();
 
     this.db.transaction(() => {
       this.db.updateJob(job.id, {
         roleAssignments: normalized,
         ...(modelsUpdated ? { roleModelConfigs: nextModels } : {}),
+        ...(job.confirmedAt !== null && reviewProviderChanged ? { reviewEffortManualOverride: true } : {}),
         updatedAt: now,
       });
       if (input.saveAsProjectDefault && job.projectId) {
@@ -496,11 +514,15 @@ export class JobService {
       throw new Error("Não é possível alterar modelo ou esforço enquanto uma etapa está em andamento.");
     }
     const normalized = normalizeRoleModelConfigs(input.roleModelConfigs, job.roleModelConfigs);
+    const reviewConfigChanged =
+      job.roleModelConfigs.review.model !== normalized.review.model ||
+      job.roleModelConfigs.review.reasoningEffort !== normalized.review.reasoningEffort;
     const now = this.#now();
 
     this.db.transaction(() => {
       this.db.updateJob(job.id, {
         roleModelConfigs: normalized,
+        ...(job.confirmedAt !== null && reviewConfigChanged ? { reviewEffortManualOverride: true } : {}),
         updatedAt: now,
       });
       if (input.saveAsProjectDefault && job.projectId) {
@@ -1813,11 +1835,28 @@ export class JobService {
             const nextRound = job.revisionRound + 1;
             const fixNote = result.correctionPrompt ?? result.summary;
             correctionNotes.push(fixNote);
+            const escalation = this.#resolveReviewEffortEscalation(
+              job,
+              executor.getProviderAvailability(),
+              nextRound,
+              Boolean(result.escalateReviewEffort),
+              result.escalationJustification ?? null,
+            );
+            const nextRoleModelConfigs = escalation.applied
+              ? {
+                  ...cloneRoleModelConfigs(job.roleModelConfigs),
+                  review: {
+                    ...job.roleModelConfigs.review,
+                    reasoningEffort: escalation.nextEffort,
+                  },
+                }
+              : null;
             this.db.transaction(() => {
               this.db.finishStageRun(run.id, "completed", result.summary, doneAt);
               this.db.updateJob(jobId, {
                 revisionRound: nextRound,
                 currentStage: "claude_implement",
+                ...(nextRoleModelConfigs ? { roleModelConfigs: nextRoleModelConfigs } : {}),
                 updatedAt: doneAt,
               });
               this.db.appendTimelineEvent({
@@ -1833,6 +1872,25 @@ export class JobService {
                   decision: "request_corrections",
                   providerId: ctx.providerId,
                   providerLabel: ctx.providerLabel,
+                  reviewEffortEscalation: escalation,
+                },
+                createdAt: doneAt,
+              });
+              this.db.appendTimelineEvent({
+                jobId,
+                kind: "system_notice",
+                actor: "system",
+                stage: "gpt_evaluate",
+                title: escalation.applied
+                  ? `Esforço da revisão escalonado para rodada ${nextRound}: ${escalation.previousEffort} → ${escalation.nextEffort}`
+                  : `Esforço da revisão mantido para rodada ${nextRound}: ${escalation.previousEffort}`,
+                body: formatEscalationLogBody(escalation, reviewerLabel),
+                metadata: {
+                  reviewEffortEscalation: escalation,
+                  round: nextRound,
+                  role: "review",
+                  providerId: job.roleAssignments.review,
+                  providerLabel: reviewerLabel,
                 },
                 createdAt: doneAt,
               });
@@ -1924,6 +1982,67 @@ export class JobService {
       this.#emit({ type: "workspace-updated", jobId });
     }
   }
+  #resolveReviewEffortEscalation(
+    job: JobSummary,
+    availability: readonly JobProviderAvailability[],
+    nextRound: number,
+    shouldEscalate: boolean,
+    justification: string | null,
+  ): ReviewEffortEscalationRecord {
+    const reviewerProviderId = job.roleAssignments.review;
+    const reviewConfig = job.roleModelConfigs.review;
+    const previousEffort = reviewConfig.reasoningEffort ?? DEFAULT_JOB_REASONING_EFFORT;
+    const providerEntry = availability.find((entry) => entry.providerId === reviewerProviderId);
+    const providerModels = providerEntry?.models ?? [];
+    const selectedModel = reviewConfig.model
+      ? providerModels.find((entry) => entry.id === reviewConfig.model)
+      : pickLatestProviderModel(reviewerProviderId, providerModels);
+    const reviewerModel = selectedModel?.id ?? reviewConfig.model ?? null;
+    const supportedEfforts = selectedModel?.supportedReasoningEfforts;
+
+    const base = {
+      shouldEscalate,
+      previousEffort,
+      round: nextRound,
+      reviewerProviderId,
+      reviewerModel,
+      justification,
+    };
+
+    if (!this.db.getAutoEscalateReviewEffort()) {
+      return { ...base, applied: false, reason: "disabled", nextEffort: previousEffort };
+    }
+    if (job.reviewEffortManualOverride) {
+      return { ...base, applied: false, reason: "manual_override", nextEffort: previousEffort };
+    }
+    if (!shouldEscalate) {
+      return { ...base, applied: false, reason: "kept_trivial", nextEffort: previousEffort };
+    }
+    const candidate = nextSupportedReasoningEffort(previousEffort, supportedEfforts);
+    if (!candidate) {
+      return { ...base, applied: false, reason: "at_max_effort", nextEffort: previousEffort };
+    }
+    return { ...base, applied: true, reason: "escalated", nextEffort: candidate };
+  }
+}
+
+function formatEscalationLogBody(record: ReviewEffortEscalationRecord, reviewerLabel: string): string {
+  const modelSuffix = record.reviewerModel ? ` (${record.reviewerModel})` : "";
+  const reasonLine = (() => {
+    switch (record.reason) {
+      case "escalated":
+        return `Aumento automático de 1 nível aplicado apenas ao agente de revisão (${reviewerLabel}${modelSuffix}) para a rodada ${record.round}: ${record.previousEffort} → ${record.nextEffort}.`;
+      case "disabled":
+        return `Escalonamento automático desabilitado nas configurações; esforço de ${reviewerLabel}${modelSuffix} mantido em ${record.previousEffort}.`;
+      case "manual_override":
+        return `Alteração manual do usuário tem prioridade neste trabalho; esforço de ${reviewerLabel}${modelSuffix} mantido em ${record.previousEffort}.`;
+      case "at_max_effort":
+        return `O modelo atual de ${reviewerLabel}${modelSuffix} já está no nível máximo de esforço suportado (${record.previousEffort}).`;
+      case "kept_trivial":
+        return `Os achados da rodada não justificaram aumentar o esforço de ${reviewerLabel}${modelSuffix}; nível mantido em ${record.previousEffort}.`;
+    }
+  })();
+  return record.justification ? `${reasonLine}\nJustificativa: ${record.justification}` : reasonLine;
 }
 
 export function stageDisplayName(stage: JobStageId) {

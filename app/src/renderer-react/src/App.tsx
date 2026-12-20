@@ -662,6 +662,19 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
               onSaveDefaultRoleModelConfigs={(next: JobRoleModelConfigs) =>
                 void runProviderAction("roles", () => api.setDefaultRoleModelConfigs(next))
               }
+              autoEscalateReviewEffort={workspace.autoEscalateReviewEffort ?? true}
+              onToggleAutoEscalateReviewEffort={
+                api.setAutoEscalateReviewEffort
+                  ? (enabled: boolean) =>
+                      void runProviderAction("roles", async () => {
+                        const saved = await api.setAutoEscalateReviewEffort?.(enabled);
+                        setWorkspace((current) => ({
+                          ...current,
+                          autoEscalateReviewEffort: typeof saved === "boolean" ? saved : enabled,
+                        }));
+                      })
+                  : undefined
+              }
               onConnectGitHub={() => void runGitHubAction(() => githubApi.connect())}
               onCancelGitHub={() => void runGitHubAction(() => githubApi.cancel())}
               onDisconnectGitHub={() => void runGitHubAction(() => githubApi.disconnect())}

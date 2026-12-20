@@ -106,6 +106,14 @@ export function jobIpcHandlers({
       setJobRoleModelConfigs: payloadHandler(parseSetJobRoleModelConfigsInput, (input) =>
         jobs.setJobRoleModelConfigs(input),
       ),
+      getAutoEscalateReviewEffort: handler(() => jobs.getAutoEscalateReviewEffort()),
+      setAutoEscalateReviewEffort: payloadHandler(
+        (value) => {
+          if (typeof value !== "boolean") throw new Error("Expected boolean autoEscalateReviewEffort.");
+          return value;
+        },
+        (enabled) => jobs.setAutoEscalateReviewEffort(enabled),
+      ),
       setProjectAgentConfig: payloadHandler(parseSetProjectAgentConfigInput, (input) =>
         jobs.setProjectAgentConfig(input),
       ),

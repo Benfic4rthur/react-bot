@@ -526,8 +526,9 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
       fireEvent.click(screen.getByRole("button", { name: "Projetos" }));
       expect(await screen.findByRole("region", { name: "Sem projeto" })).toBeInTheDocument();
 
-      const card = await screen.findByTitle(/Clique para abrir · Botão direito para arquivar/);
-      fireEvent.contextMenu(card);
+      const main = await screen.findByRole("main");
+      const cardHeading = await within(main).findByRole("heading", { name: "Novo trabalho" });
+      fireEvent.contextMenu(cardHeading);
 
       const deleteOption = await screen.findByRole("menuitem", { name: "Excluir trabalho" });
       fireEvent.click(deleteOption);
@@ -876,10 +877,16 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
       fireEvent.click(await screen.findByRole("menuitem", { name: "Arquivar trabalho" }));
 
       expect(within(main).queryByText("Manutenção Glint")).toBeNull();
+      // Com o filtro Todos ativo, trabalhos arquivados não aparecem na barra lateral dos projetos.
+      expect(within(screen.getByRole("region", { name: "sample-glint" })).queryByText("Manutenção Glint")).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: "Arquivados" }));
       expect(
         within(screen.getByRole("region", { name: "sample-glint" })).getByText("Manutenção Glint"),
       ).toBeInTheDocument();
+      expect(within(main).getByText("Manutenção Glint")).toBeInTheDocument();
 
+      fireEvent.click(screen.getByRole("button", { name: "Todos" }));
       fireEvent.click(screen.getByRole("tab", { name: /Trabalhos arquivados \(1\)/ }));
       expect(within(main).getByText("Manutenção Glint")).toBeInTheDocument();
 

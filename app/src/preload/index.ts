@@ -397,6 +397,7 @@ import {
 } from "./email-decoding";
 import { decodeHostReleaseStatusFromMain } from "./host-release-decoding";
 import {
+  decodeJobBoolean,
   decodeJobDeliverableStatus,
   decodeJobDetail,
   decodeJobFilePreview,
@@ -2071,6 +2072,8 @@ const openbotApi: OpenBotDesktopApi = {
     getDefaultRoleModelConfigs: decodeJobRoleModelConfigs,
     setDefaultRoleModelConfigs: decodeJobRoleModelConfigs,
     setJobRoleModelConfigs: decodeJobDetail,
+    getAutoEscalateReviewEffort: decodeJobBoolean,
+    setAutoEscalateReviewEffort: decodeJobBoolean,
     setProjectAgentConfig: decodeJobProjectSummary,
     setProjectGitHubRepo: decodeJobProjectSummary,
     setJobGitHubRepo: decodeJobDetail,

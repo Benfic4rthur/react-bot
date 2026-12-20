@@ -12,9 +12,9 @@ import {
   ArrowRight,
   ChevronDown,
   ChevronRight,
-  Clock,
   Folder,
   Gauge,
+  MoreHorizontal,
   Pencil,
   Plus,
   RefreshCw,
@@ -25,7 +25,6 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { GitHubConnectorRepository, GitHubConnectorStatus } from "../lib/github-api";
-import { plainMarkdownPreview } from "../lib/markdown-blocks";
 import {
   type CoreProviderId,
   type ProviderQuotaSummary,
@@ -33,14 +32,7 @@ import {
   quotaToneColor,
   windowRingCaption,
 } from "../lib/providers-api";
-import {
-  actorForStage,
-  formatShortTime,
-  PIPELINE_STAGES,
-  providerLabel,
-  STATUS_META,
-  stageLabel,
-} from "../lib/stage-meta";
+import { actorForStage, formatShortTime, PIPELINE_STAGES, providerLabel, STATUS_META } from "../lib/stage-meta";
 import { AgentAvatar, ProviderQuotaRings } from "./AgentAvatar";
 import { AgentRoleConfig } from "./AgentRoleConfig";
 import { DeleteJobDialog } from "./DeleteJobDialog";
@@ -269,7 +261,7 @@ export function WorkspaceHome({
     if (filterTab === "archived") {
       return isJobArchived(job);
     }
-    return true;
+    return !isJobArchived(job);
   });
   const knownProjectIds = new Set(projects.map((project) => project.id));
   const orphanJobs = treeJobs.filter((job) => !job.projectId || !knownProjectIds.has(job.projectId));
@@ -810,86 +802,86 @@ export function WorkspaceHome({
                       const status = STATUS_META[job.status];
                       const stageActor = actorForStage(job.currentStage, job.roleAssignments);
                       const isMaintenance = job.jobKind === "maintenance";
-                      const jobArchived = isJobArchived(job);
+                      const shortStage = job.currentStage
+                        ? (PIPELINE_STAGES.find((entry) => entry.id === job.currentStage)?.shortLabel ?? "Alinhamento")
+                        : "Alinhamento";
 
                       return (
-                        <button
+                        <article
                           key={job.id}
-                          type="button"
-                          onClick={() => onOpenJob(job.id)}
                           onContextMenu={(event) => openJobContextMenu(event, job)}
-                          title="Clique para abrir · Botão direito para arquivar, renomear ou excluir"
-                          className={`group flex flex-col rounded-2xl border bg-[#16171b] p-3.5 text-left transition hover:bg-[#1a1c21] ${
-                            isMaintenance
-                              ? "border-amber-400/20 border-l-2 border-l-amber-400/70 hover:border-amber-400/40"
-                              : "border-sky-400/20 border-l-2 border-l-sky-400/70 hover:border-sky-400/40"
-                          }`}
+                          className="group relative rounded-2xl border border-white/[0.08] bg-[#16181d] transition hover:border-white/[0.16] hover:bg-[#1a1d23]"
                         >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                              <span
-                                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
-                                  isMaintenance
-                                    ? "border-amber-400/35 bg-amber-500/15 text-amber-200"
-                                    : "border-sky-400/35 bg-sky-500/15 text-sky-200"
-                                }`}
-                              >
+                          <button
+                            type="button"
+                            onClick={() => onOpenJob(job.id)}
+                            className="flex w-full cursor-pointer flex-col rounded-2xl p-4 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/30"
+                          >
+                            <div className="flex items-center pr-9">
+                              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.08] px-2.5 py-1 text-[11px] font-medium text-zinc-200">
                                 {isMaintenance ? (
-                                  <Wrench className="h-2.5 w-2.5" />
+                                  <Wrench className="h-3 w-3 text-amber-300" />
                                 ) : (
-                                  <Sparkles className="h-2.5 w-2.5" />
+                                  <Sparkles className="h-3 w-3 text-sky-300" />
                                 )}
                                 {isMaintenance ? "Manutenção" : "Criação"}
                               </span>
-                              <span className="inline-flex items-center gap-1 rounded-lg bg-white/[0.05] px-2 py-0.5 text-[11px] font-medium text-zinc-200">
-                                <Folder className="h-3 w-3 text-blue-300" />
-                                {job.projectName ?? "Pasta pendente"}
+                            </div>
+
+                            <h3 className="mt-3 line-clamp-2 text-[15px] font-semibold tracking-tight text-zinc-100 group-hover:text-white">
+                              {job.title}
+                            </h3>
+
+                            <div className="mt-1.5 flex items-center gap-1.5 text-xs text-zinc-400">
+                              <Folder className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                              <span className="truncate">{job.projectName ?? "Pasta pendente"}</span>
+                            </div>
+
+                            <div className="mt-3">
+                              <span
+                                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${status.badgeClass}`}
+                              >
+                                <span className={`h-1.5 w-1.5 rounded-full ${status.dotClass}`} />
+                                {status.label}
                               </span>
                             </div>
-                            <span
-                              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${status.badgeClass}`}
-                            >
-                              <span className={`h-1.5 w-1.5 rounded-full ${status.dotClass}`} />
-                              {status.label}
-                            </span>
-                          </div>
 
-                          <h3 className="mt-3 line-clamp-2 text-sm font-medium text-zinc-100 group-hover:text-white">
-                            {job.title}
-                          </h3>
-
-                          {job.projectPath && (
-                            <p className="mt-1 truncate font-mono text-[11px] text-zinc-500" title={job.projectPath}>
-                              {job.projectPath}
-                            </p>
-                          )}
-
-                          {job.lastEventPreview && (
-                            <p className="mt-2.5 line-clamp-2 text-xs text-zinc-400">
-                              {plainMarkdownPreview(job.lastEventPreview)}
-                            </p>
-                          )}
-
-                          <div className="mt-auto flex items-center justify-between gap-3 pt-4 text-xs text-zinc-500">
-                            <span className="inline-flex items-center gap-2">
-                              <AgentAvatar
-                                agent={stageActor}
-                                size={20}
-                                mood={
-                                  job.status === "running" || job.githubPublishStatus === "publishing"
-                                    ? "working"
-                                    : "idle"
-                                }
-                              />
-                              <Clock className="h-3 w-3" />
-                              {formatShortTime(job.updatedAt)} · {stageLabel(job.currentStage)}
-                            </span>
-                            <span className="inline-flex items-center gap-1 font-medium text-zinc-300 group-hover:text-white">
-                              {jobArchived ? "Abrir (arq.)" : "Abrir"}
-                              <ArrowRight className="h-3.5 w-3.5" />
-                            </span>
-                          </div>
-                        </button>
+                            <div className="mt-4 flex w-full items-center justify-between gap-3 border-t border-white/[0.07] pt-3 text-xs">
+                              <span className="flex min-w-0 items-center gap-2">
+                                <AgentAvatar
+                                  agent={stageActor}
+                                  size={20}
+                                  mood={
+                                    job.status === "running" || job.githubPublishStatus === "publishing"
+                                      ? "working"
+                                      : "idle"
+                                  }
+                                />
+                                <span className="truncate font-medium text-zinc-200">{providerLabel(stageActor)}</span>
+                                <span className="shrink-0 text-zinc-500">·</span>
+                                <span className="truncate text-zinc-400">{shortStage}</span>
+                              </span>
+                              <span className="flex shrink-0 items-center gap-1 font-mono text-[11px] text-zinc-400">
+                                {formatShortTime(job.updatedAt)}
+                                <ChevronRight className="h-3.5 w-3.5 text-zinc-500 transition group-hover:translate-x-0.5 group-hover:text-zinc-200" />
+                              </span>
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Mais opções para ${job.title}`}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              const rect = event.currentTarget.getBoundingClientRect();
+                              const x = Math.min(rect.right - 208, window.innerWidth - 220);
+                              const y = Math.min(rect.bottom + 6, window.innerHeight - 170);
+                              setContextMenu({ kind: "job", job, x: Math.max(8, x), y: Math.max(8, y) });
+                            }}
+                            className="absolute top-3.5 right-3.5 z-10 flex h-7 w-7 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-white/[0.08] hover:text-zinc-100"
+                          >
+                            <MoreHorizontal className="h-4 w-4" />
+                          </button>
+                        </article>
                       );
                     })}
                   </div>
