@@ -134,7 +134,12 @@ interface JobWorkspacePageProps {
 }
 
 const DETAILS_PANEL_STORAGE_KEY = "reactbot.detailsPanelOpen";
+const DETAILS_TITLE_STORAGE_KEY = "reactbot.detailsTitleOpen";
+const DETAILS_DELIVERABLE_STORAGE_KEY = "reactbot.detailsDeliverableOpen";
 const DETAILS_AGENTS_STORAGE_KEY = "reactbot.detailsAgentsOpen";
+const DETAILS_FILES_STORAGE_KEY = "reactbot.detailsFilesOpen";
+const DETAILS_TESTS_STORAGE_KEY = "reactbot.detailsTestsOpen";
+const DETAILS_REVIEWS_STORAGE_KEY = "reactbot.detailsReviewsOpen";
 
 function readStoredBoolean(key: string, fallback: boolean): boolean {
   try {
@@ -302,8 +307,17 @@ export function JobWorkspacePage({
   const [titleDraft, setTitleDraft] = useState(job.title);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [showDetails, setShowDetails] = useState(() => readStoredBoolean(DETAILS_PANEL_STORAGE_KEY, true));
+  const [showDetailsTitle, setShowDetailsTitle] = useState(() => readStoredBoolean(DETAILS_TITLE_STORAGE_KEY, true));
+  const [showDetailsDeliverable, setShowDetailsDeliverable] = useState(() =>
+    readStoredBoolean(DETAILS_DELIVERABLE_STORAGE_KEY, true),
+  );
   const [showDetailsAgents, setShowDetailsAgents] = useState(() =>
     readStoredBoolean(DETAILS_AGENTS_STORAGE_KEY, false),
+  );
+  const [showDetailsFiles, setShowDetailsFiles] = useState(() => readStoredBoolean(DETAILS_FILES_STORAGE_KEY, true));
+  const [showDetailsTests, setShowDetailsTests] = useState(() => readStoredBoolean(DETAILS_TESTS_STORAGE_KEY, true));
+  const [showDetailsReviews, setShowDetailsReviews] = useState(() =>
+    readStoredBoolean(DETAILS_REVIEWS_STORAGE_KEY, true),
   );
   const [deliverable, setDeliverable] = useState<JobDeliverableStatus | null>(null);
   const [deliverableLoading, setDeliverableLoading] = useState(false);
@@ -385,10 +399,50 @@ export function JobWorkspacePage({
     });
   }
 
+  function toggleDetailsTitle() {
+    setShowDetailsTitle((current) => {
+      const next = !current;
+      writeStoredBoolean(DETAILS_TITLE_STORAGE_KEY, next);
+      return next;
+    });
+  }
+
+  function toggleDetailsDeliverable() {
+    setShowDetailsDeliverable((current) => {
+      const next = !current;
+      writeStoredBoolean(DETAILS_DELIVERABLE_STORAGE_KEY, next);
+      return next;
+    });
+  }
+
   function toggleDetailsAgents() {
     setShowDetailsAgents((current) => {
       const next = !current;
       writeStoredBoolean(DETAILS_AGENTS_STORAGE_KEY, next);
+      return next;
+    });
+  }
+
+  function toggleDetailsFiles() {
+    setShowDetailsFiles((current) => {
+      const next = !current;
+      writeStoredBoolean(DETAILS_FILES_STORAGE_KEY, next);
+      return next;
+    });
+  }
+
+  function toggleDetailsTests() {
+    setShowDetailsTests((current) => {
+      const next = !current;
+      writeStoredBoolean(DETAILS_TESTS_STORAGE_KEY, next);
+      return next;
+    });
+  }
+
+  function toggleDetailsReviews() {
+    setShowDetailsReviews((current) => {
+      const next = !current;
+      writeStoredBoolean(DETAILS_REVIEWS_STORAGE_KEY, next);
       return next;
     });
   }
@@ -1661,37 +1715,58 @@ export function JobWorkspacePage({
             className="hidden min-h-0 flex-col gap-3.5 overflow-y-auto border-l border-white/[0.07] bg-[#131417] p-4 md:flex"
           >
             <section className="rounded-2xl border border-white/[0.07] bg-[#17181c] p-3.5">
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  const next = titleDraft.trim();
-                  if (!next || next === job.title || busy) return;
-                  onRenameJob(next);
-                }}
+              <button
+                type="button"
+                onClick={toggleDetailsTitle}
+                aria-expanded={showDetailsTitle}
+                aria-controls="details-title-panel"
+                className="flex w-full items-center justify-between gap-2 text-left"
               >
-                <label htmlFor="details-job-title" className="block text-xs font-medium text-zinc-300">
+                <span className="truncate text-xs font-medium text-zinc-300">
                   Nome do trabalho
-                </label>
-                <div className="mt-2 flex items-center gap-1.5">
-                  <input
-                    id="details-job-title"
-                    type="text"
-                    maxLength={120}
-                    value={titleDraft}
-                    onChange={(event) => setTitleDraft(event.target.value)}
-                    disabled={busy}
-                    placeholder="Nome do trabalho"
-                    className="h-8 min-w-0 flex-1 rounded-lg border border-white/[0.1] bg-[#111214] px-2.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-white/25 focus:outline-none disabled:opacity-60"
-                  />
-                  <button
-                    type="submit"
-                    disabled={busy || titleDraft.trim().length === 0 || titleDraft.trim() === job.title}
-                    className="shrink-0 rounded-lg border border-white/[0.12] bg-[#202228] px-2.5 py-1.5 text-xs font-medium text-zinc-100 transition hover:bg-[#2a2d35] disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    Salvar
-                  </button>
-                </div>
-              </form>
+                  {!showDetailsTitle && <span className="ml-2 font-normal text-zinc-500">{job.title}</span>}
+                </span>
+                <ChevronDown
+                  className={`h-4 w-4 shrink-0 text-zinc-400 transition-transform duration-150 ${
+                    showDetailsTitle ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+              {showDetailsTitle && (
+                <form
+                  id="details-title-panel"
+                  className="mt-2.5"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const next = titleDraft.trim();
+                    if (!next || next === job.title || busy) return;
+                    onRenameJob(next);
+                  }}
+                >
+                  <label htmlFor="details-job-title" className="sr-only">
+                    Nome do trabalho
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      id="details-job-title"
+                      type="text"
+                      maxLength={120}
+                      value={titleDraft}
+                      onChange={(event) => setTitleDraft(event.target.value)}
+                      disabled={busy}
+                      placeholder="Nome do trabalho"
+                      className="h-8 min-w-0 flex-1 rounded-lg border border-white/[0.1] bg-[#111214] px-2.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-white/25 focus:outline-none disabled:opacity-60"
+                    />
+                    <button
+                      type="submit"
+                      disabled={busy || titleDraft.trim().length === 0 || titleDraft.trim() === job.title}
+                      className="shrink-0 rounded-lg border border-white/[0.12] bg-[#202228] px-2.5 py-1.5 text-xs font-medium text-zinc-100 transition hover:bg-[#2a2d35] disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      Salvar
+                    </button>
+                  </div>
+                </form>
+              )}
             </section>
 
             <JobDeliverableCard
@@ -1699,6 +1774,8 @@ export function JobWorkspacePage({
               loading={deliverableLoading}
               launchingAction={launchingDeliverable}
               feedback={deliverableFeedback}
+              open={showDetailsDeliverable}
+              onToggle={toggleDetailsDeliverable}
               onRefresh={() => void refreshDeliverable()}
               onLaunch={(action) => void handleLaunchDeliverable(action)}
             />
@@ -1831,90 +1908,149 @@ export function JobWorkspacePage({
             </section>
 
             <section className="rounded-2xl border border-white/[0.07] bg-[#17181c] p-3.5">
-              <h3 className="flex items-center gap-2 text-xs font-medium text-zinc-300">
-                <FileCode2 className="h-3.5 w-3.5 text-violet-300" />
-                Arquivos alterados ({changedFiles.length})
-              </h3>
-              {changedFiles.length === 0 ? (
-                <p className="mt-2 text-xs text-zinc-500">Nenhum arquivo registrado ainda.</p>
-              ) : (
-                <ul className="mt-2.5 space-y-2">
-                  {changedFiles.map((file) => (
-                    <li key={file.id} className="rounded-xl border border-white/[0.06] bg-[#111214] p-2.5 text-xs">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-mono text-[10px] uppercase text-blue-300">{file.changeType}</span>
-                        <code className="truncate font-mono text-zinc-200">{file.filePath}</code>
-                      </div>
-                      <p className="mt-0.5 text-[11px] text-zinc-400">{file.summary}</p>
-                    </li>
-                  ))}
-                </ul>
+              <button
+                type="button"
+                onClick={toggleDetailsFiles}
+                aria-expanded={showDetailsFiles}
+                aria-controls="details-files-panel"
+                className="flex w-full items-center justify-between gap-2 text-left"
+              >
+                <span className="flex items-center gap-2 text-xs font-medium text-zinc-300">
+                  <FileCode2 className="h-3.5 w-3.5 text-violet-300" />
+                  Arquivos alterados ({changedFiles.length})
+                </span>
+                <ChevronDown
+                  className={`h-4 w-4 shrink-0 text-zinc-400 transition-transform duration-150 ${
+                    showDetailsFiles ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+              {showDetailsFiles && (
+                <div id="details-files-panel">
+                  {changedFiles.length === 0 ? (
+                    <p className="mt-2 text-xs text-zinc-500">Nenhum arquivo registrado ainda.</p>
+                  ) : (
+                    <ul className="mt-2.5 space-y-2">
+                      {changedFiles.map((file) => (
+                        <li key={file.id} className="rounded-xl border border-white/[0.06] bg-[#111214] p-2.5 text-xs">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono text-[10px] uppercase text-blue-300">{file.changeType}</span>
+                            <code className="truncate font-mono text-zinc-200">{file.filePath}</code>
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-zinc-400">{file.summary}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
               )}
             </section>
 
             <section className="rounded-2xl border border-white/[0.07] bg-[#17181c] p-3.5">
-              <h3 className="flex items-center gap-2 text-xs font-medium text-zinc-300">
-                <Terminal className="h-3.5 w-3.5 text-emerald-300" />
-                Testes ({testResults.length})
-              </h3>
-              {testResults.length === 0 ? (
-                <p className="mt-2 text-xs text-zinc-500">Os resultados aparecerão após a etapa de implementação.</p>
-              ) : (
-                <ul className="mt-2.5 space-y-2">
-                  {testResults.map((result) => (
-                    <li key={result.id} className="rounded-xl border border-white/[0.06] bg-[#111214] p-2.5 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <code className="truncate font-mono text-zinc-200">{result.command}</code>
-                        <span
-                          className={
-                            result.status === "passed"
-                              ? "rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300"
-                              : "rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-medium text-rose-300"
-                          }
+              <button
+                type="button"
+                onClick={toggleDetailsTests}
+                aria-expanded={showDetailsTests}
+                aria-controls="details-tests-panel"
+                className="flex w-full items-center justify-between gap-2 text-left"
+              >
+                <span className="flex items-center gap-2 text-xs font-medium text-zinc-300">
+                  <Terminal className="h-3.5 w-3.5 text-emerald-300" />
+                  Testes ({testResults.length})
+                </span>
+                <ChevronDown
+                  className={`h-4 w-4 shrink-0 text-zinc-400 transition-transform duration-150 ${
+                    showDetailsTests ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+              {showDetailsTests && (
+                <div id="details-tests-panel">
+                  {testResults.length === 0 ? (
+                    <p className="mt-2 text-xs text-zinc-500">
+                      Os resultados aparecerão após a etapa de implementação.
+                    </p>
+                  ) : (
+                    <ul className="mt-2.5 space-y-2">
+                      {testResults.map((result) => (
+                        <li
+                          key={result.id}
+                          className="rounded-xl border border-white/[0.06] bg-[#111214] p-2.5 text-xs"
                         >
-                          {result.status.toUpperCase()}
-                        </span>
-                      </div>
-                      <p className="mt-1 text-[11px] text-zinc-400">
-                        {result.passedCount} aprovados · {result.failedCount} falhas
-                      </p>
-                    </li>
-                  ))}
-                </ul>
+                          <div className="flex items-center justify-between gap-2">
+                            <code className="truncate font-mono text-zinc-200">{result.command}</code>
+                            <span
+                              className={
+                                result.status === "passed"
+                                  ? "rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300"
+                                  : "rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-medium text-rose-300"
+                              }
+                            >
+                              {result.status.toUpperCase()}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-[11px] text-zinc-400">
+                            {result.passedCount} aprovados · {result.failedCount} falhas
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
               )}
             </section>
 
             <section className="rounded-2xl border border-white/[0.07] bg-[#17181c] p-3.5">
-              <h3 className="flex items-center gap-2 text-xs font-medium text-zinc-300">
-                <ShieldCheck className="h-3.5 w-3.5 text-teal-300" />
-                Revisões ({reviews.length})
-              </h3>
-              {reviews.length === 0 ? (
-                <p className="mt-2 text-xs text-zinc-500">A revisão de regressões aparecerá aqui.</p>
-              ) : (
-                <ul className="mt-2.5 space-y-2">
-                  {reviews.map((review) => (
-                    <li key={review.id} className="rounded-xl border border-white/[0.06] bg-[#111214] p-2.5 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-medium text-zinc-200">
-                          Rodada {review.round} · {providerLabel(review.reviewer)}
-                        </span>
-                        <span
-                          className={
-                            review.verdict === "approved"
-                              ? "rounded bg-teal-500/15 px-1.5 py-0.5 text-[10px] font-medium text-teal-300"
-                              : "rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300"
-                          }
+              <button
+                type="button"
+                onClick={toggleDetailsReviews}
+                aria-expanded={showDetailsReviews}
+                aria-controls="details-reviews-panel"
+                className="flex w-full items-center justify-between gap-2 text-left"
+              >
+                <span className="flex items-center gap-2 text-xs font-medium text-zinc-300">
+                  <ShieldCheck className="h-3.5 w-3.5 text-teal-300" />
+                  Revisões ({reviews.length})
+                </span>
+                <ChevronDown
+                  className={`h-4 w-4 shrink-0 text-zinc-400 transition-transform duration-150 ${
+                    showDetailsReviews ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+              {showDetailsReviews && (
+                <div id="details-reviews-panel">
+                  {reviews.length === 0 ? (
+                    <p className="mt-2 text-xs text-zinc-500">A revisão de regressões aparecerá aqui.</p>
+                  ) : (
+                    <ul className="mt-2.5 space-y-2">
+                      {reviews.map((review) => (
+                        <li
+                          key={review.id}
+                          className="rounded-xl border border-white/[0.06] bg-[#111214] p-2.5 text-xs"
                         >
-                          {review.verdict === "approved" ? "APROVADA" : "AJUSTES"}
-                        </span>
-                      </div>
-                      <p className="mt-1 line-clamp-3 text-[11px] text-zinc-400">
-                        {plainMarkdownPreview(review.summary)}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-medium text-zinc-200">
+                              Rodada {review.round} · {providerLabel(review.reviewer)}
+                            </span>
+                            <span
+                              className={
+                                review.verdict === "approved"
+                                  ? "rounded bg-teal-500/15 px-1.5 py-0.5 text-[10px] font-medium text-teal-300"
+                                  : "rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300"
+                              }
+                            >
+                              {review.verdict === "approved" ? "APROVADA" : "AJUSTES"}
+                            </span>
+                          </div>
+                          <p className="mt-1 line-clamp-3 text-[11px] text-zinc-400">
+                            {plainMarkdownPreview(review.summary)}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
               )}
             </section>
           </aside>

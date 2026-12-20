@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.51] - 2026-12-19
+
+### Added
+
+- Todas as seções da barra lateral direita (**Detalhes**) dentro de um trabalho agora são sanfonáveis com persistência no `localStorage` (**Nome do trabalho**, **Aplicativo Windows / Site Web**, **Agentes, modelo e esforço**, **Arquivos alterados**, **Testes** e **Revisões**), lembrando o estado aberto ou recolhido mesmo ao trocar de trabalho ou reabrir o ReactBot.
+
 ## [0.91.50] - 2026-12-19
 
 ### Changed

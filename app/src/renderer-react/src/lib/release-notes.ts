@@ -6,6 +6,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.91.51",
+    date: "19/12/2026",
+    items: [
+      "Todas as seções do painel Detalhes (Nome do trabalho, Aplicativo Windows/Site Web, Agentes, Arquivos alterados, Testes e Revisões) agora são sanfonáveis com persistência ao navegar ou reiniciar o ReactBot.",
+    ],
+  },
+  {
     version: "0.91.50",
     date: "19/12/2026",
     items: [
