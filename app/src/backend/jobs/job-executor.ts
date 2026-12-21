@@ -24,6 +24,8 @@ import { type DynamicRecord, isDynamicRecord } from "@openbot/contracts/runtime-
 import type { JobSessionMap } from "./job-database";
 
 const execFileAsync = promisify(execFile);
+const PORTUGUESE_PROGRESS_RULE =
+  "Idioma: escreva em português do Brasil todas as mensagens de andamento, comentários intermediários, itens da sua lista de tarefas e a resposta final. Nomes de arquivos, comandos, código e termos técnicos ficam como estão.";
 
 export interface JobStageContext {
   job: JobSummary;
@@ -39,6 +41,7 @@ export interface JobStageContext {
   reasoningEffort: AgentReasoningEffort | null;
   planSummary: string;
   correctionNotes: string[];
+  handoffNote?: string | null;
   changedFiles: JobChangedFile[];
   testResults: JobTestResult[];
   latestReview: JobReviewReport | null;
@@ -554,8 +557,9 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
     });
   }
 
-  async #invoke(ctx: JobStageContext, prompt: string): Promise<string> {
+  async #invoke(ctx: JobStageContext, basePrompt: string): Promise<string> {
     const mapKey = `${ctx.stageRole}:${ctx.providerId}`;
+    const prompt = [ctx.handoffNote ?? "", basePrompt, PORTUGUESE_PROGRESS_RULE].filter(Boolean).join("\n\n");
     const result = await this.#bridge.runIsolatedProviderTurn({
       jobId: ctx.job.id,
       role: ctx.stageRole,
@@ -622,7 +626,9 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
   async runClaudeImplement(ctx: JobStageContext): Promise<ClaudeImplementStageOutput> {
     ctx.recordAction(
       ctx.providerId,
-      `Delegando implementação e testes para ${ctx.providerLabel} (rodada ${ctx.round})`,
+      ctx.round <= 1
+        ? `Delegando implementação e testes para ${ctx.providerLabel} (rodada ${ctx.round} de ${ctx.job.maxRevisionRounds}: primeira implementação do plano aprovado)`
+        : `Delegando correções para ${ctx.providerLabel} (rodada ${ctx.round} de ${ctx.job.maxRevisionRounds}: corrigir o que a revisão apontou e testar de novo)`,
       `Executando na pasta ${ctx.projectPath}`,
       { providerId: ctx.providerId, round: ctx.round },
     );

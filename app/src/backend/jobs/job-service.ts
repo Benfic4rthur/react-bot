@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { realpath, stat } from "node:fs/promises";
 import { basename, dirname, join, parse, resolve } from "node:path";
 import { promisify } from "node:util";
+import type { AgentProviderId } from "@openbot/contracts/agent-providers";
 import { folderInside } from "@openbot/contracts/ipc";
 import {
   type ApproveJobPlanInput,
@@ -16,10 +17,12 @@ import {
   type JobExecutionMode,
   type JobKind,
   type JobLiveActivity,
+  type JobLiveTask,
   type JobLiveUsage,
   type JobProjectSummary,
   type JobProviderAvailability,
   type JobPushEvent,
+  type JobQuotaHandoff,
   type JobRoleAssignments,
   type JobRoleModelConfigs,
   type JobStageId,
@@ -32,9 +35,11 @@ import {
   nextSupportedReasoningEffort,
   normalizeRoleAssignments,
   normalizeRoleModelConfigs,
+  parseQuotaHandoff,
   pickLatestProviderModel,
   type RenameJobInput,
   type ReviewEffortEscalationRecord,
+  roleForStage,
   type SendJobMessageInput,
   type SetJobExecutionModeInput,
   type SetJobFolderInput,
@@ -93,6 +98,9 @@ export class JobService {
   readonly #usage: JobUsageStore;
   readonly #liveUsage = new Map<string, JobLiveUsage>();
   readonly #liveActivity = new Map<string, JobLiveActivity>();
+  readonly #lastActivity = new Map<string, JobLiveActivity>();
+  readonly #exhaustedProviders = new Map<string, Set<AgentProviderId>>();
+  readonly #announcedTasks = new Map<string, Set<string>>();
 
   constructor(options: JobServiceOptions) {
     this.db = new JobDatabase(options.dbPath);
@@ -337,6 +345,7 @@ export class JobService {
             ? Math.max(0, Math.min(99, Math.round(activity.progressPercent)))
             : null;
         const progressHint = activity.progressHint?.trim() || null;
+        const tasks = activity.tasks && activity.tasks.length > 0 ? activity.tasks : null;
         if (!summary && updates.length === 0 && progressPercent === null) return;
         const previous = this.#liveActivity.get(jobId);
         const unchanged =
@@ -345,17 +354,22 @@ export class JobService {
           previous.summary === summary &&
           (previous.progressPercent ?? null) === progressPercent &&
           (previous.progressHint ?? null) === progressHint &&
+          JSON.stringify(previous.tasks ?? null) === JSON.stringify(tasks) &&
           previous.updates.length === updates.length &&
           previous.updates.every((item, index) => item === updates[index]);
         if (unchanged && Date.parse(activity.updatedAt) - Date.parse(previous.updatedAt) < 10_000) return;
-        this.#liveActivity.set(jobId, {
+        const next: JobLiveActivity = {
           stage: run.stage,
           summary,
           updates,
           updatedAt: activity.updatedAt,
           progressPercent,
           progressHint,
-        });
+          tasks,
+        };
+        this.#liveActivity.set(jobId, next);
+        this.#lastActivity.set(jobId, next);
+        if (tasks) this.#announceCompletedTasks(jobId, run.stage, tasks);
         this.#emit({ type: "job-updated", jobId });
       },
       recordTurnUsage: (usage) => {
@@ -1040,6 +1054,7 @@ export class JobService {
 
   resumeJob(jobId: string): JobDetail {
     const job = this.#requireJob(jobId);
+    this.#exhaustedProviders.delete(jobId);
     if (job.status !== "paused_interrupted" && job.status !== "failed") {
       throw new Error(`O trabalho não está pausado ou falho para retomada (estado atual: ${job.status}).`);
     }
@@ -1540,6 +1555,7 @@ export class JobService {
             reasoningEffort: modelConfig.reasoningEffort,
             ...this.#requestContext(job, stage === "gpt_plan"),
             correctionNotes,
+            handoffNote: this.#handoffNote(jobId, stage, providerId),
             sessionMap: this.db.getSessionMap(jobId),
             saveSessionMap: (next) => this.db.setSessionMap(jobId, next, this.#now()),
             ...this.#usageCallbacks(jobId),
@@ -1958,6 +1974,8 @@ export class JobService {
       const message = error instanceof Error ? error.message : String(error);
       const now = this.#now();
       const isQuotaExhausted = message.startsWith("Sem franquia disponível em ");
+      const handoff = isQuotaExhausted ? this.#quotaHandoff(jobId, stage) : null;
+      if (handoff && this.#switchToFallback(jobId, stage, handoff, message, now)) return;
       this.db.transaction(() => {
         this.db.interruptOpenStageRuns(jobId, now);
         this.db.updateJob(jobId, {
@@ -1976,13 +1994,130 @@ export class JobService {
           body: isQuotaExhausted
             ? message
             : `${message}\n\nVocê pode corrigir o ambiente/provedor ou alternar o modo de execução e retomar o trabalho a partir desta etapa.`,
-          metadata: { error: message, failedStage: stage, ...(isQuotaExhausted ? { quotaExhausted: true } : {}) },
+          metadata: {
+            error: message,
+            failedStage: stage,
+            ...(isQuotaExhausted ? { quotaExhausted: true } : {}),
+            ...(handoff ? { handoff } : {}),
+          },
           createdAt: now,
         });
       });
       this.#emit({ type: "workspace-updated", jobId });
     }
   }
+  #announceCompletedTasks(jobId: string, stage: JobStageId, tasks: readonly JobLiveTask[]): void {
+    const role = roleForStage(stage);
+    const job = this.db.getJobSummary(jobId);
+    if (!role || !job) return;
+    const providerId = job.roleAssignments[role];
+    const announced = this.#announcedTasks.get(jobId) ?? new Set<string>();
+    this.#announcedTasks.set(jobId, announced);
+    const now = this.#now();
+    tasks.forEach((task, index) => {
+      if (task.status !== "completed") return;
+      const key = `${stage}:${job.revisionRound}:${providerId}:${index}:${task.text}`;
+      if (announced.has(key)) return;
+      announced.add(key);
+      this.db.appendTimelineEvent({
+        jobId,
+        kind: "agent_action",
+        actor: providerId,
+        stage,
+        title: `${jobProviderDisplayName(providerId)} concluiu a tarefa ${index + 1} de ${tasks.length}: ${task.text}`,
+        body: "",
+        metadata: { providerId, taskCompleted: true, taskIndex: index + 1, taskTotal: tasks.length },
+        createdAt: now,
+      });
+    });
+  }
+
+  #quotaHandoff(jobId: string, stage: JobStageId): JobQuotaHandoff | null {
+    const role = roleForStage(stage);
+    const job = this.db.getJobSummary(jobId);
+    if (!role || !job) return null;
+    const last = this.#lastActivity.get(jobId);
+    const activity = last?.stage === stage ? last : null;
+    return {
+      providerId: job.roleAssignments[role],
+      tasks: activity?.tasks ?? [],
+      updates: activity?.updates.slice(-8) ?? [],
+    };
+  }
+
+  #switchToFallback(jobId: string, stage: JobStageId, handoff: JobQuotaHandoff, message: string, now: string): boolean {
+    const role = roleForStage(stage);
+    const job = this.db.getJobSummary(jobId);
+    if (!role || !job) return false;
+    const exhausted = this.#exhaustedProviders.get(jobId) ?? new Set<AgentProviderId>();
+    exhausted.add(handoff.providerId);
+    this.#exhaustedProviders.set(jobId, exhausted);
+    const fallback = job.roleModelConfigs[role].fallbackProviderId ?? null;
+    if (!fallback || fallback === handoff.providerId || exhausted.has(fallback)) return false;
+    const roleAssignments: JobRoleAssignments = { ...job.roleAssignments, [role]: fallback };
+    if (this.#findUnavailableRoles(roleAssignments, job.executionMode).some((item) => item.role === role)) return false;
+    const roleModelConfigs = cloneRoleModelConfigs(job.roleModelConfigs);
+    const primary = roleModelConfigs[role];
+    roleModelConfigs[role] = {
+      model: primary.fallbackModel ?? null,
+      reasoningEffort: primary.fallbackReasoningEffort ?? primary.reasoningEffort,
+      fallbackProviderId: handoff.providerId,
+      fallbackModel: primary.model,
+      fallbackReasoningEffort: primary.reasoningEffort,
+    };
+    const previousLabel = jobProviderDisplayName(handoff.providerId);
+    const fallbackLabel = jobProviderDisplayName(fallback);
+    const doneTasks = handoff.tasks.filter((task) => task.status === "completed").length;
+    const progress =
+      handoff.tasks.length > 0
+        ? ` ${previousLabel} tinha concluído ${doneTasks} de ${handoff.tasks.length} tarefas.`
+        : "";
+    this.db.transaction(() => {
+      this.db.interruptOpenStageRuns(jobId, now);
+      this.db.updateJob(jobId, { roleAssignments, roleModelConfigs, updatedAt: now });
+      this.db.appendTimelineEvent({
+        jobId,
+        kind: "system_notice",
+        actor: "system",
+        stage,
+        title: `A franquia de ${previousLabel} acabou. ${fallbackLabel} assume ${WORKFLOW_ROLE_LABELS[role].toLowerCase()}`,
+        body: `${message}\n\n${fallbackLabel} é o agente reserva deste papel. Ele recebe a lista de tarefas e as últimas atualizações, confere o que já foi alterado no projeto e continua de onde ${previousLabel} parou.${progress}`,
+        metadata: { failedStage: stage, quotaExhausted: true, fallbackProviderId: fallback, handoff },
+        createdAt: now,
+      });
+    });
+    this.#emit({ type: "workspace-updated", jobId });
+    this.#launchPipeline(jobId, stage);
+    return true;
+  }
+
+  #handoffNote(jobId: string, stage: JobStageId, providerId: AgentProviderId): string | null {
+    const events = this.db.listTimelineEvents(jobId);
+    const notice = events.findLast((event) => event.stage === stage && event.kind === "system_notice");
+    if (notice?.metadata.quotaExhausted !== true) return null;
+    const finishedSince = this.db
+      .listStageRuns(jobId)
+      .some((run) => run.stage === stage && run.status === "completed" && (run.completedAt ?? "") > notice.createdAt);
+    const handoff = finishedSince ? null : parseQuotaHandoff(notice.metadata.handoff);
+    if (!handoff || handoff.providerId === providerId) return null;
+    const previous = jobProviderDisplayName(handoff.providerId);
+    const lines = [
+      `Continuação: ${previous} começou esta etapa e parou porque a franquia dele acabou. Você assume a partir daqui.`,
+      "Antes de editar, rode `git status` e `git diff` na pasta do projeto para ver o que já foi feito. Não desfaça o trabalho anterior: continue de onde parou.",
+    ];
+    if (handoff.tasks.length > 0) {
+      lines.push(`Lista de tarefas de ${previous} quando parou:`);
+      handoff.tasks.forEach((task, index) => {
+        const mark = task.status === "completed" ? "[x]" : task.status === "inProgress" ? "[em andamento]" : "[ ]";
+        lines.push(`${index + 1}. ${mark} ${task.text}`);
+      });
+    }
+    if (handoff.updates.length > 0) {
+      lines.push(`Últimas atualizações de ${previous}:`, ...handoff.updates.map((update) => `- ${update}`));
+    }
+    return lines.join("\n");
+  }
+
   #resolveReviewEffortEscalation(
     job: JobSummary,
     availability: readonly JobProviderAvailability[],

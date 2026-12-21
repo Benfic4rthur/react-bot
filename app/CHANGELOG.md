@@ -6,6 +6,20 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.92.2] - 2026-12-21
+
+### Added
+
+- Agente reserva por papel: em Detalhes, cada agente tem uma linha recolhida "Reserva" para escolher agente, modelo e esforço. Se a franquia do principal acabar, o TunaBot avisa na conversa, passa o papel para a reserva e entrega o contexto (lista de tarefas, últimas atualizações e o pedido de conferir o `git diff`) para ela continuar de onde parou. O padrão é "Nenhuma: parar e avisar"; dá para salvar a escolha no projeto.
+- O cartão do trabalho mostra dois percentuais: o do trabalho inteiro, que só avança, e o da etapa atual, com o que cada um mede.
+- O cartão mostra a tarefa atual do agente pelo nome e a lista completa de tarefas, com o que já foi feito e o que falta.
+- Cada tarefa concluída entra como uma linha curta na conversa.
+
+### Changed
+
+- A rodada aparece como "Rodada 1 de 3" e explica o que cada rodada faz.
+- Os agentes passam a ser instruídos a escrever os avisos de andamento em português.
+
 ## [0.92.1] - 2026-12-21
 
 ### Changed

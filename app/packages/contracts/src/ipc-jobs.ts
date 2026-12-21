@@ -37,6 +37,9 @@ export const DEFAULT_JOB_ROLE_ASSIGNMENTS: JobRoleAssignments = {
 export interface JobRoleModelConfig {
   model: string | null;
   reasoningEffort: AgentReasoningEffort | null;
+  fallbackProviderId?: AgentProviderId | null;
+  fallbackModel?: string | null;
+  fallbackReasoningEffort?: AgentReasoningEffort | null;
 }
 
 export interface JobRoleModelConfigs {
@@ -700,6 +703,16 @@ export function normalizeRoleAssignments(
   };
 }
 
+function withFallback(
+  base: JobRoleModelConfig,
+  fallbackProviderId: AgentProviderId | null,
+  fallbackModel: string | null,
+  fallbackReasoningEffort: AgentReasoningEffort | null,
+): JobRoleModelConfig {
+  if (!fallbackProviderId) return base;
+  return { ...base, fallbackProviderId, fallbackModel, fallbackReasoningEffort };
+}
+
 function parseRoleModelConfig(value: unknown, label: string): JobRoleModelConfig {
   const record = requireRecord(value, label);
   let model: string | null = null;
@@ -715,7 +728,26 @@ function parseRoleModelConfig(value: unknown, label: string): JobRoleModelConfig
     }
     reasoningEffort = record.reasoningEffort;
   }
-  return { model, reasoningEffort };
+  let fallbackProviderId: AgentProviderId | null = null;
+  if (record.fallbackProviderId !== undefined && record.fallbackProviderId !== null) {
+    if (!isAgentProvider(record.fallbackProviderId)) {
+      throw new Error(`Expected valid fallbackProviderId for ${label}.`);
+    }
+    fallbackProviderId = record.fallbackProviderId;
+  }
+  let fallbackModel: string | null = null;
+  if (record.fallbackModel !== undefined && record.fallbackModel !== null) {
+    if (!isString(record.fallbackModel)) throw new Error(`Expected string or null for ${label}.fallbackModel.`);
+    fallbackModel = record.fallbackModel.trim() || null;
+  }
+  let fallbackReasoningEffort: AgentReasoningEffort | null = null;
+  if (record.fallbackReasoningEffort !== undefined && record.fallbackReasoningEffort !== null) {
+    if (!isReasoningEffort(record.fallbackReasoningEffort)) {
+      throw new Error(`Expected valid fallbackReasoningEffort for ${label}.`);
+    }
+    fallbackReasoningEffort = record.fallbackReasoningEffort;
+  }
+  return withFallback({ model, reasoningEffort }, fallbackProviderId, fallbackModel, fallbackReasoningEffort);
 }
 
 export function parseJobRoleModelConfigs(value: unknown): JobRoleModelConfigs {
@@ -755,7 +787,25 @@ function normalizeSingleRoleModelConfig(value: unknown, fallback: JobRoleModelCo
       : isReasoningEffort(value.reasoningEffort)
         ? value.reasoningEffort
         : fallback.reasoningEffort;
-  return { model, reasoningEffort };
+  const fallbackProviderId =
+    value.fallbackProviderId === null
+      ? null
+      : isAgentProvider(value.fallbackProviderId)
+        ? value.fallbackProviderId
+        : (fallback.fallbackProviderId ?? null);
+  const fallbackModel =
+    value.fallbackModel === null
+      ? null
+      : isString(value.fallbackModel)
+        ? value.fallbackModel.trim() || null
+        : (fallback.fallbackModel ?? null);
+  const fallbackReasoningEffort =
+    value.fallbackReasoningEffort === null
+      ? null
+      : isReasoningEffort(value.fallbackReasoningEffort)
+        ? value.fallbackReasoningEffort
+        : (fallback.fallbackReasoningEffort ?? null);
+  return withFallback({ model, reasoningEffort }, fallbackProviderId, fallbackModel, fallbackReasoningEffort);
 }
 
 export function cloneRoleModelConfigs(configs: JobRoleModelConfigs): JobRoleModelConfigs {
@@ -1105,6 +1155,43 @@ export interface JobLiveActivity {
   updatedAt: string;
   progressPercent?: number | null;
   progressHint?: string | null;
+  tasks?: JobLiveTask[] | null;
+}
+
+export type JobLiveTaskStatus = "pending" | "inProgress" | "completed";
+
+export interface JobLiveTask {
+  text: string;
+  status: JobLiveTaskStatus;
+}
+
+export interface JobQuotaHandoff {
+  providerId: AgentProviderId;
+  tasks: JobLiveTask[];
+  updates: string[];
+}
+
+const LIVE_TASK_STATUSES: readonly JobLiveTaskStatus[] = ["pending", "inProgress", "completed"];
+
+function parseLiveTask(value: unknown): JobLiveTask | null {
+  if (typeof value !== "object" || value === null || !("text" in value) || !("status" in value)) return null;
+  const { text, status } = value;
+  if (typeof text !== "string") return null;
+  const known = LIVE_TASK_STATUSES.find((entry) => entry === status);
+  return known ? { text, status: known } : null;
+}
+
+export function parseQuotaHandoff(value: unknown): JobQuotaHandoff | null {
+  if (typeof value !== "object" || value === null || !("providerId" in value)) return null;
+  const { providerId } = value;
+  if (!isAgentProvider(providerId)) return null;
+  const rawTasks = "tasks" in value && Array.isArray(value.tasks) ? value.tasks : [];
+  const rawUpdates = "updates" in value && Array.isArray(value.updates) ? value.updates : [];
+  return {
+    providerId,
+    tasks: rawTasks.map(parseLiveTask).filter((task): task is JobLiveTask => task !== null),
+    updates: rawUpdates.filter((update): update is string => typeof update === "string"),
+  };
 }
 
 export function addTurnUsage(total: JobTurnUsage | null, next: JobTurnUsage): JobTurnUsage {

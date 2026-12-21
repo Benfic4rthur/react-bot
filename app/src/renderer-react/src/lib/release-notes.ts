@@ -6,6 +6,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.92.2",
+    date: "21/12/2026",
+    items: [
+      "Agente reserva: escolha em Detalhes quem assume cada papel se a franquia acabar. Ele recebe o contexto e continua de onde o outro parou.",
+      "O cartão do trabalho mostra o percentual do trabalho inteiro e o da etapa, a tarefa atual e a lista de tarefas do agente.",
+      "Cada tarefa concluída aparece na conversa, e os avisos dos agentes vêm em português.",
+    ],
+  },
+  {
     version: "0.92.1",
     date: "21/12/2026",
     items: [

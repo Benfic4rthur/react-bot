@@ -9,11 +9,12 @@ import {
   type JobModelOption,
   type JobProviderAvailability,
   type JobRoleAssignments,
+  type JobRoleModelConfig,
   type JobRoleModelConfigs,
   type JobWorkflowRole,
   pickLatestProviderModel,
 } from "@openbot/contracts/ipc-jobs";
-import { AlertTriangle, BookmarkCheck, RotateCcw } from "lucide-react";
+import { AlertTriangle, BookmarkCheck, ChevronDown, RotateCcw } from "lucide-react";
 import { DEFAULT_EFFORT_OPTIONS, effortLabel, providerLabel, ROLE_META } from "../lib/stage-meta";
 import { AgentAccessNote } from "./AgentAccessNote";
 import { AgentAvatar } from "./AgentAvatar";
@@ -77,6 +78,13 @@ export function AgentRoleConfig({
     onChangeModelConfigs(next);
   }
 
+  function updateFallback(role: JobWorkflowRole, patch: FallbackPatch) {
+    if (!onChangeModelConfigs) return;
+    const next = cloneRoleModelConfigs(currentModels);
+    next[role] = { ...next[role], ...patch };
+    onChangeModelConfigs(next);
+  }
+
   function resetAll() {
     onChange({ ...DEFAULT_JOB_ROLE_ASSIGNMENTS });
     onChangeModelConfigs?.(cloneRoleModelConfigs(DEFAULT_JOB_ROLE_MODEL_CONFIGS));
@@ -88,6 +96,7 @@ export function AgentRoleConfig({
     JOB_WORKFLOW_ROLES.every(
       (role) =>
         currentModels[role].model === null &&
+        !currentModels[role].fallbackProviderId &&
         (currentModels[role].reasoningEffort ?? DEFAULT_JOB_REASONING_EFFORT) === DEFAULT_JOB_REASONING_EFFORT,
     );
   const isDefault = isDefaultRoles && isDefaultModels;
@@ -260,6 +269,18 @@ export function AgentRoleConfig({
                 </div>
               )}
 
+              {onChangeModelConfigs && (
+                <FallbackSection
+                  idPrefix={`${idPrefix}-${item.role}`}
+                  roleTitle={item.title}
+                  config={roleModel}
+                  primaryId={selectedId}
+                  providerList={providerList}
+                  disabled={disabled}
+                  onChange={(patch) => updateFallback(item.role, patch)}
+                />
+              )}
+
               {unavailable && (
                 <p className="mt-2 flex items-start gap-1.5 text-[11px] text-rose-300">
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -272,6 +293,123 @@ export function AgentRoleConfig({
       </div>
       <AgentAccessNote />
     </div>
+  );
+}
+
+type FallbackPatch = Pick<JobRoleModelConfig, "fallbackProviderId" | "fallbackModel" | "fallbackReasoningEffort">;
+
+const FALLBACK_SELECT_CLASS =
+  "h-8 w-full rounded-lg border border-white/[0.08] bg-[#16181d] px-2 text-[11px] text-zinc-200 focus:border-white/25 focus:outline-none disabled:opacity-60";
+
+function FallbackSection({
+  idPrefix,
+  roleTitle,
+  config,
+  primaryId,
+  providerList,
+  disabled,
+  onChange,
+}: {
+  idPrefix: string;
+  roleTitle: string;
+  config: JobRoleModelConfig;
+  primaryId: AgentProviderId;
+  providerList: readonly JobProviderAvailability[];
+  disabled: boolean;
+  onChange: (patch: FallbackPatch) => void;
+}) {
+  const fallbackId =
+    config.fallbackProviderId && config.fallbackProviderId !== primaryId ? config.fallbackProviderId : null;
+  const availability = fallbackId ? providerList.find((entry) => entry.providerId === fallbackId) : undefined;
+  const models = fallbackId
+    ? buildModelOptions(availability?.models ?? [], config.fallbackModel ?? null, fallbackId)
+    : [];
+  const latestModel = fallbackId ? pickLatestProviderModel(fallbackId, availability?.models ?? []) : undefined;
+  const extraModels = latestModel ? models.filter((entry) => entry.id !== latestModel.id) : models;
+  const activeModel = config.fallbackModel ? models.find((entry) => entry.id === config.fallbackModel) : latestModel;
+  const effort = config.fallbackReasoningEffort ?? DEFAULT_JOB_REASONING_EFFORT;
+  const efforts = buildEffortOptions(activeModel, effort);
+  const summary = fallbackId
+    ? `${providerLabel(fallbackId)} · ${activeModel?.name ?? "modelo padrão"} · ${effortLabel(effort)}`
+    : "Nenhuma";
+
+  return (
+    <details className="group mt-2 rounded-lg border border-white/[0.06] bg-[#15161a]">
+      <summary
+        title="Se a franquia do agente principal acabar, a reserva assume este papel, recebe o contexto e continua de onde parou."
+        className="flex cursor-pointer list-none items-center justify-between gap-2 px-2.5 py-1.5 text-[11px] text-zinc-300 [&::-webkit-details-marker]:hidden"
+      >
+        <span className="min-w-0 truncate">
+          <span className="text-zinc-500">Reserva: </span>
+          {summary}
+        </span>
+        <ChevronDown className="h-3 w-3 shrink-0 text-zinc-500 transition group-open:rotate-180" />
+      </summary>
+      <div className="space-y-1.5 border-t border-white/[0.06] px-2.5 pb-2.5 pt-2">
+        <p className="text-[10px] leading-snug text-zinc-500">
+          Assume este papel se a franquia de {providerLabel(primaryId)} acabar e continua de onde parou.
+        </p>
+        <select
+          id={`${idPrefix}-fallback`}
+          aria-label={`Agente reserva de ${roleTitle}`}
+          value={fallbackId ?? ""}
+          disabled={disabled}
+          onChange={(event) => {
+            const next = providerList.find((option) => option.providerId === event.target.value)?.providerId ?? null;
+            onChange({ fallbackProviderId: next, fallbackModel: null, fallbackReasoningEffort: null });
+          }}
+          className={FALLBACK_SELECT_CLASS}
+        >
+          <option value="" className="bg-[#16171a] text-zinc-200">
+            Nenhuma: parar e avisar
+          </option>
+          {providerList
+            .filter((option) => option.providerId !== primaryId)
+            .map((option) => (
+              <option key={option.providerId} value={option.providerId} className="bg-[#16171a] text-zinc-100">
+                {providerLabel(option.providerId)}
+                {option.available ? "" : " (indisponível)"}
+              </option>
+            ))}
+        </select>
+        {fallbackId && (
+          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-[minmax(0,1fr)_104px]">
+            <select
+              aria-label={`Modelo da reserva de ${roleTitle}`}
+              value={config.fallbackModel ?? ""}
+              disabled={disabled}
+              onChange={(event) => onChange({ fallbackModel: event.target.value.trim() || null })}
+              className={FALLBACK_SELECT_CLASS}
+            >
+              <option value="" className="bg-[#16171a] text-zinc-200">
+                {latestModel ? `${latestModel.name} (padrão)` : "Último do provedor (padrão)"}
+              </option>
+              {extraModels.map((model) => (
+                <option key={model.id} value={model.id} className="bg-[#16171a] text-zinc-100">
+                  {model.name}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label={`Esforço da reserva de ${roleTitle}`}
+              value={effort}
+              disabled={disabled}
+              onChange={(event) => {
+                const raw = event.target.value;
+                onChange({ fallbackReasoningEffort: isReasoningEffort(raw) ? raw : null });
+              }}
+              className={FALLBACK_SELECT_CLASS}
+            >
+              {efforts.map((option) => (
+                <option key={option} value={option} className="bg-[#16171a] text-zinc-100">
+                  {effortLabel(option)}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+      </div>
+    </details>
   );
 }
 

@@ -12,6 +12,7 @@ import {
   type AgentSummary,
   CONVERSATION_PLAN_ITEM_TYPE,
   CONVERSATION_SUBAGENTS_ITEM_TYPE,
+  type ConversationPlan,
   DEFAULT_JOB_REASONING_EFFORT,
   type JobModelOption,
   jobProviderDisplayName,
@@ -19,7 +20,7 @@ import {
   ROUTINE_QUIET_ANSWER_ITEM_TYPE,
   usageQuotaForModel,
 } from "@openbot/contracts/ipc";
-import type { JobQuotaSpend, JobTurnUsage } from "@openbot/contracts/ipc-jobs";
+import type { JobLiveTask, JobQuotaSpend, JobTurnUsage } from "@openbot/contracts/ipc-jobs";
 import type { CauseCode } from "@openbot/telemetry";
 import type { Effect } from "effect";
 import type { FailureSignal } from "../backend/agent/failure-signal";
@@ -150,17 +151,40 @@ function readRuntimePlanStep(
   return entry ? { current: entry.current, total: entry.total } : null;
 }
 
+const LIVE_TASK_LIMIT = 30;
+const LIVE_TASK_TEXT_LIMIT = 200;
+
+function readLiveTasks(
+  messages: ReadonlyArray<{ id: string; itemType?: string | null; plan?: ConversationPlan | null }>,
+  seenMessageIds: ReadonlySet<string>,
+): JobLiveTask[] | null {
+  const plan = messages.findLast(
+    (message) => message.itemType === CONVERSATION_PLAN_ITEM_TYPE && message.plan && !seenMessageIds.has(message.id),
+  )?.plan;
+  if (!plan || plan.steps.length < 2) return null;
+  return plan.steps.slice(0, LIVE_TASK_LIMIT).map((step) => ({
+    text: ((step.status === "inProgress" && step.activeText) || step.text).trim().slice(0, LIVE_TASK_TEXT_LIMIT),
+    status: step.status,
+  }));
+}
+
+function currentTaskHint(tasks: readonly JobLiveTask[] | null, total: number, current: number): string {
+  const task = tasks?.[current - 1]?.text;
+  return task ? `Tarefa ${current} de ${total}: ${task}` : `Tarefa ${current} de ${total}`;
+}
+
 function estimateActivityProgress(
   planStep: { current: number; total: number } | null,
   updates: readonly string[],
   summary: string,
+  tasks: readonly JobLiveTask[] | null,
 ): { progressPercent: number | null; progressHint: string | null } {
   if (planStep && planStep.total > 0) {
     const ratio = Math.min(1, Math.max(0, planStep.current / planStep.total));
     const percent = Math.min(95, Math.max(10, Math.round(ratio * 92)));
     return {
       progressPercent: percent,
-      progressHint: `Etapa interna ${planStep.current} de ${planStep.total}`,
+      progressHint: currentTaskHint(tasks, planStep.total, planStep.current),
     };
   }
   const checklistDone = (summary.match(/\[[xX]\]/gu) ?? []).length;
@@ -943,8 +967,10 @@ export function createOpenBotLiveBridge(
               lastFootprint = extracted.footprint;
               markObservedActivity();
             }
-            const estimate = estimateActivityProgress(observedPlanStep, extracted.updates, extracted.summary);
-            const signature = `${extracted.summary}\u0000${extracted.updates.join("\u0001")}\u0000${estimate.progressPercent ?? ""}`;
+            const tasks = readLiveTasks(snapshot.messages, seenMessageIds);
+            const estimate = estimateActivityProgress(observedPlanStep, extracted.updates, extracted.summary, tasks);
+            const taskSignature = tasks?.map((task) => `${task.status}:${task.text}`).join("\u0001") ?? "";
+            const signature = `${extracted.summary}\u0000${extracted.updates.join("\u0001")}\u0000${estimate.progressPercent ?? ""}\u0000${estimate.progressHint ?? ""}\u0000${taskSignature}`;
             if ((extracted.summary || estimate.progressPercent !== null) && signature !== lastActivitySignature) {
               lastActivitySignature = signature;
               input.onActivity?.({
@@ -953,6 +979,7 @@ export function createOpenBotLiveBridge(
                 updatedAt: new Date().toISOString(),
                 progressPercent: estimate.progressPercent,
                 progressHint: estimate.progressHint,
+                tasks,
               });
             }
           })

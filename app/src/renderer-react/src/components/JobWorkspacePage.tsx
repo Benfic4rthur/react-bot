@@ -4,6 +4,7 @@ import type {
   JobDetail,
   JobExecutionMode,
   JobKind,
+  JobLiveTask,
   JobMessageAttachment,
   JobRoleAssignments,
   JobRoleModelConfigs,
@@ -626,8 +627,11 @@ export function JobWorkspacePage({
               <span className={`h-1.5 w-1.5 rounded-full ${statusMeta.dotClass}`} />
               {statusMeta.label}
             </span>
-            <span className="shrink-0 rounded-md bg-white/[0.05] px-2 py-0.5 font-mono text-[11px] text-zinc-400">
-              Rodada {job.revisionRound}/{job.maxRevisionRounds}
+            <span
+              title={`Cada rodada é um ciclo de implementar, testar e revisar. A rodada 1 implementa o plano aprovado; as seguintes corrigem o que a revisão apontou. No máximo ${job.maxRevisionRounds} rodadas.`}
+              className="shrink-0 cursor-help rounded-md bg-white/[0.05] px-2 py-0.5 font-mono text-[11px] text-zinc-400"
+            >
+              Rodada {job.revisionRound} de {job.maxRevisionRounds}
             </span>
             {job.githubRepoFullName && (
               <button
@@ -1453,6 +1457,7 @@ export function JobWorkspacePage({
               <>
                 {!isPreStart && (detailed || job.status === "running") && (
                   <AgentCrewStatus
+                    jobId={job.id}
                     assignments={job.roleAssignments}
                     activeActor={job.status === "running" ? actorForStage(job.currentStage, job.roleAssignments) : null}
                     activeStage={job.status === "running" ? job.currentStage : null}
@@ -2209,7 +2214,16 @@ function estimateStageProgress(
   };
 }
 
+const progressPeaks = new Map<string, number>();
+
+function keepPeak(key: string, value: number): number {
+  const peak = Math.max(progressPeaks.get(key) ?? 0, value);
+  progressPeaks.set(key, peak);
+  return peak;
+}
+
 function AgentCrewStatus({
+  jobId,
   assignments,
   activeActor,
   activeStage,
@@ -2219,6 +2233,7 @@ function AgentCrewStatus({
   progress,
   liveActivity,
 }: {
+  jobId: string;
   assignments: JobDetail["job"]["roleAssignments"];
   activeActor: ReturnType<typeof actorForStage> | null;
   activeStage: JobStageId | null;
@@ -2230,7 +2245,6 @@ function AgentCrewStatus({
 }) {
   const [expandedUpdates, setExpandedUpdates] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const stagePeakRef = useRef<{ key: string; percent: number }>({ key: "", percent: 0 });
   const crew = [...new Set([assignments.plan, assignments.implement, assignments.review, assignments.evaluate])];
   const working = activeActor !== null && activeActor !== "user";
   const previousUpdates =
@@ -2243,15 +2257,30 @@ function AgentCrewStatus({
   }, [working]);
 
   let stageEstimate: { percent: number; hint: string } | null = null;
+  let jobEstimate: { percent: number; stageNumber: number; stageCount: number } | null = null;
+  const tasks = liveActivity?.tasks ?? null;
+  const doneTasks = tasks?.filter((task) => task.status === "completed").length ?? 0;
   if (working) {
     const raw = estimateStageProgress(activeStage, stageStartedAt, liveActivity, progress?.tokens ?? 0, nowMs);
-    const stageKey = `${activeStage ?? ""}:${stageStartedAt ?? ""}`;
-    if (stagePeakRef.current.key !== stageKey) {
-      stagePeakRef.current = { key: stageKey, percent: raw.percent };
-    } else if (raw.percent > stagePeakRef.current.percent) {
-      stagePeakRef.current = { key: stageKey, percent: raw.percent };
-    }
-    stageEstimate = { percent: stagePeakRef.current.percent, hint: raw.hint };
+    const fromTasks = tasks && tasks.length > 0 ? Math.round((doneTasks / tasks.length) * 100) : null;
+    const stagePercent = keepPeak(
+      `${jobId}:${activeStage ?? ""}:${stageStartedAt ?? ""}`,
+      Math.min(99, fromTasks ?? raw.percent),
+    );
+    stageEstimate = {
+      percent: stagePercent,
+      hint: fromTasks !== null ? `${doneTasks} de ${tasks?.length ?? 0} tarefas concluídas nesta etapa` : raw.hint,
+    };
+    const stageIndex = Math.max(
+      0,
+      PIPELINE_STAGES.findIndex((stage) => stage.id === activeStage),
+    );
+    const stageCount = PIPELINE_STAGES.length;
+    jobEstimate = {
+      percent: keepPeak(jobId, Math.min(99, Math.round(((stageIndex + stagePercent / 100) / stageCount) * 100))),
+      stageNumber: stageIndex + 1,
+      stageCount,
+    };
   }
 
   return (
@@ -2280,36 +2309,28 @@ function AgentCrewStatus({
               ? "Agentes em repouso · aguardando sua decisão"
               : "Agentes em repouso · aguardando seu próximo pedido"}
         </span>
-        {working && stageEstimate && (
-          <span
-            title={stageEstimate.hint}
-            className="rounded-full border border-teal-400/30 bg-teal-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-teal-200"
-          >
-            ~{stageEstimate.percent}%
-          </span>
-        )}
         {working && progress && <RequestProgressNote progress={progress} />}
       </div>
-      {working && stageEstimate && (
-        <div className="mt-2 flex items-center gap-2">
-          <div
-            role="progressbar"
-            aria-label={`Progresso estimado de ${activeStageLabel}`}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={stageEstimate.percent}
-            title={stageEstimate.hint}
-            className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-white/[0.08]"
-          >
-            <div
-              style={{ width: `${stageEstimate.percent}%` }}
-              className="h-full rounded-full bg-gradient-to-r from-sky-400 to-teal-300 transition-all duration-700"
-            />
-          </div>
-          {liveActivity?.progressHint && (
-            <span className="shrink-0 text-[10px] text-blue-200/75">{liveActivity.progressHint}</span>
-          )}
+      {working && stageEstimate && jobEstimate && (
+        <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <ProgressMeter
+            label="Trabalho inteiro"
+            percent={jobEstimate.percent}
+            note={`Etapa ${jobEstimate.stageNumber} de ${jobEstimate.stageCount} · só avança, nunca volta`}
+            barClass="bg-teal-400"
+            valueClass="text-teal-200"
+          />
+          <ProgressMeter
+            label={`Esta etapa (${activeStageLabel.toLowerCase()})`}
+            percent={stageEstimate.percent}
+            note={stageEstimate.hint}
+            barClass="bg-sky-400"
+            valueClass="text-sky-200"
+          />
         </div>
+      )}
+      {working && activeActor && liveActivity?.tasks && liveActivity.tasks.length > 0 && (
+        <AgentTaskList agentLabel={providerLabel(activeActor)} tasks={liveActivity.tasks} />
       )}
       {working && liveActivity?.summary && (
         <div className="mt-2 border-t border-blue-400/15 pt-2">
@@ -2343,6 +2364,109 @@ function AgentCrewStatus({
             </div>
           )}
         </div>
+      )}
+    </div>
+  );
+}
+
+function ProgressMeter({
+  label,
+  percent,
+  note,
+  barClass,
+  valueClass,
+}: {
+  label: string;
+  percent: number;
+  note: string;
+  barClass: string;
+  valueClass: string;
+}) {
+  return (
+    <div className="min-w-0">
+      <div className="flex items-center justify-between gap-2 text-[11px] text-blue-100/85">
+        <span className="truncate">{label}</span>
+        <span className={`font-mono font-semibold tabular-nums ${valueClass}`}>{percent}%</span>
+      </div>
+      <div
+        role="progressbar"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent}
+        className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/[0.08]"
+      >
+        <div
+          style={{ width: `${percent}%` }}
+          className={`h-full rounded-full transition-all duration-700 ${barClass}`}
+        />
+      </div>
+      <p className="mt-0.5 truncate text-[10px] text-zinc-500">{note}</p>
+    </div>
+  );
+}
+
+const TASK_STATUS_MARK: Record<JobLiveTask["status"], { mark: string; className: string; label: string }> = {
+  completed: { mark: "✓", className: "text-emerald-300", label: "concluída" },
+  inProgress: { mark: "●", className: "text-sky-300", label: "em andamento" },
+  pending: { mark: "○", className: "text-zinc-500", label: "a fazer" },
+};
+
+function AgentTaskList({ agentLabel, tasks }: { agentLabel: string; tasks: readonly JobLiveTask[] }) {
+  const [expanded, setExpanded] = useState(false);
+  const activeIndex = tasks.findIndex((task) => task.status === "inProgress");
+  const currentIndex = activeIndex >= 0 ? activeIndex : tasks.findIndex((task) => task.status !== "completed");
+  const done = tasks.filter((task) => task.status === "completed").length;
+  const current = currentIndex >= 0 ? tasks[currentIndex] : null;
+  const numbered = tasks.map((task, position) => ({
+    task,
+    number: position + 1,
+    key: `${position + 1}. ${task.text}`,
+  }));
+  return (
+    <div className="mt-2">
+      <p className="text-[11px] leading-snug text-blue-100/90">
+        <span className="text-blue-200/70">
+          Lista de tarefas de {agentLabel} nesta etapa · {done} de {tasks.length} concluídas
+        </span>
+        {current && (
+          <>
+            <br />
+            <span className="font-medium">
+              Agora: tarefa {currentIndex + 1} de {tasks.length} · {plainMarkdownPreview(current.text)}
+            </span>
+          </>
+        )}
+      </p>
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((value) => !value)}
+        className="mt-1 text-[11px] text-blue-300/80 transition hover:text-blue-200"
+      >
+        {expanded ? "Ocultar lista de tarefas" : `Ver as ${tasks.length} tarefas`}
+      </button>
+      {expanded && (
+        <ol className="mt-1.5 space-y-1 border-l border-blue-400/20 pl-2.5 text-[11px]">
+          {numbered.map(({ task, number, key }) => {
+            const status = TASK_STATUS_MARK[task.status];
+            return (
+              <li
+                key={key}
+                className={`flex gap-1.5 leading-snug ${task.status === "inProgress" ? "text-zinc-100" : "text-zinc-400"}`}
+              >
+                <span aria-hidden="true" className={`w-3 shrink-0 text-center ${status.className}`}>
+                  {status.mark}
+                </span>
+                <span className="sr-only">{status.label}: </span>
+                <span className="tabular-nums text-zinc-500">{number}.</span>
+                <span className={task.status === "completed" ? "line-through decoration-zinc-600" : ""}>
+                  {plainMarkdownPreview(task.text)}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
       )}
     </div>
   );
