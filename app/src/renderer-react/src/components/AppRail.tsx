@@ -32,10 +32,10 @@ export function AppRail({
         <button
           type="button"
           onClick={onOpenWorkspace}
-          title="ReactBot — Projetos e Trabalhos"
+          title="TunaBot — Projetos e Trabalhos"
           className="rounded-xl p-1 transition hover:bg-white/[0.06]"
         >
-          <AgentAvatar agent="reactbot" size={32} />
+          <AgentAvatar agent="tunabot" size={32} />
         </button>
 
         <div className="my-1 h-px w-6 bg-white/[0.08]" />

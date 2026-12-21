@@ -1,6 +1,6 @@
 import type { JobSummary } from "@openbot/contracts/ipc-jobs";
 import { BrowserWindow, screen } from "electron";
-import { popupBounds, TrayQueue } from "./reactbot-tray";
+import { popupBounds, TrayQueue } from "./tunabot-tray";
 
 function escapeText(value: string) {
   return value.slice(0, 180).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
@@ -29,8 +29,8 @@ img{width:74px;border-radius:50%;align-self:end;animation:rise .46s ease-out bot
 @keyframes appear{from{opacity:0;transform:scale(.85)}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
 </style>
-<a id="open" href="https://reactbot.invalid/open" target="_blank"><article><b>${escapeText(item.project)}</b><span>${escapeText(item.title)}</span><strong>${item.message}</strong><small>Abrir conversa →</small></article><img alt="ReactBot" src="${icon}"></a>
-<a id="close" aria-label="Fechar" href="https://reactbot.invalid/close" target="_blank">×</a></html>`;
+<a id="open" href="https://tunabot.invalid/open" target="_blank"><article><b>${escapeText(item.project)}</b><span>${escapeText(item.title)}</span><strong>${item.message}</strong><small>Abrir conversa →</small></article><img alt="TunaBot" src="${icon}"></a>
+<a id="close" aria-label="Fechar" href="https://tunabot.invalid/close" target="_blank">×</a></html>`;
 }
 
 export function createTrayPopup(options: {
@@ -101,7 +101,7 @@ export function createTrayPopup(options: {
         } else next();
       }
       win.webContents.setWindowOpenHandler(({ url }) => {
-        setImmediate(() => finish(url === "https://reactbot.invalid/open"));
+        setImmediate(() => finish(url === "https://tunabot.invalid/open"));
         return { action: "deny" };
       });
       win.webContents.on("will-navigate", (event) => event.preventDefault());

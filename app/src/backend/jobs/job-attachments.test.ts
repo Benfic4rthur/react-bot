@@ -12,7 +12,7 @@ afterEach(() => {
 });
 
 function projectFolder(): string {
-  const folder = mkdtempSync(join(tmpdir(), "reactbot-attachments-"));
+  const folder = mkdtempSync(join(tmpdir(), "tunabot-attachments-"));
   folders.push(folder);
   return folder;
 }
@@ -33,10 +33,10 @@ describe("job attachments", () => {
 
     expect(paths.map((path) => basename(path))).toEqual(["20261218-014205-spec.pdf", "20261218-014205-spec (2).pdf"]);
     expect(readFileSync(paths[1] ?? "", "utf8")).toBe("again");
-    expect(readFileSync(join(project, ".git", "info", "exclude"), "utf8")).toBe(".reactbot/\n");
+    expect(readFileSync(join(project, ".git", "info", "exclude"), "utf8")).toBe(".tunabot/\n");
 
     saveJobAttachments(project, [{ name: "a.png", dataBase64: "AA==" }], now);
-    expect(readFileSync(join(project, ".git", "info", "exclude"), "utf8")).toBe(".reactbot/\n");
+    expect(readFileSync(join(project, ".git", "info", "exclude"), "utf8")).toBe(".tunabot/\n");
 
     const text = withAttachmentList("Leia isso", paths);
     expect(splitJobMessageAttachments(text)).toEqual({ text: "Leia isso", attachmentPaths: paths });

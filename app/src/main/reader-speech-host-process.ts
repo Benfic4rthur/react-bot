@@ -4,7 +4,7 @@ import type { ReaderSpeechHostProcess, ReaderSpeechResponse } from "./reader-spe
 
 export function spawnReaderSpeechHost(): ReaderSpeechHostProcess {
   const child = utilityProcess.fork(join(__dirname, "reader-speech-host.js"), [], {
-    serviceName: "ReactBot leitura em voz",
+    serviceName: "TunaBot leitura em voz",
     stdio: "ignore",
   });
   return {

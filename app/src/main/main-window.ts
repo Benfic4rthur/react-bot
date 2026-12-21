@@ -76,11 +76,11 @@ import {
   writeMainWindowBounds,
 } from "./main-window-state";
 import { createQuitShortcut, isQuitGuarded, type QuitShortcut } from "./quit-shortcut";
-import { isReactBotApp } from "./reactbot-identity";
 import type { RemoteServerManager } from "./remote-server-manager";
 import type { RemoteWorkflowError } from "./remote-service-effects";
 import { sendToRenderer } from "./renderer-ipc";
 import { isTrustedRendererUrl } from "./trusted-renderer";
+import { isTunaBotApp } from "./tunabot-identity";
 import type { UpdateService } from "./update-service";
 import { followWindowGlass, glassWindowOptions } from "./window-appearance";
 import { followWindowButtonSide, WINDOW_BUTTON_INSET } from "./window-buttons";
@@ -377,7 +377,7 @@ export function createMainWindowController({
     window.once("ready-to-show", () => {
       performance.mark("openbot:window-ready");
       if (startWindowsShow(developmentRemoteRole, developmentTestClientEnabled)) {
-        if (isReactBotApp()) window.maximize();
+        if (isTunaBotApp()) window.maximize();
         if (backgroundWindows) window.showInactive();
         else window.show();
       }

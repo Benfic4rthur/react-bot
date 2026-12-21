@@ -12,8 +12,8 @@ import {
   isTrustedGitHubDownloadUrl,
   isVersionNewer,
   pickWindowsReleaseAsset,
-  ReactBotUpdater,
-} from "../../main/reactbot-updater";
+  TunaBotUpdater,
+} from "../../main/tunabot-updater";
 import {
   type JobStageContext,
   type JobStageExecutor,
@@ -34,7 +34,7 @@ function createTempWorkspace(): {
   glintFolder: string;
   natContFolder: string;
 } {
-  const root = mkdtempSync(join(tmpdir(), "reactbot-test-"));
+  const root = mkdtempSync(join(tmpdir(), "tunabot-test-"));
   tempRoots.push(root);
   const dbPath = join(root, "data", "reactbot-jobs.db");
   const protectedDir = join(root, "data");
@@ -648,14 +648,14 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
   it("exige o instalador em Arquivos de Programas e mantém o ZIP para instalações do usuário", () => {
     const repo = "Benfic4rthur/react-bot";
     const base = "https://github.com/Benfic4rthur/react-bot/releases/download/v0.91.5/";
-    const assets = ["ReactBot-Update-0.91.5-x64.zip", "ReactBot-Setup-0.91.5-x64.exe"].map((name) => ({
+    const assets = ["TunaBot-Update-0.91.5-x64.zip", "TunaBot-Setup-0.91.5-x64.exe"].map((name) => ({
       name,
       browser_download_url: base + name,
     }));
-    const machine = "C:/Program Files/ReactBot/ReactBot.exe";
+    const machine = "C:/Program Files/TunaBot/TunaBot.exe";
     expect(pickWindowsReleaseAsset(assets, repo, machine)?.kind).toBe("installer");
     expect(pickWindowsReleaseAsset(assets.slice(0, 1), repo, machine)).toBeNull();
-    expect(pickWindowsReleaseAsset(assets, repo, "C:/Users/test/ReactBot.exe")?.kind).toBe("zip");
+    expect(pickWindowsReleaseAsset(assets, repo, "C:/Users/test/TunaBot.exe")?.kind).toBe("zip");
   });
 
   it("aceita a versão TunaBot publicada no repositório renomeado", () => {
@@ -665,9 +665,9 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       { name: "TunaBot-Setup-0.92.0-x64.exe", browser_download_url: `${base}/TunaBot-Setup-0.92.0-x64.exe` },
     ];
     expect(
-      pickWindowsReleaseAsset(assets, "Benfic4rthur/react-bot", "C:/Program Files/ReactBot/ReactBot.exe")?.asset.name,
+      pickWindowsReleaseAsset(assets, "Benfic4rthur/react-bot", "C:/Program Files/TunaBot/TunaBot.exe")?.asset.name,
     ).toBe("TunaBot-Setup-0.92.0-x64.exe");
-    expect(pickWindowsReleaseAsset(assets, "Benfic4rthur/react-bot", "C:/Users/test/ReactBot.exe")?.asset.name).toBe(
+    expect(pickWindowsReleaseAsset(assets, "Benfic4rthur/react-bot", "C:/Users/test/TunaBot.exe")?.asset.name).toBe(
       "TunaBot-Update-0.92.0-x64.zip",
     );
     expect(isTrustedGitHubDownloadUrl(`${base}/x.zip`, "Benfic4rthur/react-bot")).toBe(true);
@@ -685,23 +685,23 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
     expect(isVersionNewer("0.90.9", "0.91.1")).toBe(false);
     expect(
       isTrustedGitHubDownloadUrl(
-        "https://github.com/Benfic4rthur/react-bot/releases/download/v0.91.2/ReactBot-Update-0.91.2-x64.zip",
+        "https://github.com/Benfic4rthur/react-bot/releases/download/v0.91.2/TunaBot-Update-0.91.2-x64.zip",
         "Benfic4rthur/react-bot",
       ),
     ).toBe(true);
-    expect(isTrustedGitHubDownloadUrl("https://evil.example.com/ReactBot.exe", "Benfic4rthur/react-bot")).toBe(false);
+    expect(isTrustedGitHubDownloadUrl("https://evil.example.com/TunaBot.exe", "Benfic4rthur/react-bot")).toBe(false);
 
     const picked = pickWindowsReleaseAsset(
       [
         {
-          name: "ReactBot-Setup-0.91.2-x64.exe",
+          name: "TunaBot-Setup-0.91.2-x64.exe",
           browser_download_url:
-            "https://github.com/Benfic4rthur/react-bot/releases/download/v0.91.2/ReactBot-Setup-0.91.2-x64.exe",
+            "https://github.com/Benfic4rthur/react-bot/releases/download/v0.91.2/TunaBot-Setup-0.91.2-x64.exe",
         },
         {
-          name: "ReactBot-Update-0.91.2-x64.zip",
+          name: "TunaBot-Update-0.91.2-x64.zip",
           browser_download_url:
-            "https://github.com/Benfic4rthur/react-bot/releases/download/v0.91.2/ReactBot-Update-0.91.2-x64.zip",
+            "https://github.com/Benfic4rthur/react-bot/releases/download/v0.91.2/TunaBot-Update-0.91.2-x64.zip",
         },
       ],
       "Benfic4rthur/react-bot",
@@ -712,25 +712,25 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       new Response(
         JSON.stringify({
           tag_name: "v0.91.2",
-          name: "ReactBot v0.91.2",
+          name: "TunaBot v0.91.2",
           body: "Melhorias",
           html_url: "https://github.com/Benfic4rthur/react-bot/releases/tag/v0.91.2",
           assets: [
             {
-              name: "ReactBot-Update-0.91.2-x64.zip",
+              name: "TunaBot-Update-0.91.2-x64.zip",
               browser_download_url:
-                "https://github.com/Benfic4rthur/react-bot/releases/download/v0.91.2/ReactBot-Update-0.91.2-x64.zip",
+                "https://github.com/Benfic4rthur/react-bot/releases/download/v0.91.2/TunaBot-Update-0.91.2-x64.zip",
             },
           ],
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },
       );
 
-    const updater = new ReactBotUpdater({
+    const updater = new TunaBotUpdater({
       currentVersion: "0.91.1",
       enabled: true,
       isPackaged: true,
-      execPath: "C:\\Users\\test\\AppData\\Local\\Programs\\ReactBot\\ReactBot.exe",
+      execPath: "C:\\Users\\test\\AppData\\Local\\Programs\\TunaBot\\TunaBot.exe",
       fetchImpl: Object.assign(fakeFetch, { preconnect: fetch.preconnect }),
     });
     const state = await updater.checkForUpdates();

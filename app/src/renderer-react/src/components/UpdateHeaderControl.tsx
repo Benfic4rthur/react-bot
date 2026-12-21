@@ -1,10 +1,10 @@
-import type { ReactBotUpdateState } from "@openbot/contracts/ipc-jobs";
+import type { TunaBotUpdateState } from "@openbot/contracts/ipc-jobs";
 import { ArrowDown, RefreshCw } from "lucide-react";
 import { useBackgroundSetup } from "../lib/background-setup";
 import { READER_VOICE_LABELS, useReaderPlayer } from "../lib/reader-player";
 
 interface UpdateHeaderControlProps {
-  updateState: ReactBotUpdateState | null;
+  updateState: TunaBotUpdateState | null;
   onInstallUpdate: () => void;
 }
 
@@ -33,8 +33,8 @@ function VoiceDownloadBadge() {
   return (
     <div
       role="status"
-      aria-label="Preparando o ReactBot"
-      title={`Baixando e instalando o que o ReactBot precisa: ${detail}`}
+      aria-label="Preparando o TunaBot"
+      title={`Baixando e instalando o que o TunaBot precisa: ${detail}`}
       className="flex items-center gap-2 rounded-lg border border-sky-500/30 bg-sky-950/40 px-2.5 py-1.5 text-[11px] text-sky-100"
     >
       <RefreshCw className="h-3.5 w-3.5 animate-spin text-sky-300" />
@@ -58,7 +58,7 @@ function UpdateBadge({ updateState, onInstallUpdate }: UpdateHeaderControlProps)
     const pct = updateState.downloadPercent ?? 0;
     return (
       <div
-        title={`Baixando ReactBot v${updateState.latestVersion ?? ""} (${pct}%)`}
+        title={`Baixando TunaBot v${updateState.latestVersion ?? ""} (${pct}%)`}
         className="flex items-center gap-2 rounded-lg border border-blue-500/30 bg-blue-950/40 px-2.5 py-1.5 text-[11px] text-blue-100"
       >
         <div className="flex flex-col gap-1">

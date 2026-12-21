@@ -3,11 +3,11 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, externalizeDepsPlugin } from "electron-vite";
 
-const rendererPort = readRendererPort(process.env.REACTBOT_DEV_RENDERER_PORT);
+const rendererPort = readRendererPort(process.env.TUNABOT_DEV_RENDERER_PORT);
 const devWatch = { exclude: ["**/node_modules/**", "**/out-react/**"] };
 const perfProbesDefine = {
   __OPENBOT_PERF_PROBES__: JSON.stringify(false),
-  __REACTBOT_APP__: JSON.stringify(true),
+  __TUNABOT_APP__: JSON.stringify(true),
 };
 
 export default defineConfig({
@@ -86,7 +86,7 @@ function readRendererPort(value: string | undefined): number | undefined {
   if (value === undefined) return undefined;
   const port = Number(value);
   if (!Number.isInteger(port) || port < 1_024 || port > 65_535) {
-    throw new Error("REACTBOT_DEV_RENDERER_PORT must be an integer from 1024 to 65535.");
+    throw new Error("TUNABOT_DEV_RENDERER_PORT must be an integer from 1024 to 65535.");
   }
   return port;
 }

@@ -412,9 +412,9 @@ import {
   decodeLaunchJobDeliverableResult,
   decodeOpenJobLinkResult,
   decodePickJobFolderResult,
-  decodeReactBotUpdateState,
   decodeReaderSpeechState,
   decodeSynthesizedReaderSpeech,
+  decodeTunaBotUpdateState,
 } from "./job-decoding";
 import { decodeMacAutomationResults } from "./mac-automation-decoding";
 import {
@@ -2088,15 +2088,15 @@ const openbotApi: OpenBotDesktopApi = {
     previewJobFile: decodeJobFilePreview,
     openJobFileExternally: decodeOpenJobLinkResult,
     releaseJobFilePreview: decodeVoid,
-    getUpdateState: decodeReactBotUpdateState,
-    checkForUpdates: decodeReactBotUpdateState,
-    downloadAndInstallUpdate: decodeReactBotUpdateState,
-    downloadUpdateInBackground: decodeReactBotUpdateState,
+    getUpdateState: decodeTunaBotUpdateState,
+    checkForUpdates: decodeTunaBotUpdateState,
+    downloadAndInstallUpdate: decodeTunaBotUpdateState,
+    downloadUpdateInBackground: decodeTunaBotUpdateState,
     getSpeechState: decodeReaderSpeechState,
     prepareSpeech: decodeReaderSpeechState,
     synthesizeSpeech: decodeSynthesizedReaderSpeech,
     event: decodeJobPushEvent,
-    updateEvent: decodeReactBotUpdateState,
+    updateEvent: decodeTunaBotUpdateState,
   }),
 };
 

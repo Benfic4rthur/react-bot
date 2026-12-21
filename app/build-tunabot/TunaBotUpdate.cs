@@ -7,7 +7,7 @@ using System.Management;
 using System.Threading;
 using System.Windows.Forms;
 
-internal static class ReactBotUpdate
+internal static class TunaBotUpdate
 {
     static string Quote(string value)
     {
@@ -18,7 +18,7 @@ internal static class ReactBotUpdate
     static int Launch(string[] args)
     {
         args[0] = "--apply";
-        string command = Quote(typeof(ReactBotUpdate).Assembly.Location) + " " +
+        string command = Quote(typeof(TunaBotUpdate).Assembly.Location) + " " +
             string.Join(" ", Array.ConvertAll(args, Quote));
         using (var startupClass = new ManagementClass("Win32_ProcessStartup"))
         using (var startup = startupClass.CreateInstance())
@@ -134,7 +134,7 @@ internal static class ReactBotUpdate
                     Application.SetCompatibleTextRenderingDefault(false);
                     form = new Form
                     {
-                        Text = "Atualizando o ReactBot",
+                        Text = "Atualizando o TunaBot",
                         FormBorderStyle = FormBorderStyle.FixedDialog,
                         StartPosition = FormStartPosition.CenterScreen,
                         MaximizeBox = false,
@@ -148,7 +148,7 @@ internal static class ReactBotUpdate
                     };
                     var title = new Label
                     {
-                        Text = "Atualizando o ReactBot para v" + version,
+                        Text = "Atualizando o TunaBot para v" + version,
                         Font = new Font("Segoe UI", 10.5f, FontStyle.Bold),
                         AutoSize = false,
                         Bounds = new Rectangle(20, 18, 340, 24),
@@ -215,7 +215,7 @@ internal static class ReactBotUpdate
         {
             if (IsExeRunning(exe))
             {
-                AppendLog(log, "ReactBot já está em execução após a atualização.");
+                AppendLog(log, "TunaBot já está em execução após a atualização.");
                 return;
             }
             Thread.Sleep(300);
@@ -229,11 +229,11 @@ internal static class ReactBotUpdate
                 WindowStyle = ProcessWindowStyle.Normal,
             };
             Process.Start(start);
-            AppendLog(log, "ReactBot relançado via ReactBotUpdate.");
+            AppendLog(log, "TunaBot relançado via TunaBotUpdate.");
         }
         catch (Exception error)
         {
-            AppendLog(log, "Falha ao relançar o ReactBot: " + error.Message);
+            AppendLog(log, "Falha ao relançar o TunaBot: " + error.Message);
         }
     }
 
@@ -260,13 +260,13 @@ internal static class ReactBotUpdate
             catch (ArgumentException) { }
             using (parent)
                 if (parent != null && !parent.WaitForExit(60000))
-                    throw new TimeoutException("O ReactBot ainda está aberto.");
+                    throw new TimeoutException("O TunaBot ainda está aberto.");
             Thread.Sleep(600);
             if (window != null) window.UpdateText("Instalando a versão v" + args[4] + "…");
             Apply(args[2], args[3], new Version(args[4]), args[5] == "machine", restart);
             succeeded = true;
             try { File.Delete(failure); } catch (IOException) { }
-            File.WriteAllText(log, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ReactBot " + args[4] + " instalado.");
+            File.WriteAllText(log, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " TunaBot " + args[4] + " instalado.");
             try { File.Delete(args[3]); } catch (IOException) { }
             return 0;
         }
@@ -274,7 +274,7 @@ internal static class ReactBotUpdate
         {
             try
             {
-                File.WriteAllText(failure, "Falha ao instalar o ReactBot " + args[4] + ". " + error.Message);
+                File.WriteAllText(failure, "Falha ao instalar o TunaBot " + args[4] + ". " + error.Message);
                 File.WriteAllText(log, error.ToString());
             }
             catch (Exception) { }
@@ -284,7 +284,7 @@ internal static class ReactBotUpdate
         {
             if (restart)
             {
-                if (window != null) window.UpdateText("Reabrindo o ReactBot…");
+                if (window != null) window.UpdateText("Reabrindo o TunaBot…");
                 RelaunchIfNeeded(AppExe(Path.GetDirectoryName(args[2])), log, isInstaller && succeeded);
             }
             if (window != null) window.Dispose();

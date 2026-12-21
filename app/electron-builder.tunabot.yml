@@ -1,14 +1,14 @@
-appId: local.arthur.reactbot
-productName: ReactBot
-copyright: Personal ReactBot build based on OpenBot (PolyForm Noncommercial 1.0.0)
+appId: local.arthur.tunabot
+productName: TunaBot
+copyright: Personal TunaBot build based on OpenBot (PolyForm Noncommercial 1.0.0)
 extraMetadata:
-  name: reactbot
-  productName: ReactBot
+  name: tunabot
+  productName: TunaBot
   main: ./out-react/main/start.js
 protocols:
-  - name: ReactBot
+  - name: TunaBot
     schemes:
-      - reactbot
+      - tunabot
 asar: true
 publish: null
 electronFuses:
@@ -41,8 +41,8 @@ asarUnpack:
   - node_modules/@koromix/koffi-*/**/*
   - node_modules/@lydell/node-pty*/**/*
 extraResources:
-  - from: out-react/ReactBotUpdate.exe
-    to: ReactBotUpdate.exe
+  - from: out-react/TunaBotUpdate.exe
+    to: TunaBotUpdate.exe
   - from: resources/managed-skills
     to: managed-skills
   - from: resources/plugin-catalog
@@ -55,11 +55,11 @@ extraResources:
     to: agent-runtime
   - from: .openbot-build/voice
     to: voice
-  - from: build-reactbot/icon.png
+  - from: build-tunabot/icon.png
     to: icons/icon-production.png
-  - from: build-reactbot/icon.png
+  - from: build-tunabot/icon.png
     to: icons/icon-dev.png
-  - from: build-reactbot/icon.png
+  - from: build-tunabot/icon.png
     to: icons/icon-preview.png
   - from: build/logo-colors
     to: icons/logo-colors
@@ -68,12 +68,12 @@ extraResources:
   - from: node_modules/electron/dist/LICENSES.chromium.html
     to: licenses/LICENSES.chromium.html
 directories:
-  buildResources: build-reactbot
-  output: dist-reactbot
+  buildResources: build-tunabot
+  output: dist-tunabot
 win:
-  icon: build-reactbot/icon.ico
-  executableName: ReactBot
-  artifactName: ReactBot-Update-${version}-${arch}.${ext}
+  icon: build-tunabot/icon.ico
+  executableName: TunaBot
+  artifactName: TunaBot-Update-${version}-${arch}.${ext}
   signAndEditExecutable: true
   target:
     - target: nsis
@@ -83,14 +83,14 @@ win:
       arch:
         - x64
 nsis:
-  artifactName: ReactBot-Setup-${version}-${arch}.${ext}
+  artifactName: TunaBot-Setup-${version}-${arch}.${ext}
   guid: 7b4e9c12-4d83-4f1a-9a62-8c5e31d7f042
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: ReactBot
+  shortcutName: TunaBot
   menuCategory: false
   runAfterFinish: true
   deleteAppDataOnUninstall: false

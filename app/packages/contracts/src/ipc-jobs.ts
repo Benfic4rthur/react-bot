@@ -605,7 +605,7 @@ export interface SetProjectAgentConfigInput {
   roleModelConfigs: JobRoleModelConfigs | null;
 }
 
-export type ReactBotUpdatePhase =
+export type TunaBotUpdatePhase =
   | "idle"
   | "checking"
   | "up-to-date"
@@ -615,8 +615,8 @@ export type ReactBotUpdatePhase =
   | "installing"
   | "error";
 
-export interface ReactBotUpdateState {
-  phase: ReactBotUpdatePhase;
+export interface TunaBotUpdateState {
+  phase: TunaBotUpdatePhase;
   currentVersion: string;
   latestVersion: string | null;
   releaseTitle: string | null;

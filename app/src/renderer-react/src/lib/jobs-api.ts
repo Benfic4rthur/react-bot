@@ -22,7 +22,6 @@ import type {
   OpenJobLinkResult,
   PickJobFolderInput,
   PickJobFolderResult,
-  ReactBotUpdateState,
   ReaderSpeechState,
   ReaderVoice,
   RenameJobInput,
@@ -36,6 +35,7 @@ import type {
   SetProjectGitHubRepoInput,
   SynthesizedReaderSpeech,
   SynthesizeReaderInput,
+  TunaBotUpdateState,
 } from "@openbot/contracts/ipc-jobs";
 import type { OpenBotVoiceWindow } from "./dictation";
 import type { OpenBotGitHubWindow } from "./github-api";
@@ -78,15 +78,15 @@ export interface JobsApi {
   previewJobFile?(source: JobFileSource): Promise<JobFilePreview>;
   openJobFileExternally?(source: JobFileSource): Promise<OpenJobLinkResult>;
   releaseJobFilePreview?(pageUrl: string): Promise<void>;
-  getUpdateState?(): Promise<ReactBotUpdateState>;
-  checkForUpdates?(): Promise<ReactBotUpdateState>;
-  downloadAndInstallUpdate?(): Promise<ReactBotUpdateState>;
-  downloadUpdateInBackground?(): Promise<ReactBotUpdateState>;
+  getUpdateState?(): Promise<TunaBotUpdateState>;
+  checkForUpdates?(): Promise<TunaBotUpdateState>;
+  downloadAndInstallUpdate?(): Promise<TunaBotUpdateState>;
+  downloadUpdateInBackground?(): Promise<TunaBotUpdateState>;
   getSpeechState?(voice: ReaderVoice): Promise<ReaderSpeechState>;
   prepareSpeech?(voice: ReaderVoice): Promise<ReaderSpeechState>;
   synthesizeSpeech?(input: SynthesizeReaderInput): Promise<SynthesizedReaderSpeech>;
   onEvent(listener: (event: JobPushEvent) => void): () => void;
-  onUpdateEvent?(listener: (state: ReactBotUpdateState) => void): () => void;
+  onUpdateEvent?(listener: (state: TunaBotUpdateState) => void): () => void;
 }
 
 declare global {

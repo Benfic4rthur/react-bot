@@ -130,6 +130,9 @@
       "includes": ["src/main/**/*.ts", "src/backend/**/*.ts", "src/preload/**/*.ts"],
       "linter": {
         "rules": {
+          "correctness": {
+            "useHookAtTopLevel": "off"
+          },
           "style": {
             "noRestrictedImports": {
               "level": "error",

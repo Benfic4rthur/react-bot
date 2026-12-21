@@ -28,7 +28,7 @@ const runningDevServers = new Map<string, RunningDevServer>();
 
 const LOCAL_URL_PATTERN = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):\d{2,5}(?:\/[^\s)\]>"'`]*)?/iu;
 const PAGES_URL_PATTERN = /https:\/\/[a-z0-9-]+\.github\.io\/[^\s)\]>"'`]*/iu;
-const INSTALLER_DIRS = ["release", "dist", "dist-electron", "dist-reactbot", "out", "build"];
+const INSTALLER_DIRS = ["release", "dist", "dist-electron", "dist-tunabot", "out", "build"];
 const UNPACKED_SUBDIRS = ["win-unpacked", "win-ia32-unpacked", "win-arm64-unpacked"];
 const WEB_DEPS = ["vite", "next", "astro", "react-scripts", "nuxt", "gatsby", "svelte", "@sveltejs/kit", "parcel"];
 const DESKTOP_DEPS = ["electron", "electron-builder", "@tauri-apps/cli", "@tauri-apps/api"];
@@ -77,7 +77,7 @@ function readProductNameFromBuilderConfig(projectDir: string): string | null {
   const candidates = [
     "electron-builder.yml",
     "electron-builder.yaml",
-    "electron-builder.reactbot.yml",
+    "electron-builder.tunabot.yml",
     "electron-builder.json",
   ];
   for (const name of candidates) {

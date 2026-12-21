@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 const mode = process.argv[2] === "start" ? "start" : "dev";
 const env = {
   ...process.env,
-  REACTBOT_UI: "1",
+  TUNABOT_UI: "1",
   OPENBOT_DEV_INSTANCE_ID: process.env.OPENBOT_DEV_INSTANCE_ID ?? "47321",
 };
 

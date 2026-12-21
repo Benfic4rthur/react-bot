@@ -1,7 +1,7 @@
 import { type ProviderLogoVariant, providerLogoShape } from "@openbot/brand/provider-logo-shape";
 import type { JobAgentRole } from "@openbot/contracts/ipc-jobs";
 import type { ReactNode } from "react";
-import reactbotMascotUrl from "../assets/reactbot-icon.png";
+import tunabotMascotUrl from "../assets/tunabot-icon.png";
 import {
   type AgentAppearance,
   coreProviderForRole,
@@ -13,7 +13,7 @@ import {
 } from "../lib/agent-appearance";
 
 interface AgentAvatarProps {
-  agent: JobAgentRole | "reactbot";
+  agent: JobAgentRole | "tunabot";
   size?: number;
   mood?: MascotMood;
   appearanceOverride?: AgentAppearance;
@@ -30,11 +30,11 @@ export function AgentAvatar({
   const appearances = useAgentAppearances();
   const userAvatar = useUserAvatar();
 
-  if (role === "reactbot") {
+  if (role === "tunabot") {
     return (
       <img
-        src={reactbotMascotUrl}
-        alt="ReactBot"
+        src={tunabotMascotUrl}
+        alt="TunaBot"
         width={size}
         height={size}
         className={`shrink-0 rounded-[24%] object-cover ${className}`}

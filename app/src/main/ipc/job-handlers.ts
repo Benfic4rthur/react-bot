@@ -19,7 +19,7 @@ import {
   parseSetProjectAgentConfigInput,
   parseSetProjectGitHubRepoInput,
 } from "@openbot/contracts/ipc";
-import type { ReactBotUpdateState } from "@openbot/contracts/ipc-jobs";
+import type { TunaBotUpdateState } from "@openbot/contracts/ipc-jobs";
 import {
   parseJobFileSource,
   parseLaunchJobDeliverableInput,
@@ -33,14 +33,14 @@ import { pickFolder } from "../folder-dialog";
 import { inspectJobDeliverable, launchJobDeliverable } from "../job-deliverables";
 import { openJobFileExternally, previewJobFile, releaseJobFilePreview } from "../job-file-preview";
 import { openJobLink, readJobImage } from "../job-link-opener";
-import type { ReactBotUpdater } from "../reactbot-updater";
 import type { ReaderSpeechService } from "../reader-speech-service";
+import type { TunaBotUpdater } from "../tunabot-updater";
 import { handler, type IpcGroupHandlers, payloadHandler } from "./define-ipc-group";
 
 export interface JobIpcDependencies {
   jobs: JobService;
   markJobViewed?: (id: string) => void;
-  updater?: ReactBotUpdater;
+  updater?: TunaBotUpdater;
   readerSpeech?: ReaderSpeechService;
   getMainWindow: () => BrowserWindow | null;
 }
@@ -218,7 +218,7 @@ export function jobIpcHandlers({
   };
 }
 
-function unavailableUpdateState(): ReactBotUpdateState {
+function unavailableUpdateState(): TunaBotUpdateState {
   return {
     phase: "error",
     currentVersion: "0.0.0",

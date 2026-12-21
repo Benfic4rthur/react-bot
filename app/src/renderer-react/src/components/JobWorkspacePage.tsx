@@ -10,7 +10,7 @@ import type {
   JobStageId,
   JobTimelineEventKind,
   LaunchJobDeliverableResult,
-  ReactBotUpdateState,
+  TunaBotUpdateState,
 } from "@openbot/contracts/ipc-jobs";
 import { type OpenJobLinkResult, splitJobMessageAttachments } from "@openbot/contracts/ipc-jobs";
 import {
@@ -91,7 +91,7 @@ interface JobWorkspacePageProps {
   githubStatus: GitHubConnectorStatus;
   githubRepositories: GitHubConnectorRepository[];
   githubBusy: boolean;
-  updateState?: ReactBotUpdateState | null;
+  updateState?: TunaBotUpdateState | null;
   busy: boolean;
   onBack: () => void;
   onPickFolder: () => void;
@@ -198,9 +198,9 @@ export function JobWorkspacePage({
 }: JobWorkspacePageProps) {
   const reader = useReaderPlayer();
   useEffect(() => {
-    document.title = `ReactBot — ${detail.job.title}`;
+    document.title = `TunaBot — ${detail.job.title}`;
     return () => {
-      document.title = "ReactBot — Projetos e Trabalhos";
+      document.title = "TunaBot — Projetos e Trabalhos";
     };
   }, [detail.job.title]);
   const detailed = useJobViewMode() === "detailed";

@@ -818,7 +818,7 @@ function firstLine(text: string, fallback: string): string {
 
 export const NOTHING_TO_DO_MARKER = "NADA A FAZER";
 const PREVIEW_HINT =
-  "Se o usuário pedir para ver o resultado (por exemplo um site ou uma tela web), inicie o servidor local do projeto em segundo plano, deixe-o rodando e escreva na resposta o endereço completo, como http://localhost:5173. O ReactBot abre esse endereço numa prévia ao lado da conversa.";
+  "Se o usuário pedir para ver o resultado (por exemplo um site ou uma tela web), inicie o servidor local do projeto em segundo plano, deixe-o rodando e escreva na resposta o endereço completo, como http://localhost:5173. O TunaBot abre esse endereço numa prévia ao lado da conversa.";
 
 const STANDALONE_NOTHING_TO_DO_LINE = /^[\s*`'"_#-]*NADA A FAZER[\s*`'"_.:!-]*$/iu;
 const INLINE_NOTHING_TO_DO_PREFIX = /^[\s*`'"_]*NADA A FAZER[\s*`'"_]*[:—–-]\s*(.+)$/iu;

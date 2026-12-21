@@ -21,7 +21,7 @@ export interface TrayAlert {
 
 function alertFor(id: string, job: TrayJob): TrayAlert | undefined {
   const message = messages[job.status];
-  if (message) return { id, status: job.status, project: job.projectName || "ReactBot", title: job.title, message };
+  if (message) return { id, status: job.status, project: job.projectName || "TunaBot", title: job.title, message };
 }
 
 interface TrayStorage {

@@ -48,7 +48,7 @@ function buildIco(pngImages: ReadonlyArray<{ size: number; data: Buffer }>): Buf
   return Buffer.concat([header, ...entries, ...pngImages.map((image) => image.data)]);
 }
 
-const outDir = resolve("build-reactbot");
+const outDir = resolve("build-tunabot");
 mkdirSync(outDir, { recursive: true });
 const sourcePath = resolve(outDir, "icon-source.jpg");
 
@@ -65,4 +65,6 @@ if (!png256) throw new Error("Failed to render 256px PNG.");
 
 writeFileSync(resolve(outDir, "icon.png"), png256);
 writeFileSync(resolve(outDir, "icon.ico"), buildIco(pngs));
-console.log("Generated transparent squircle build-reactbot/icon.png and build-reactbot/icon.ico from icon-source.jpg");
+process.stdout.write(
+  "Generated transparent squircle build-tunabot/icon.png and build-tunabot/icon.ico from icon-source.jpg\n",
+);

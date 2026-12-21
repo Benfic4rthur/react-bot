@@ -17,9 +17,9 @@ import {
   type PickJobFolderResult,
   parseJobRoleAssignments,
   parseJobRoleModelConfigs,
-  type ReactBotUpdateState,
   type ReaderSpeechState,
   type SynthesizedReaderSpeech,
+  type TunaBotUpdateState,
 } from "@openbot/contracts/ipc";
 import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 
@@ -84,12 +84,12 @@ export function decodeJobProviderAvailabilityList(value: unknown): JobProviderAv
   return validatedPayload<JobProviderAvailability[]>(value);
 }
 
-export function decodeReactBotUpdateState(value: unknown): ReactBotUpdateState {
-  const record = requireRecord(value, "ReactBotUpdateState");
+export function decodeTunaBotUpdateState(value: unknown): TunaBotUpdateState {
+  const record = requireRecord(value, "TunaBotUpdateState");
   if (!isString(record.phase) || !isString(record.currentVersion)) {
-    throw new Error("Invalid ReactBotUpdateState payload.");
+    throw new Error("Invalid TunaBotUpdateState payload.");
   }
-  return validatedPayload<ReactBotUpdateState>(value);
+  return validatedPayload<TunaBotUpdateState>(value);
 }
 
 export function decodeJobPushEvent(value: unknown): JobPushEvent {

@@ -13,7 +13,7 @@ import {
   type JobRoleAssignments,
   type JobRoleModelConfigs,
   type JobWorkspaceOverview,
-  type ReactBotUpdateState,
+  type TunaBotUpdateState,
 } from "@openbot/contracts/ipc-jobs";
 import { AlertCircle, Download, RefreshCw, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -77,7 +77,7 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
   }, []);
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [updateState, setUpdateState] = useState<ReactBotUpdateState | null>(null);
+  const [updateState, setUpdateState] = useState<TunaBotUpdateState | null>(null);
   const [updatePromptSnoozed, setUpdatePromptSnoozed] = useState(false);
 
   const latestStatusRef = useRef<AgentStatus | null>(null);
@@ -517,7 +517,7 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
           <AlertCircle className="mx-auto h-8 w-8 text-amber-400" />
           <h1 className="mt-3 text-base font-medium text-zinc-100">Ponte Electron do OpenBot não detectada</h1>
           <p className="mt-2 text-xs leading-relaxed text-zinc-400">
-            Abra o ReactBot pelo aplicativo instalado para conectar ao motor local do OpenBot, ao SQLite e ao seletor
+            Abra o TunaBot pelo aplicativo instalado para conectar ao motor local do OpenBot, ao SQLite e ao seletor
             nativo de pastas.
           </p>
         </div>
@@ -552,7 +552,7 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
             updateState.phase === "installing") &&
           (!updatePromptSnoozed || updateState.phase === "installing") && (
             <section
-              aria-label="Atualização do ReactBot"
+              aria-label="Atualização do TunaBot"
               className="flex flex-wrap items-center justify-between gap-3 border-b border-blue-500/30 bg-blue-950/55 px-5 py-2.5 text-xs text-blue-100"
             >
               <div className="flex min-w-0 items-center gap-2.5">
@@ -570,7 +570,7 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
                   )}
                   {updateState.phase === "available" && (
                     <span>
-                      Nova versão do ReactBot disponível:{" "}
+                      Nova versão do TunaBot disponível:{" "}
                       <strong className="font-semibold text-white">v{updateState.latestVersion}</strong> (você está na v
                       {updateState.currentVersion}). Deseja atualizar agora?
                     </span>
@@ -579,7 +579,7 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
                     <span>
                       Aplicando atualização{" "}
                       <strong className="font-semibold text-white">v{updateState.latestVersion}</strong> e reiniciando o
-                      ReactBot...
+                      TunaBot...
                     </span>
                   )}
                 </div>

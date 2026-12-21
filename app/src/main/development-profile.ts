@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
-import { appDisplayName } from "./reactbot-identity";
+import { appDisplayName } from "./tunabot-identity";
 
 export type DevelopmentProfile = "app" | "test-client";
 

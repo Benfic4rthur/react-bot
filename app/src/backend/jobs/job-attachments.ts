@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import { dirname, join, resolve } from "node:path";
 import { JOB_ATTACHMENTS_HEADER, type JobMessageAttachment } from "@openbot/contracts/ipc-jobs";
 
-const ATTACHMENTS_FOLDER = [".reactbot", "anexos"] as const;
+const ATTACHMENTS_FOLDER = [".tunabot", "anexos"] as const;
 
 export function saveJobAttachments(
   projectFolder: string,
@@ -48,10 +48,10 @@ function excludeFromGit(projectFolder: string): void {
   const infoFolder = join(gitFolder, "info");
   const excludeFile = join(infoFolder, "exclude");
   const current = existsSync(excludeFile) ? readFileSync(excludeFile, "utf8") : "";
-  if (current.split(/\r?\n/u).some((line) => line.trim() === ".reactbot/")) return;
+  if (current.split(/\r?\n/u).some((line) => line.trim() === ".tunabot/")) return;
   mkdirSync(infoFolder, { recursive: true });
   const separator = current.length > 0 && !current.endsWith("\n") ? "\n" : "";
-  writeFileSync(excludeFile, `${current}${separator}.reactbot/\n`);
+  writeFileSync(excludeFile, `${current}${separator}.tunabot/\n`);
 }
 
 export function deleteJobAttachments(projectFolder: string, paths: readonly string[]): void {

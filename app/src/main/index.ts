@@ -180,9 +180,6 @@ import { recoverFromBlockedWindow, recoverFromNewerDatabase } from "./newer-data
 import { removeOrcaPaneEnvironment } from "./orca-pane-environment";
 import { forwardOwnerTransferReloads } from "./owner-transfer-reloads";
 import { flushMainLog, startMainLog } from "./provider-log";
-import { appDisplayName, appProtocolScheme, isReactBotApp, windowsAppUserModelId } from "./reactbot-identity";
-import { createTrayPopup } from "./reactbot-tray-popup";
-import { ReactBotUpdater } from "./reactbot-updater";
 import { spawnReaderSpeechHost } from "./reader-speech-host-process";
 import { ReaderSpeechService } from "./reader-speech-service";
 import { notifyRemoteControlStarted } from "./remote-control-question";
@@ -228,6 +225,15 @@ import { systemHourCycle } from "./system-hour-cycle";
 import { TeardownRegistry } from "./teardown-registry";
 import type { TraceFile } from "./trace-file";
 import { setIpcCallObserver } from "./trusted-ipc";
+import {
+  appDisplayName,
+  appProtocolScheme,
+  isTunaBotApp,
+  tunaBotDataFolder,
+  windowsAppUserModelId,
+} from "./tunabot-identity";
+import { createTrayPopup } from "./tunabot-tray-popup";
+import { TunaBotUpdater } from "./tunabot-updater";
 import { macShipItDirectory, shipItInstallInProgress } from "./update-install-guard";
 import { UPDATE_INSTALL_TIMEOUT_MS } from "./update-service";
 import { setInitialNativeFrameTheme, setInitialWindowGlass, setWindowAppearance } from "./window-appearance";
@@ -352,8 +358,8 @@ if (configureLinuxPasswordStore())
   logger.info(`No Chromium keyring for "${process.env.XDG_CURRENT_DESKTOP ?? ""}"; using gnome-libsecret.`);
 if (commandLineUserDataDirectory) {
   app.setPath("userData", resolve(commandLineUserDataDirectory));
-} else if (app.isPackaged && isReactBotApp()) {
-  app.setPath("userData", join(app.getPath("appData"), "ReactBot"));
+} else if (app.isPackaged && isTunaBotApp()) {
+  app.setPath("userData", tunaBotDataFolder(app.getPath("appData")));
 } else if (!app.isPackaged) {
   app.commandLine.appendSwitch("disable-http-cache");
   app.setPath(
@@ -654,7 +660,7 @@ const windows = createMainWindowController({
   server: serverMode !== null || hostedServer !== null,
   stopsFirstRenderer: forcedRendererStop === "first-load",
   isQuitting: () => isQuitting,
-  keepRunningInBackground: () => isReactBotApp() || (services?.appBehavior.keepRunningInBackground ?? false),
+  keepRunningInBackground: () => isTunaBotApp() || (services?.appBehavior.keepRunningInBackground ?? false),
   getServices: () => services,
   getTranslate: () => services?.language.translate ?? translateFor(resolveLocale("system", app.getLocale())),
   getLayoutDirection: () => localeDirection(services?.language.locale ?? resolveLocale("system", app.getLocale())),
@@ -1327,24 +1333,24 @@ function registerIpcHandlers({
       localSignIn,
     }),
     ...(() => {
-      const reactBotUpdater = new ReactBotUpdater({
+      const tunaBotUpdater = new TunaBotUpdater({
         currentVersion: app.getVersion(),
-        enabled: isReactBotApp() && app.isPackaged,
+        enabled: isTunaBotApp() && app.isPackaged,
         isPackaged: app.isPackaged,
         autoDownload: false,
         execPath: process.execPath,
         requestQuit: () => quitFor("update"),
       });
-      const stopUpdateForwarding = reactBotUpdater.subscribe((state) => {
+      const stopUpdateForwarding = tunaBotUpdater.subscribe((state) => {
         for (const window of BrowserWindow.getAllWindows()) {
           sendToRenderer(window, IPC_ENDPOINTS.jobs.updateEvent, state);
         }
       });
-      reactBotUpdater.start();
+      tunaBotUpdater.start();
       app.once("will-quit", () => {
         stopUpdateForwarding();
-        reactBotUpdater.dispose();
-        reactBotUpdater.installPendingUpdateOnQuit();
+        tunaBotUpdater.dispose();
+        tunaBotUpdater.installPendingUpdateOnQuit();
       });
       const readerSpeech = new ReaderSpeechService({
         root: join(app.getPath("userData"), "leitura-em-voz"),
@@ -1358,14 +1364,14 @@ function registerIpcHandlers({
           const window = windowHolder.current;
           if (window?.isVisible() && !window.isMinimized()) trayPopup?.viewed(id);
         },
-        updater: reactBotUpdater,
+        updater: tunaBotUpdater,
         readerSpeech,
         getMainWindow: getDialogParent,
       });
     })(),
   });
   trayPopup =
-    process.platform === "win32" && isReactBotApp()
+    process.platform === "win32" && isTunaBotApp()
       ? createTrayPopup({
           file: join(app.getPath("userData"), "reactbot-tray-unread.json"),
           lookup: (id) => jobs.db.getJobSummary(id),
@@ -1374,7 +1380,7 @@ function registerIpcHandlers({
           bounds: () => backgroundTray?.getBounds(),
           icon: () => (appIconColorImage ?? nativeImage.createFromPath(appIconPath)).resize({ width: 144 }).toDataURL(),
           open: (jobId) => reopenMainWindow(undefined, jobId),
-          onError: (error) => logger.error("ReactBot tray popup:", toLogValue(error)),
+          onError: (error) => logger.error("TunaBot tray popup:", toLogValue(error)),
         })
       : null;
   const popup = trayPopup;
@@ -2156,7 +2162,7 @@ if (!hasSingleInstanceLock) {
       const tray = backgroundTray;
       if (trayPopup) tray.setAlerts(trayPopup.alerts());
       const syncBackground = () => {
-        tray.sync(isReactBotApp() || appBehavior.keepRunningInBackground);
+        tray.sync(isTunaBotApp() || appBehavior.keepRunningInBackground);
         if (!localServerChild) hideMacDockWithoutWindow(appBehavior.hidesDockWithoutWindow);
       };
       syncBackground();
@@ -2233,13 +2239,13 @@ if (!hasSingleInstanceLock) {
           sendToRenderer(window, IPC_ENDPOINTS.app.appInterfaceSizePreference, preference);
         }
       });
-      if (!isReactBotApp()) {
+      if (!isTunaBotApp()) {
         await runCauseEffect(dynamicIsland.initialize()).catch((error) =>
           logger.error("Unable to initialize Dynamic Island:", toLogValue(error)),
         );
       }
       const reconcileDynamicIsland = () => {
-        if (isReactBotApp()) return;
+        if (isTunaBotApp()) return;
         void Effect.runPromise(dynamicIsland.reconcileWindow()).catch((error) =>
           logger.error("Unable to reconcile Dynamic Island displays:", toLogValue(error)),
         );
@@ -2256,7 +2262,7 @@ if (!hasSingleInstanceLock) {
       screen.on("display-metrics-changed", reconcileDynamicIsland);
       powerMonitor.on("resume", reconcileDynamicIsland);
       const reconcileAgentDock = () => {
-        if (isReactBotApp()) return;
+        if (isTunaBotApp()) return;
         void Effect.runPromise(agentDock.reconcileWindow()).catch((error) =>
           logger.error("Unable to place the agent dock:", toLogValue(error)),
         );

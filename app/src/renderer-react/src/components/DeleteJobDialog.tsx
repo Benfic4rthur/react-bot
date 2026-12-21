@@ -51,7 +51,7 @@ export function DeleteJobDialog({ job, busy = false, onCancel, onConfirm }: Dele
               </h2>
               <p className="mt-1 text-xs leading-relaxed text-zinc-400">
                 {isRunning
-                  ? `O trabalho "${job.title}" está executando agora. Excluir vai interromper a execução e apagar toda a conversa, linha do tempo, testes e revisões salvos no ReactBot (os arquivos da sua pasta local não são apagados).`
+                  ? `O trabalho "${job.title}" está executando agora. Excluir vai interromper a execução e apagar toda a conversa, linha do tempo, testes e revisões salvos no TunaBot (os arquivos da sua pasta local não são apagados).`
                   : isImportant
                     ? `O trabalho "${job.title}" já possui histórico salvo (${job.projectName ?? "projeto local"}). Excluir remove permanentemente a conversa, decisões, revisões e aprovações deste trabalho.`
                     : `O rascunho "${job.title}" ainda não foi iniciado e será removido da sua lista.`}

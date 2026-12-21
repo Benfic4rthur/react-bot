@@ -521,7 +521,6 @@ import type {
   OpenJobLinkResult,
   PickJobFolderInput,
   PickJobFolderResult,
-  ReactBotUpdateState,
   ReaderSpeechState,
   ReaderVoice,
   RenameJobInput,
@@ -535,6 +534,7 @@ import type {
   SetProjectGitHubRepoInput,
   SynthesizedReaderSpeech,
   SynthesizeReaderInput,
+  TunaBotUpdateState,
 } from "./ipc-jobs";
 import type { LibraryFolderAction, LibraryFoldersSnapshot } from "./ipc-library-folders";
 import type { LinkAccountStatus } from "./ipc-link-account";
@@ -2570,15 +2570,15 @@ export const IPC_ENDPOINTS = {
     previewJobFile: request<JobFileSource, JobFilePreview>()("jobs:preview-file"),
     openJobFileExternally: request<JobFileSource, OpenJobLinkResult>()("jobs:open-file-externally"),
     releaseJobFilePreview: request<string, void>()("jobs:release-file-preview"),
-    getUpdateState: request<undefined, ReactBotUpdateState>()("jobs:get-update-state"),
-    checkForUpdates: request<undefined, ReactBotUpdateState>()("jobs:check-for-updates"),
-    downloadAndInstallUpdate: request<undefined, ReactBotUpdateState>()("jobs:download-and-install-update"),
-    downloadUpdateInBackground: request<undefined, ReactBotUpdateState>()("jobs:download-update-in-background"),
+    getUpdateState: request<undefined, TunaBotUpdateState>()("jobs:get-update-state"),
+    checkForUpdates: request<undefined, TunaBotUpdateState>()("jobs:check-for-updates"),
+    downloadAndInstallUpdate: request<undefined, TunaBotUpdateState>()("jobs:download-and-install-update"),
+    downloadUpdateInBackground: request<undefined, TunaBotUpdateState>()("jobs:download-update-in-background"),
     getSpeechState: request<ReaderVoice, ReaderSpeechState>()("jobs:get-speech-state"),
     prepareSpeech: request<ReaderVoice, ReaderSpeechState>()("jobs:prepare-speech"),
     synthesizeSpeech: request<SynthesizeReaderInput, SynthesizedReaderSpeech>()("jobs:synthesize-speech"),
     event: event<JobPushEvent>()("jobs:event"),
-    updateEvent: event<ReactBotUpdateState>()("jobs:update-event"),
+    updateEvent: event<TunaBotUpdateState>()("jobs:update-event"),
   },
 } as const;
 

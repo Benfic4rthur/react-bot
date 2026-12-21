@@ -16,8 +16,8 @@ execFileSync(
     "/reference:System.IO.Compression.FileSystem.dll",
     "/reference:System.Windows.Forms.dll",
     "/reference:System.Drawing.dll",
-    `/out:${join("out-react", "ReactBotUpdate.exe")}`,
-    join("build-reactbot", "ReactBotUpdate.cs"),
+    `/out:${join("out-react", "TunaBotUpdate.exe")}`,
+    join("build-tunabot", "TunaBotUpdate.cs"),
   ],
   { stdio: "inherit", windowsHide: true },
 );

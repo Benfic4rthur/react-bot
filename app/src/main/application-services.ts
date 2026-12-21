@@ -517,7 +517,6 @@ import { ProviderRuntimeManager, providerRuntimeRoot, runtimeTarget } from "./pr
 import { ProviderUseSettingsStore } from "./provider-use-settings-store";
 import { PushNotificationStore } from "./push-notification-store";
 import { DESKTOP_USE_MS } from "./push-notifications";
-import { homeWorkspaceFolderName, isReactBotApp } from "./reactbot-identity";
 import { ReferralDesktopService } from "./referral-service";
 import { RelayedMessagingInstalls } from "./relayed-messaging-installs";
 import { RelayedNearSignatures } from "./relayed-near-signatures";
@@ -598,6 +597,7 @@ import {
 } from "./telemetry-preference";
 import { THEME_PALETTE_DIRECTORY } from "./theme-palette-files";
 import { TraceFile } from "./trace-file";
+import { homeWorkspaceFolderName, isTunaBotApp } from "./tunabot-identity";
 import {
   macShipItDirectory,
   readNotInstalledUpdate,
@@ -1684,7 +1684,7 @@ export async function createApplicationServices({
     () => agentDefaults.get(),
     defaultServerDeleted
       ? join(workspaceData, "workspace")
-      : (localServerChild?.agentRoot ?? (isReactBotApp() ? join(homedir(), "ReactBot") : undefined)),
+      : (localServerChild?.agentRoot ?? (isTunaBotApp() ? join(homedir(), homeWorkspaceFolderName()) : undefined)),
     () => hostAgentLimitPreference.agentLimit(),
   );
   const hostAgentLimit = hostAgentLimitSetting(hostAgentLimitPreference, () => store.agentCount());
@@ -5527,7 +5527,7 @@ export async function createApplicationServices({
       (process.env.OPENBOT_HOSTED_SERVER === "1" || (serverModeEnvironment !== null && installationMode === "self")) &&
       existsSync(HOSTED_UPDATE_TRIGGER));
   const updatesEnabled =
-    !isReactBotApp() &&
+    !isTunaBotApp() &&
     !localServerChild &&
     app.isPackaged &&
     !isNixStoreInstall() &&

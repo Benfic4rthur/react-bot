@@ -17,7 +17,7 @@ export default defineConfig({
             "src/backend/jobs/**/*.test.ts",
             "src/main/job-deliverables.test.ts",
             "src/main/jobs-openbot-bridge.test.ts",
-            "src/main/reactbot-tray.test.ts",
+            "src/main/tunabot-tray.test.ts",
           ],
         },
       },

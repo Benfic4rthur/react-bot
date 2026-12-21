@@ -3,7 +3,7 @@ import { copyFileSync, createWriteStream, readFileSync, unlinkSync } from "node:
 import { mkdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, win32 } from "node:path";
-import type { ReactBotUpdateState } from "@openbot/contracts/ipc-jobs";
+import type { TunaBotUpdateState } from "@openbot/contracts/ipc-jobs";
 import { isDynamicRecord, isNumber, isString, isValueArray } from "@openbot/contracts/runtime-values";
 
 const DEFAULT_GITHUB_REPO = "Benfic4rthur/tunabot";
@@ -61,7 +61,7 @@ interface DownloadedUpdate {
   assetKind: "zip" | "installer";
 }
 
-export interface ReactBotUpdaterOptions {
+export interface TunaBotUpdaterOptions {
   currentVersion: string;
   enabled: boolean;
   isPackaged: boolean;
@@ -128,14 +128,14 @@ export function pickWindowsReleaseAsset(
   exePath = "",
 ): { asset: GitHubReleaseAsset; kind: "zip" | "installer" } | null {
   const safeAssets = assets.filter((item) => isTrustedGitHubDownloadUrl(item.browser_download_url, repo));
-  const zip = safeAssets.find((item) => /(?:reactbot|tunabot).*x64.*\.zip$/iu.test(item.name));
+  const zip = safeAssets.find((item) => /(?:tunabot|reactbot).*x64.*\.zip$/iu.test(item.name));
   if (zip && !machineInstallation(exePath)) return { asset: zip, kind: "zip" };
-  const installer = safeAssets.find((item) => /(?:reactbot|tunabot)-setup.*x64.*\.exe$/iu.test(item.name));
+  const installer = safeAssets.find((item) => /(?:tunabot|reactbot)-setup.*x64.*\.exe$/iu.test(item.name));
   if (installer) return { asset: installer, kind: "installer" };
   return null;
 }
 
-export class ReactBotUpdater {
+export class TunaBotUpdater {
   readonly #currentVersion: string;
   readonly #enabled: boolean;
   readonly #isPackaged: boolean;
@@ -145,19 +145,19 @@ export class ReactBotUpdater {
   readonly #fetch: typeof fetch;
   readonly #requestQuit: () => void;
   readonly #now: () => string;
-  readonly #listeners = new Set<(state: ReactBotUpdateState) => void>();
-  #state: ReactBotUpdateState;
+  readonly #listeners = new Set<(state: TunaBotUpdateState) => void>();
+  #state: TunaBotUpdateState;
   #pendingDownloadUrl: string | null = null;
   #pendingAssetName: string | null = null;
   #pendingAssetKind: "zip" | "installer" | null = null;
   #downloaded: DownloadedUpdate | null = null;
   #startupTimer: ReturnType<typeof setTimeout> | null = null;
   #periodicTimer: ReturnType<typeof setInterval> | null = null;
-  #checkInFlight: Promise<ReactBotUpdateState> | null = null;
+  #checkInFlight: Promise<TunaBotUpdateState> | null = null;
   #downloadInFlight: Promise<DownloadedUpdate | null> | null = null;
   #installInFlight = false;
 
-  constructor(options: ReactBotUpdaterOptions) {
+  constructor(options: TunaBotUpdaterOptions) {
     this.#currentVersion = normalizeVersion(options.currentVersion);
     this.#enabled = options.enabled;
     this.#isPackaged = options.isPackaged;
@@ -181,11 +181,11 @@ export class ReactBotUpdater {
     };
   }
 
-  getState(): ReactBotUpdateState {
+  getState(): TunaBotUpdateState {
     return { ...this.#state };
   }
 
-  subscribe(listener: (state: ReactBotUpdateState) => void): () => void {
+  subscribe(listener: (state: TunaBotUpdateState) => void): () => void {
     this.#listeners.add(listener);
     return () => {
       this.#listeners.delete(listener);
@@ -195,7 +195,7 @@ export class ReactBotUpdater {
   start(): void {
     if (!this.#enabled) return;
     if (this.#startupTimer || this.#periodicTimer) return;
-    const failure = join(tmpdir(), "reactbot-updates", "install-error.txt");
+    const failure = join(tmpdir(), "tunabot-updates", "install-error.txt");
     try {
       const message = readFileSync(failure, "utf8").trim();
       this.#setState({ phase: "error", error: message });
@@ -224,7 +224,7 @@ export class ReactBotUpdater {
     }
   }
 
-  #setState(patch: Partial<ReactBotUpdateState>): ReactBotUpdateState {
+  #setState(patch: Partial<TunaBotUpdateState>): TunaBotUpdateState {
     this.#state = { ...this.#state, ...patch };
     const snapshot = this.getState();
     for (const listener of this.#listeners) {
@@ -235,7 +235,7 @@ export class ReactBotUpdater {
     return snapshot;
   }
 
-  async checkForUpdates(): Promise<ReactBotUpdateState> {
+  async checkForUpdates(): Promise<TunaBotUpdateState> {
     if (this.#installInFlight || this.#downloadInFlight) return this.getState();
     if (this.#checkInFlight) return this.#checkInFlight;
 
@@ -250,7 +250,7 @@ export class ReactBotUpdater {
     const response = await this.#fetch(`https://api.github.com/repos/${this.#repo}/releases/latest`, {
       headers: {
         Accept: "application/vnd.github+json",
-        "User-Agent": `ReactBot/${this.#currentVersion}`,
+        "User-Agent": `TunaBot/${this.#currentVersion}`,
       },
     });
     if (response.ok) return parseGitHubLatestRelease(await response.json());
@@ -262,7 +262,7 @@ export class ReactBotUpdater {
     const response = await this.#fetch(`https://github.com/${this.#repo}/releases/latest`, {
       method: "HEAD",
       redirect: "follow",
-      headers: { "User-Agent": `ReactBot/${this.#currentVersion}` },
+      headers: { "User-Agent": `TunaBot/${this.#currentVersion}` },
     });
     const tag = /\/releases\/tag\/([^/?#]+)$/u.exec(response.url)?.[1];
     if (!response.ok || !tag) {
@@ -273,7 +273,7 @@ export class ReactBotUpdater {
     const product = compareVersions(version, TUNABOT_FIRST_VERSION) >= 0 ? "TunaBot" : "ReactBot";
     return {
       tag_name: tag,
-      name: `ReactBot v${version}`,
+      name: `TunaBot v${version}`,
       html_url: `https://github.com/${this.#repo}/releases/tag/${tag}`,
       assets: [
         {
@@ -299,7 +299,7 @@ export class ReactBotUpdater {
     }
   }
 
-  async #runCheck(): Promise<ReactBotUpdateState> {
+  async #runCheck(): Promise<TunaBotUpdateState> {
     this.#setState({ phase: "checking", error: null });
     try {
       const release = await this.#fetchLatestRelease();
@@ -334,7 +334,7 @@ export class ReactBotUpdater {
       const chosen = pickWindowsReleaseAsset(release.assets ?? [], this.#repo, this.#execPath);
       if (!chosen && machineInstallation(this.#execPath)) {
         throw new Error(
-          "Esta instalação exige o instalador do ReactBot para Windows x64. Ele não está disponível nesta versão.",
+          "Esta instalação exige o instalador do TunaBot para Windows x64. Ele não está disponível nesta versão.",
         );
       }
       if (!chosen) {
@@ -351,7 +351,7 @@ export class ReactBotUpdater {
           return this.#setState({
             phase: "ready-to-install",
             latestVersion,
-            releaseTitle: release.name ?? `ReactBot v${latestVersion}`,
+            releaseTitle: release.name ?? `TunaBot v${latestVersion}`,
             releaseNotes: release.body ?? null,
             releaseUrl: release.html_url ?? `https://github.com/${this.#repo}/releases/tag/${latestTag}`,
             downloadPercent: 100,
@@ -366,7 +366,7 @@ export class ReactBotUpdater {
       const nextState = this.#setState({
         phase: "available",
         latestVersion,
-        releaseTitle: release.name ?? `ReactBot v${latestVersion}`,
+        releaseTitle: release.name ?? `TunaBot v${latestVersion}`,
         releaseNotes: release.body ?? null,
         releaseUrl: release.html_url ?? `https://github.com/${this.#repo}/releases/tag/${latestTag}`,
         downloadPercent: null,
@@ -413,7 +413,7 @@ export class ReactBotUpdater {
       try {
         this.#setState({ phase: "downloading", downloadPercent: 0, error: null });
         if (!/^\d+\.\d+\.\d+$/u.test(latestVersion)) throw new Error("Versão de atualização inválida.");
-        const updateDir = join(tmpdir(), "reactbot-updates", `${latestVersion}-${Date.now()}`);
+        const updateDir = join(tmpdir(), "tunabot-updates", `${latestVersion}-${Date.now()}`);
         await mkdir(updateDir, { recursive: true });
         const filePath = join(updateDir, assetName.replace(/[^A-Za-z0-9._-]/gu, "_"));
 
@@ -445,7 +445,7 @@ export class ReactBotUpdater {
     return task;
   }
 
-  async downloadAndInstallUpdate(): Promise<ReactBotUpdateState> {
+  async downloadAndInstallUpdate(): Promise<TunaBotUpdateState> {
     if (this.#installInFlight) return this.getState();
 
     if (process.platform !== "win32") {
@@ -501,7 +501,7 @@ export class ReactBotUpdater {
   async #downloadFile(url: string, destinationPath: string): Promise<void> {
     const response = await this.#fetch(url, {
       redirect: "follow",
-      headers: { "User-Agent": `ReactBot/${this.#currentVersion}` },
+      headers: { "User-Agent": `TunaBot/${this.#currentVersion}` },
     });
     if (!response.ok || !response.body) {
       throw new Error(`Falha ao baixar atualização (HTTP ${response.status}).`);
@@ -546,8 +546,8 @@ export class ReactBotUpdater {
   }
 
   #launchUpdate(ready: DownloadedUpdate, relaunch: boolean): void {
-    const worker = join(ready.updateDir, "ReactBotUpdate.exe");
-    copyFileSync(join(dirname(this.#execPath), "resources", "ReactBotUpdate.exe"), worker);
+    const worker = join(ready.updateDir, "TunaBotUpdate.exe");
+    copyFileSync(join(dirname(this.#execPath), "resources", "TunaBotUpdate.exe"), worker);
     const result = spawnSync(
       worker,
       [
@@ -562,7 +562,7 @@ export class ReactBotUpdater {
       { windowsHide: true, timeout: 15000, cwd: ready.updateDir },
     );
     if (result.error || result.status !== 0) {
-      throw new Error("Falha ao iniciar o atualizador. O ReactBot continuará aberto.");
+      throw new Error("Falha ao iniciar o atualizador. O TunaBot continuará aberto.");
     }
   }
 }

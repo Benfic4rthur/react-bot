@@ -4,7 +4,7 @@ import type {
   JobRoleAssignments,
   JobRoleModelConfigs,
   JobSummary,
-  ReactBotUpdateState,
+  TunaBotUpdateState,
 } from "@openbot/contracts/ipc-jobs";
 import {
   Archive,
@@ -50,7 +50,7 @@ interface WorkspaceHomeProps {
   githubStatus: GitHubConnectorStatus;
   githubRepositories: GitHubConnectorRepository[];
   githubBusy: boolean;
-  updateState?: ReactBotUpdateState | null;
+  updateState?: TunaBotUpdateState | null;
   selectedProjectId: string | null;
   busy: boolean;
   onSelectProject: (projectId: string | null) => void;
@@ -470,11 +470,11 @@ export function WorkspaceHome({
       <main className="flex min-h-0 flex-col bg-[#111214]">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.07] px-6 py-3.5">
           <div className="flex items-center gap-3">
-            <AgentAvatar agent="reactbot" size={28} />
+            <AgentAvatar agent="tunabot" size={28} />
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-sm font-semibold tracking-tight text-zinc-100">
-                  {selectedProject ? `ReactBot · ${selectedProject.name}` : "ReactBot · Projetos e Trabalhos"}
+                  {selectedProject ? `TunaBot · ${selectedProject.name}` : "TunaBot · Projetos e Trabalhos"}
                 </h1>
                 {updateState?.currentVersion && (
                   <span className="rounded-md border border-white/[0.08] bg-white/[0.04] px-1.5 py-0.5 font-mono text-[11px] font-medium text-zinc-400">
@@ -693,7 +693,7 @@ export function WorkspaceHome({
               <section className="rounded-2xl border border-white/[0.08] bg-[#16171b] p-8">
                 <div className="flex flex-col items-start gap-6 md:flex-row md:items-center md:justify-between">
                   <div className="flex items-start gap-4">
-                    <AgentAvatar agent="reactbot" size={56} className="shadow-lg" />
+                    <AgentAvatar agent="tunabot" size={56} className="shadow-lg" />
                     <div>
                       <h2 className="text-lg font-medium tracking-tight text-zinc-100">
                         {selectedProject

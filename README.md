@@ -1,22 +1,24 @@
 <div align="center">
 
-<img src="app/assets/reactbot-mascot-icon.png" alt="ReactBot icon" width="112" />
+<img src="app/assets/tunabot-mascot-icon.png" alt="TunaBot icon" width="112" />
 
-# ReactBot
+# TunaBot
+
+**Task Unification Network for Agents** · *formerly / antes ReactBot*
 
 **A project-first multi-agent coding desktop app built with React 19 on top of OpenBot.**  
 **Um aplicativo desktop de programação organizado por projetos e trabalhos, com interface React 19 sobre o motor do OpenBot.**
 
-[![Download Windows Installer](https://img.shields.io/badge/Download-Windows%20x64%20(.exe)-2563eb?style=for-the-badge&logo=windows)](https://github.com/Benfic4rthur/react-bot/releases/latest/download/ReactBot-Setup-0.91.53-x64.exe)
-[![GitHub Release](https://img.shields.io/github/v/release/Benfic4rthur/react-bot?style=for-the-badge&color=10b981&label=Release)](https://github.com/Benfic4rthur/react-bot/releases/latest)
-[![React 19](https://img.shields.io/badge/UI-React%2019%20%2B%20Tailwind%20v4-38bdf8?style=for-the-badge&logo=react)](https://github.com/Benfic4rthur/react-bot)
+[![Download Windows Installer](https://img.shields.io/badge/Download-Windows%20x64%20(.exe)-2563eb?style=for-the-badge&logo=windows)](https://github.com/Benfic4rthur/tunabot/releases/latest/download/TunaBot-Setup-0.92.0-x64.exe)
+[![GitHub Release](https://img.shields.io/github/v/release/Benfic4rthur/tunabot?style=for-the-badge&color=10b981&label=Release)](https://github.com/Benfic4rthur/tunabot/releases/latest)
+[![React 19](https://img.shields.io/badge/UI-React%2019%20%2B%20Tailwind%20v4-38bdf8?style=for-the-badge&logo=react)](https://github.com/Benfic4rthur/tunabot)
 [![License](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-6366f1?style=for-the-badge)](LICENSE)
 
-[Download Windows (.exe)](https://github.com/Benfic4rthur/react-bot/releases/latest) · [English](#english) · [Português](#português) · [Technical Guide](app/docs/REACTBOT.md) · [Original OpenBot](https://github.com/openbot-hub/openbot)
+[Download Windows (.exe)](https://github.com/Benfic4rthur/tunabot/releases/latest) · [English](#english) · [Português](#português) · [Technical Guide](app/docs/TUNABOT.md) · [Original OpenBot](https://github.com/openbot-hub/openbot)
 
 <br />
 
-<img src="app/assets/reactbot-mascot-cover.png" alt="ReactBot cover: separate coding workspaces linked by an agent workflow" width="100%" />
+<img src="app/assets/tunabot-mascot-cover.png" alt="TunaBot cover: separate coding workspaces linked by an agent workflow" width="100%" />
 
 </div>
 
@@ -27,9 +29,9 @@
 > **No PowerShell, Bun, Node or terminal commands required for daily use.**  
 > **Não precisa de PowerShell, Bun, Node ou comandos no dia a dia.**
 
-1. Download **`ReactBot-Setup-0.91.53-x64.exe`** from [**GitHub Releases**](https://github.com/Benfic4rthur/react-bot/releases/latest) (or click the blue **Download Windows x64 (.exe)** button above).
-2. Run the installer — it installs ReactBot into `%LOCALAPPDATA%\Programs\ReactBot`, creates **Desktop** and **Start Menu** shortcuts, and keeps a completely separate profile from official OpenBot.
-3. Open **ReactBot** from your Desktop or Taskbar. Closing the window (`X`) minimizes it to the Windows system tray; minimizing (`—`) keeps it in the taskbar; right-click the tray icon → **Sair do ReactBot** to exit completely.
+1. Download **`TunaBot-Setup-0.92.0-x64.exe`** from [**GitHub Releases**](https://github.com/Benfic4rthur/tunabot/releases/latest) (or click the blue **Download Windows x64 (.exe)** button above).
+2. Run the installer — it installs TunaBot into `%LOCALAPPDATA%\Programs\TunaBot`, creates **Desktop** and **Start Menu** shortcuts, and keeps a completely separate profile from official OpenBot.
+3. Open **TunaBot** from your Desktop or Taskbar. Closing the window (`X`) minimizes it to the Windows system tray; minimizing (`—`) keeps it in the taskbar; right-click the tray icon → **Sair do TunaBot** to exit completely.
 
 ---
 
@@ -38,17 +40,17 @@
 <div align="center">
 
 **Workspace Home — Live 5h & Weekly Quotas, Official Provider Rings, Projects & Jobs**  
-<img src="app/assets/reactbot-home-preview.png" alt="ReactBot Home workspace with live 5h and Weekly quotas, projects grouped by folder and recent jobs" width="100%" />
+<img src="app/assets/tunabot-home-preview.png" alt="TunaBot Home workspace with live 5h and Weekly quotas, projects grouped by folder and recent jobs" width="100%" />
 
 <br />
 
 **Job Conversation — Clean Layout, Drawn Flowcharts, Built-in Preview, Read Aloud, Voice Dictation & Attachments**  
-<img src="app/assets/reactbot-job-preview.png" alt="ReactBot job conversation in the clean layout: one-line stages, single mode toggle, a drawn flowchart and the local site open in the preview panel" width="100%" />
+<img src="app/assets/tunabot-job-preview.png" alt="TunaBot job conversation in the clean layout: one-line stages, single mode toggle, a drawn flowchart and the local site open in the preview panel" width="100%" />
 
 <br />
 
 **Settings — Connected Providers, Animated Avatars, Read Aloud, Voice Dictation & GitHub Integration**  
-<img src="app/assets/reactbot-settings-preview.png" alt="ReactBot Settings with connected providers, avatar customization, read-aloud voice and voice dictation options" width="100%" />
+<img src="app/assets/tunabot-settings-preview.png" alt="TunaBot Settings with connected providers, avatar customization, read-aloud voice and voice dictation options" width="100%" />
 
 </div>
 
@@ -58,10 +60,10 @@
 
 ### Coding work, organized around the project and the job
 
-ReactBot is a personal, noncommercial derivative of [OpenBot](https://github.com/openbot-hub/openbot). It embeds OpenBot's local Electron engine, SQLite WAL persistence, native OS folder picker, GitHub OAuth connector, and multi-provider agent runtime while delivering a **React 19** workspace built around **Projects** and **Jobs**.
+TunaBot is a personal, noncommercial derivative of [OpenBot](https://github.com/openbot-hub/openbot). It embeds OpenBot's local Electron engine, SQLite WAL persistence, native OS folder picker, GitHub OAuth connector, and multi-provider agent runtime while delivering a **React 19** workspace built around **Projects** and **Jobs**.
 
 - **Strict isolation by project and job:** Tasks in one local folder stay completely separated from tasks in another folder. Every new job keeps its own conversation, timeline, changed files, test results, code review, and approval history — even when two jobs target the same folder.
-- **Standalone desktop app:** Does not require OpenBot to be installed or running. All data lives separately in `%APPDATA%\ReactBot\reactbot-jobs.db`.
+- **Standalone desktop app:** Does not require OpenBot to be installed or running. All data lives separately in `%APPDATA%\TunaBot\tunabot-jobs.db`.
 
 ### 5-stage workflow with configurable agent roles
 
@@ -85,7 +87,7 @@ Every job pauses before execution until you explicitly confirm the task descript
 - **Live dual-window quota monitoring:** Displays both **5h session** and **Weekly (7d)** quotas for GPT/Codex and Claude Code, plus **Antigravity** model group windows, with official provider logos inside concentric quota rings on the left rail.
 - **GitHub OAuth for public & private repositories:** Connect your GitHub account inside **Settings**, authorize public or private repos, link a repository per project or per job, and decide on Final Approval whether to keep changes local or let the agent autonomously pick the safest commit/branch/PR strategy (never destructive `--force` pushes).
 - **Customizable animated avatars & approval sound:** Customize the color, silhouette, and expression of GPT, Claude, Antigravity, and **your own Approval avatar** (mascot drawing, uploaded photo, or initials). Active agents animate while working, idle agents snooze with cartoon `z Z Z` and drool, and an optional periodic chime notifies you whenever a job is waiting for your approval.
-- **Automatic updates via GitHub Releases:** ReactBot checks for updates on startup and from **Settings**. The updater runs without a terminal and verifies the installed version. Installations in Program Files use the installer and may require Windows administrator approval. Other installations prefer the ZIP package.
+- **Automatic updates via GitHub Releases:** TunaBot checks for updates on startup and from **Settings**. The updater runs without a terminal and verifies the installed version. Installations in Program Files use the installer and may require Windows administrator approval. Other installations prefer the ZIP package.
 - **Fast workspace management:** All projects and drafts appear in the left sidebar; right-click any job card or sidebar item to open/configure or delete with smart confirmation guards.
 - **Built-in preview of local sites:** When an agent answers with a local address such as `http://localhost:5173`, the page opens in a panel next to the conversation, with Reload, "Open in external browser" and Close. Agents start the project server and give the address when you ask to see the result.
 - **Attachments:** Attach PDFs, Word files, spreadsheets, images and other files with the paperclip, drag and drop, or Ctrl+V. Click any attachment to preview it inside the app, before or after sending. Large files show a progress bar. You can attach files before choosing a folder: they are kept in an app folder for that job and deleted with the job.
@@ -110,11 +112,11 @@ bun run react:test
 # Run in development mode
 bun run react:dev
 
-# Build and package the Windows NSIS installer (.exe) and in-place updater (.zip) in dist-reactbot/
+# Build and package the Windows NSIS installer (.exe) and in-place updater (.zip) in dist-tunabot/
 bun run react:package:win
 ```
 
-Helper script on Windows: `.\scripts\run-reactbot.ps1 -Action dev|build|start|test|package`.
+Helper script on Windows: `.\scripts\run-tunabot.ps1 -Action dev|build|start|test|package`.
 
 ---
 
@@ -122,10 +124,10 @@ Helper script on Windows: `.\scripts\run-reactbot.ps1 -Action dev|build|start|te
 
 ### Programação organizada por projeto e por trabalho
 
-O ReactBot é uma derivação pessoal e não comercial do [OpenBot](https://github.com/openbot-hub/openbot). Ele embute o motor local Electron/Node/SQLite, o seletor nativo de pastas, o conector GitHub OAuth e os provedores de agentes do OpenBot em uma interface **React 19** focada em **Projetos** e **Trabalhos**.
+O TunaBot é uma derivação pessoal e não comercial do [OpenBot](https://github.com/openbot-hub/openbot). Ele embute o motor local Electron/Node/SQLite, o seletor nativo de pastas, o conector GitHub OAuth e os provedores de agentes do OpenBot em uma interface **React 19** focada em **Projetos** e **Trabalhos**.
 
 - **Isolamento total por projeto e por trabalho:** Tarefas em pastas diferentes nunca se misturam, e cada novo trabalho mantém conversa, linha do tempo, arquivos alterados, testes, revisão e aprovação independentes — mesmo dentro da mesma pasta.
-- **Aplicativo Windows independente:** Não precisa do OpenBot original instalado ou aberto. Possui identidade própria (`local.arthur.reactbot`), pasta de instalação própria (`%LOCALAPPDATA%\Programs\ReactBot`), dados isolados (`%APPDATA%\ReactBot\reactbot-jobs.db`), atalhos e bandeja próprios.
+- **Aplicativo Windows independente:** Não precisa do OpenBot original instalado ou aberto. Possui identidade própria (`local.arthur.tunabot`), pasta de instalação própria (`%LOCALAPPDATA%\Programs\TunaBot`), dados isolados (`%APPDATA%\TunaBot\tunabot-jobs.db`), atalhos e bandeja próprios.
 
 ### Fluxo em 5 etapas com agentes configuráveis
 
@@ -149,7 +151,7 @@ Todo trabalho fica pausado antes de iniciar até você confirmar a tarefa, a pas
 - **Franquias ao vivo (5h + Semanal):** Mostra simultaneamente as janelas de **5h** e **Semanal (7d)** do GPT/Codex e do Claude Code, além dos grupos de modelos do **Antigravity**, com os **logos oficiais dos provedores** nos anéis duplos do canto inferior esquerdo.
 - **GitHub com repositórios públicos e privados:** Faça login com sua conta do GitHub em **Configurações**, libere seus repositórios públicos ou privados, vincule por projeto ou por trabalho e escolha na aprovação final se quer manter local ou deixar o agente escolher a estratégia mais segura de commit/branch/PR (sem `--force`).
 - **Rostinhos animados, bots dormindo (`Zzz`), seu avatar e aviso sonoro:** Personalize cor, formato e expressão de cada agente e do **seu avatar na etapa de Aprovação** (desenho, foto própria ou inicial). O agente ativo anima enquanto trabalha, os bots em espera cochilam babando com `z Z Z` saindo da cabeça, e o **aviso sonoro periódico configurável** alerta quando chegar a sua vez de aprovar.
-- **Atualizações automáticas via GitHub Releases:** O ReactBot procura novas versões ao iniciar e em **Configurações**. O atualizador roda sem abrir o terminal e verifica a versão instalada. Em Arquivos de Programas, ele usa o instalador e o Windows pode pedir autorização de administrador. Nas demais pastas, ele dá preferência ao ZIP.
+- **Atualizações automáticas via GitHub Releases:** O TunaBot procura novas versões ao iniciar e em **Configurações**. O atualizador roda sem abrir o terminal e verifica a versão instalada. Em Arquivos de Programas, ele usa o instalador e o Windows pode pedir autorização de administrador. Nas demais pastas, ele dá preferência ao ZIP.
 - **Gestão rápida na barra lateral e menu de botão direito:** Trabalhos e rascunhos aparecem direto na barra lateral, com botão de **Configurações** acessível também dentro de cada trabalho e exclusão via botão direito com confirmação inteligente.
 - **Prévia do site local dentro do app:** Quando o agente responde com um endereço local, como `http://localhost:5173`, a página abre num painel ao lado da conversa, com Recarregar, "Abrir no navegador externo" e Fechar. Se você pedir para ver o resultado, o agente inicia o servidor do projeto e passa o endereço.
 - **Anexos:** Anexe PDF, Word, planilhas, imagens e outros arquivos pelo clipe, arrastando ou com Ctrl+V. Clique em qualquer anexo para ver a prévia dentro do app, antes ou depois de enviar. Arquivos grandes mostram barra de progresso. Dá para anexar antes de escolher a pasta: os anexos ficam numa pasta do app para aquele trabalho e são apagados junto com ele.
@@ -174,19 +176,19 @@ bun run react:test
 # Rodar em desenvolvimento
 bun run react:dev
 
-# Gerar o instalador Windows (.exe) e o pacote de atualização in-place (.zip) em dist-reactbot/
+# Gerar o instalador Windows (.exe) e o pacote de atualização in-place (.zip) em dist-tunabot/
 bun run react:package:win
 ```
 
-No Windows, também é possível usar `.\scripts\run-reactbot.ps1 -Action dev|build|start|test|package`.
+No Windows, também é possível usar `.\scripts\run-tunabot.ps1 -Action dev|build|start|test|package`.
 
 ---
 
 ## Origin and license / Origem e licença
 
-ReactBot is an independent derivative of OpenBot, **not an official OpenBot release**. OpenBot is available at [openbot-hub/openbot](https://github.com/openbot-hub/openbot). The derived code remains subject to the [PolyForm Noncommercial License 1.0.0](LICENSE) and its required notices. This project is intended for personal, noncommercial use.
+TunaBot is an independent derivative of OpenBot, **not an official OpenBot release**. OpenBot is available at [openbot-hub/openbot](https://github.com/openbot-hub/openbot). The derived code remains subject to the [PolyForm Noncommercial License 1.0.0](LICENSE) and its required notices. This project is intended for personal, noncommercial use.
 
-O ReactBot é uma derivação independente do OpenBot, **não uma versão oficial do OpenBot**. O código original está em [openbot-hub/openbot](https://github.com/openbot-hub/openbot). O código derivado continua sujeito à [Licença PolyForm Noncommercial 1.0.0](LICENSE) e aos avisos obrigatórios. Este projeto se destina a uso pessoal e não comercial.
+O TunaBot é uma derivação independente do OpenBot, **não uma versão oficial do OpenBot**. O código original está em [openbot-hub/openbot](https://github.com/openbot-hub/openbot). O código derivado continua sujeito à [Licença PolyForm Noncommercial 1.0.0](LICENSE) e aos avisos obrigatórios. Este projeto se destina a uso pessoal e não comercial.
 
 Required Notice: Copyright 2026 Synthetify Labs spółka z ograniczoną odpowiedzialnością.
 

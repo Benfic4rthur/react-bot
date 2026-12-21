@@ -653,7 +653,7 @@ export function createOpenBotLiveBridge(
       if (!agentId) {
         const shortJob = input.jobId.slice(0, 10);
         const agentName =
-          `${label} · ${input.role} · ${input.projectName} · ${shortJob}`.slice(0, 48).trim() || "ReactBot";
+          `${label} · ${input.role} · ${input.projectName} · ${shortJob}`.slice(0, 48).trim() || "TunaBot";
         const agentDescription =
           `Agente isolado (${label}, papel ${input.role}) do trabalho ${input.jobId} no projeto ${input.projectName} (${input.projectPath}).`.slice(
             0,

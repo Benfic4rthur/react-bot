@@ -1,9 +1,9 @@
 import type { AppTranslate } from "@openbot/i18n";
 import { Menu, type MenuItemConstructorOptions, type NativeImage, nativeImage, Tray } from "electron";
 import { type ComputerUseTraySession, computerUseTrayItems, computerUseTrayLabels } from "./computer-use-tray-menu";
-import { appDisplayName, isReactBotApp } from "./reactbot-identity";
+import { appDisplayName, isTunaBotApp } from "./tunabot-identity";
 
-import { drawBadge, type TrayAlert } from "./reactbot-tray";
+import { drawBadge, type TrayAlert } from "./tunabot-tray";
 
 export interface BackgroundTray {
   setAlerts: (alerts: readonly TrayAlert[]) => void;
@@ -103,10 +103,10 @@ export function createBackgroundTray(options: {
 
   function relabel(): void {
     if (!tray) return;
-    const reactBot = isReactBotApp();
+    const tunaBot = isTunaBotApp();
     const controlled = remoteControl.length > 0;
     tray.setToolTip(
-      reactBot
+      tunaBot
         ? alerts.length
           ? appDisplayName() +
             " · " +
@@ -135,11 +135,11 @@ export function createBackgroundTray(options: {
     ];
     if (menuBar) {
       items.push(...macMenuItems(menuBar, translate, askScreen, quit));
-    } else if (reactBot) {
+    } else if (tunaBot) {
       items.push(
-        { label: "Abrir ReactBot", click: open },
+        { label: "Abrir TunaBot", click: open },
         { type: "separator" },
-        { label: "Sair do ReactBot", click: quit },
+        { label: "Sair do TunaBot", click: quit },
       );
     } else {
       items.push({ label: translate("menu.trayOpen"), click: open });

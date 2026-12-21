@@ -3,9 +3,9 @@ node_modules/
 out/
 out-*/
 dist/
-dist-reactbot/
+dist-tunabot/
 apps/*/dist/
-dist-reactbot/
+dist-tunabot/
 apps/*/.wrangler/
 apps/*/worker-configuration.d.ts
 coverage/

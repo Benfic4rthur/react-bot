@@ -2,9 +2,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { badgeText, drawBadge, popupBounds, TrayQueue } from "./reactbot-tray";
+import { badgeText, drawBadge, popupBounds, TrayQueue } from "./tunabot-tray";
 
-describe("ReactBot tray", () => {
+describe("TunaBot tray", () => {
   const running = { status: "running", title: "Revisar", projectName: "Demo" } as const;
   const done = { ...running, status: "completed" } as const;
   it.each(["completed", "failed", "paused_interrupted", "awaiting_plan_approval", "awaiting_approval"] as const)(
@@ -44,7 +44,7 @@ describe("ReactBot tray", () => {
     expect(queue.pending.size).toBe(0);
   });
   it("restores unread conversations without replaying balloons or saving message text", () => {
-    const dir = mkdtempSync(join(tmpdir(), "reactbot-tray-test-"));
+    const dir = mkdtempSync(join(tmpdir(), "tunabot-tray-test-"));
     try {
       const storage = {
         file: join(dir, "alerts.json"),

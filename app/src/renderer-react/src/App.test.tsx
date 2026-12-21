@@ -29,7 +29,7 @@ function createTestApi(
     githubRepositories?: GitHubConnectorRepository[];
   },
 ): { api: JobsApi; providersApi: ProvidersBridgeApi; githubApi: GitHubBridgeApi; service: JobService } {
-  const root = mkdtempSync(join(tmpdir(), "reactbot-ui-test-"));
+  const root = mkdtempSync(join(tmpdir(), "tunabot-ui-test-"));
   tempDirs.push(root);
   const service = new JobService({
     dbPath: join(root, "data", "reactbot-jobs.db"),
@@ -106,7 +106,7 @@ function createTestApi(
 }
 
 function createSampleFolder(name: string): string {
-  const root = mkdtempSync(join(tmpdir(), "reactbot-sample-"));
+  const root = mkdtempSync(join(tmpdir(), "tunabot-sample-"));
   tempDirs.push(root);
   const dir = join(root, name);
   mkdirSync(join(dir, "src"), { recursive: true });
@@ -155,7 +155,7 @@ afterEach(() => {
   }
 });
 
-describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indisponível e aprovação", () => {
+describe("TunaBot UI — projetos, configuração dos agentes, bloqueio de indisponível e aprovação", () => {
   it("exige tarefa + pasta + confirmação, permite trocar os agentes por etapa e exibe rótulos por função", async () => {
     const glintSample = createSampleFolder("sample-glint");
     const natContSample = createSampleFolder("sample-natcont");
@@ -465,7 +465,7 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
       },
       githubRepositories: [
         { fullName: "Benfic4rthur/glint-privado", private: true },
-        { fullName: "Benfic4rthur/react-bot", private: false },
+        { fullName: "Benfic4rthur/tunabot", private: false },
       ],
     });
 
@@ -552,9 +552,9 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
       phase: "available",
       currentVersion: "0.91.1",
       latestVersion: "0.91.2",
-      releaseTitle: "ReactBot v0.91.2",
+      releaseTitle: "TunaBot v0.91.2",
       releaseNotes: "Novidades",
-      releaseUrl: "https://github.com/Benfic4rthur/react-bot/releases/tag/v0.91.2",
+      releaseUrl: "https://github.com/Benfic4rthur/tunabot/releases/tag/v0.91.2",
       downloadPercent: null,
       assetKind: "zip",
       checkedAt: new Date().toISOString(),
@@ -566,9 +566,9 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
         phase: "downloading",
         currentVersion: "0.91.1",
         latestVersion: "0.91.2",
-        releaseTitle: "ReactBot v0.91.2",
+        releaseTitle: "TunaBot v0.91.2",
         releaseNotes: "Novidades",
-        releaseUrl: "https://github.com/Benfic4rthur/react-bot/releases/tag/v0.91.2",
+        releaseUrl: "https://github.com/Benfic4rthur/tunabot/releases/tag/v0.91.2",
         downloadPercent: 45,
         assetKind: "zip",
         checkedAt: new Date().toISOString(),
@@ -579,14 +579,14 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
     try {
       render(<App api={api} providersApi={providersApi} githubApi={githubApi} />);
 
-      const banner = await screen.findByRole("region", { name: "Atualização do ReactBot" });
+      const banner = await screen.findByRole("region", { name: "Atualização do TunaBot" });
       expect(banner).toHaveTextContent("v0.91.2");
       expect(screen.getByText("(v0.91.1)")).toBeInTheDocument();
 
       fireEvent.click(screen.getByRole("button", { name: "Baixar e instalar" }));
       await waitFor(() => {
         expect(installTriggered).toBe(true);
-        expect(screen.getByTitle(/Baixando ReactBot/)).toHaveTextContent("45%");
+        expect(screen.getByTitle(/Baixando TunaBot/)).toHaveTextContent("45%");
       });
     } finally {
       await service.dispose();
@@ -656,7 +656,7 @@ describe("ReactBot UI — projetos, configuração dos agentes, bloqueio de indi
 
   it("permite dispensar plano com Não fazer nada agora e mostra Reenviar apenas na mensagem que falhou", async () => {
     const sample = createSampleFolder("sample-resend");
-    const root = mkdtempSync(join(tmpdir(), "reactbot-ui-resend-"));
+    const root = mkdtempSync(join(tmpdir(), "tunabot-ui-resend-"));
     tempDirs.push(root);
     let shouldFail = true;
     const baseExecutor = new LocalSandboxStageExecutor({ stepDelayMs: 5 });

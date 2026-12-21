@@ -24,7 +24,7 @@ export function AgentAccessNote() {
   if (autoApproves === null) return null;
   const details = autoApproves
     ? `${FULL_ACCESS_DETAILS} Eles aprovam os próprios comandos sem perguntar. O seu controle fica no "Aprovar plano", antes de mexerem em arquivos, e na aprovação final, antes de publicar no GitHub.`
-    : `${FULL_ACCESS_DETAILS} A aprovação automática está desligada, e o ReactBot ainda não tem uma tela para aprovar pedidos: uma etapa que pedir permissão vai ficar parada.`;
+    : `${FULL_ACCESS_DETAILS} A aprovação automática está desligada, e o TunaBot ainda não tem uma tela para aprovar pedidos: uma etapa que pedir permissão vai ficar parada.`;
   const Icon = autoApproves ? ShieldCheck : ShieldAlert;
   return (
     <p

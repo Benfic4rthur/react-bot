@@ -6,6 +6,13 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.92.0] - 2026-12-20
+
+### Changed
+
+- O ReactBot agora se chama TunaBot (Task Unification Network for Agents): novo nome na interface, nas janelas, na bandeja, no instalador, nos atalhos, no executável e no repositório.
+- Quem já tinha o ReactBot atualiza normalmente: o TunaBot continua usando a pasta de dados existente (configurações, projetos, histórico e banco de dados), sem copiar nem apagar nada. Instalações novas usam a pasta TunaBot.
+
 ## [0.91.53] - 2026-12-20
 
 ### Changed

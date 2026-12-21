@@ -3,7 +3,7 @@ import type {
   JobProviderAvailability,
   JobRoleAssignments,
   JobRoleModelConfigs,
-  ReactBotUpdateState,
+  TunaBotUpdateState,
 } from "@openbot/contracts/ipc-jobs";
 
 import {
@@ -79,7 +79,7 @@ interface ProvidersPanelProps {
   hasActiveJob?: boolean;
   onReturnToJob?: () => void;
   onGoHome?: () => void;
-  updateState?: ReactBotUpdateState | null;
+  updateState?: TunaBotUpdateState | null;
   onCheckForUpdates?: () => void;
   onInstallUpdate?: () => void;
   onRefresh: () => void;
@@ -976,7 +976,7 @@ export function ProvidersPanel({
                   <p className="mt-2 text-xs text-zinc-500">
                     Nenhum repositório liberado ainda. Clique em{" "}
                     <strong className="text-zinc-300">Liberar repositórios</strong> para escolher quais repositórios
-                    públicos ou privados o ReactBot pode acessar.
+                    públicos ou privados o TunaBot pode acessar.
                   </p>
                 )}
               </div>
@@ -985,7 +985,7 @@ export function ProvidersPanel({
 
           <SettingsSection
             storageKey="updates"
-            title="Atualizações automáticas do ReactBot"
+            title="Atualizações automáticas do TunaBot"
             badge={
               updateState && (
                 <span className="rounded-md bg-white/[0.05] px-2 py-0.5 font-mono text-[11px] text-zinc-300">
@@ -1011,7 +1011,7 @@ export function ProvidersPanel({
                               ? "Consultando lançamentos no GitHub..."
                               : updateState?.phase === "error"
                                 ? (updateState.error ?? "Não foi possível verificar atualizações.")
-                                : "O ReactBot verifica automaticamente novas versões no GitHub, baixa em segundo plano e avisa quando estiver pronto para instalar."}
+                                : "O TunaBot verifica automaticamente novas versões no GitHub, baixa em segundo plano e avisa quando estiver pronto para instalar."}
                 </p>
                 {(updateState?.phase === "downloading" || updateState?.phase === "installing") && (
                   <div className="mt-2.5 h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-white/10">
@@ -1062,7 +1062,7 @@ export function ProvidersPanel({
             storageKey="release-notes"
             icon={<Sparkles className="h-4 w-4 text-zinc-300" />}
             title="Novidades"
-            subtitle="O que mudou em cada versão do ReactBot, em poucas palavras."
+            subtitle="O que mudou em cada versão do TunaBot, em poucas palavras."
           >
             <ReleaseNotesSettings currentVersion={updateState?.currentVersion ?? null} />
           </SettingsSection>
