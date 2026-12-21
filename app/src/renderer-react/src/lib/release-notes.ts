@@ -6,7 +6,7 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
-    version: "0.93.1",
+    version: "0.93.2",
     date: "21/12/2026",
     items: ["Na atualização, um atum nada enchendo a faixa de água no lugar da barra verde."],
   },

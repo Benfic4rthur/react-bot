@@ -6,7 +6,7 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
-## [0.93.1] - 2026-12-21
+## [0.93.2] - 2026-12-21
 
 ### Changed
 
