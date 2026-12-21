@@ -25,7 +25,7 @@ import type { JobSessionMap } from "./job-database";
 
 const execFileAsync = promisify(execFile);
 const PORTUGUESE_PROGRESS_RULE =
-  "Idioma: escreva em português do Brasil todas as mensagens de andamento, comentários intermediários, itens da sua lista de tarefas e a resposta final. Nomes de arquivos, comandos, código e termos técnicos ficam como estão.";
+  "Idioma: escreva em português do Brasil todas as mensagens de andamento, comentários intermediários, itens da sua lista de tarefas e a resposta final. Nomes de arquivos, comandos, código e termos técnicos ficam como estão.\n\nLista de tarefas: antes de ler ou editar qualquer arquivo, crie sua lista de tarefas (todo list) com todos os passos desta etapa, cada um curto e concreto, e mantenha a lista atualizada: marque cada tarefa como em andamento ao começar e como concluída ao terminar. Se descobrir um passo novo, acrescente à lista. O TunaBot usa essa lista para mostrar o progresso real ao usuário.";
 
 export interface JobStageContext {
   job: JobSummary;
@@ -111,6 +111,7 @@ export interface GitHubPublishStageContext extends JobStageContext {
 
 export interface JobStageExecutor {
   getProviderAvailability(): JobProviderAvailability[];
+  hasQuota?(providerId: AgentProviderId, model: string | null): boolean;
   runGptPlan(ctx: JobStageContext): Promise<GptPlanStageOutput>;
   runClaudeImplement(ctx: JobStageContext): Promise<ClaudeImplementStageOutput>;
   runAntigravityReview(ctx: JobStageContext): Promise<AntigravityReviewStageOutput>;
@@ -493,6 +494,7 @@ export class LocalSandboxStageExecutor implements JobStageExecutor {
 
 export interface OpenBotLiveBridge {
   getProviderStatuses(): AgentProviderStatus[];
+  hasQuota?(providerId: AgentProviderId, model: string | null): boolean;
   getAvailableModels?(): JobModelOption[];
   runIsolatedProviderTurn(input: {
     jobId: string;
@@ -522,6 +524,10 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
 
   constructor(bridge: OpenBotLiveBridge) {
     this.#bridge = bridge;
+  }
+
+  hasQuota(providerId: AgentProviderId, model: string | null): boolean {
+    return this.#bridge.hasQuota?.(providerId, model) ?? true;
   }
 
   getProviderAvailability(): JobProviderAvailability[] {

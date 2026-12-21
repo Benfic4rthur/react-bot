@@ -6,6 +6,23 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.92.4] - 2026-12-21
+
+### Added
+
+- O cartão do trabalho mostra o que o agente faz agora (lendo o código, editando, rodando testes, rodando um comando, pesquisando ou pensando), com o arquivo ou o comando, e um placar com leituras, edições, comandos e testes que passaram ou falharam.
+- A tarefa atual ganha uma etiqueta com o tipo de ação (lendo, editando, testando).
+- Os agentes passam a ser instruídos a montar a lista de tarefas logo no começo de cada etapa, para o percentual da etapa vir das tarefas concluídas.
+
+### Changed
+
+- A reserva só é usada enquanto o agente principal está sem franquia. Ao retomar o trabalho e a cada nova etapa, o TunaBot confere a franquia do principal e, se ela voltou, devolve o papel a ele e avisa na conversa.
+- "Pausar com segurança" também pausa quando o agente conclui um passo do plano dele, mesmo sem lista de tarefas.
+
+### Fixed
+
+- A última linha do cartão não repete mais o texto do pedido (como o aviso de continuação) enquanto o agente ainda não escreveu nada.
+
 ## [0.92.3] - 2026-12-21
 
 ### Added

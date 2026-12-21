@@ -20,7 +20,14 @@ import {
   ROUTINE_QUIET_ANSWER_ITEM_TYPE,
   usageQuotaForModel,
 } from "@openbot/contracts/ipc";
-import type { JobLiveTask, JobQuotaSpend, JobTurnUsage } from "@openbot/contracts/ipc-jobs";
+import type {
+  JobLiveAction,
+  JobLiveActionKind,
+  JobLiveTally,
+  JobLiveTask,
+  JobQuotaSpend,
+  JobTurnUsage,
+} from "@openbot/contracts/ipc-jobs";
 import type { CauseCode } from "@openbot/telemetry";
 import type { Effect } from "effect";
 import type { FailureSignal } from "../backend/agent/failure-signal";
@@ -211,6 +218,23 @@ function estimateActivityProgress(
     };
   }
   return { progressPercent: null, progressHint: null };
+}
+
+const TEST_COMMAND_PATTERN =
+  /\b(test|tests|testes?|vitest|jest|pytest|mocha|spec|e2e|playwright|cypress|go test|cargo test|dotnet test|phpunit|rspec)\b/iu;
+
+function liveActionKind(activity: string | undefined, detail: string): JobLiveActionKind | null {
+  if (activity === "reading") return "reading";
+  if (activity === "editing") return "editing";
+  if (activity === "searching" || activity === "browsing") return "searching";
+  if (activity === "running") return TEST_COMMAND_PATTERN.test(detail) ? "testing" : "running";
+  if (activity === "reviewing") return "thinking";
+  return null;
+}
+
+function isPromptEcho(text: string, prompt: string): boolean {
+  const head = text.replace(/…$/u, "").trim().slice(0, 80);
+  return head.length > 0 && prompt.replace(/\s+/gu, " ").includes(head);
 }
 
 function readRuntimeWorkText(snapshot: AgentRuntimeSnapshot | null, agentId: string): string {
@@ -627,6 +651,10 @@ export function createOpenBotLiveBridge(
       }));
     },
 
+    hasQuota(providerId, model) {
+      return !readRuntimeUsageLimit(service, providerId, model ?? null, undefined, undefined).limited;
+    },
+
     async runIsolatedProviderTurn(input): Promise<OpenBotTurnResult> {
       const providerStatuses = service.getStatus().providers ?? [];
       const status = providerStatuses.find((entry) => entry.id === input.providerId);
@@ -739,6 +767,30 @@ export function createOpenBotLiveBridge(
       let observedContextTokens = 0;
       let latestProgressText = "";
       let observedPlanStep: { current: number; total: number } | null = null;
+      let liveAction: JobLiveAction | null = null;
+      const tally: JobLiveTally = { reads: 0, edits: 0, commands: 0, testRuns: 0, testFailures: 0 };
+      let pendingTest = false;
+      const trackAction = (activity: string | undefined, detail: string, error: string | undefined) => {
+        const at = new Date().toISOString();
+        if (activity === "reviewing") {
+          if (pendingTest) {
+            pendingTest = false;
+            if (error?.trim()) tally.testFailures += 1;
+          }
+          liveAction = { kind: "thinking", detail: "Analisando o resultado", at };
+          return;
+        }
+        const kind = liveActionKind(activity, detail);
+        if (!kind) return;
+        if (kind === "reading") tally.reads += 1;
+        if (kind === "editing") tally.edits += 1;
+        if (kind === "running") tally.commands += 1;
+        if (kind === "testing") {
+          tally.testRuns += 1;
+          pendingTest = true;
+        }
+        liveAction = { kind, detail: compactActivityText(detail), at };
+      };
       const activeAgentId = agentId;
 
       const updateRuntimeMetrics = (snapshot: AgentRuntimeSnapshot | null) => {
@@ -847,6 +899,7 @@ export function createOpenBotLiveBridge(
             if (detail) {
               latestProgressText = detail;
             }
+            trackAction(event.activity, event.detail.trim(), event.error);
             if (event.error?.trim()) {
               lastErrorMessage = event.error.trim();
             }
@@ -962,7 +1015,11 @@ export function createOpenBotLiveBridge(
         pollingActivity = true;
         void runCauseEffect(service.readConversation(activeAgentId))
           .then((snapshot) => {
-            const extracted = extractLiveActivity(snapshot.messages, seenMessageIds, latestProgressText);
+            const extracted = extractLiveActivity(
+              snapshot.messages,
+              seenMessageIds,
+              isPromptEcho(latestProgressText, input.prompt) ? "" : latestProgressText,
+            );
             if (extracted.footprint > lastFootprint) {
               lastFootprint = extracted.footprint;
               markObservedActivity();
@@ -970,8 +1027,14 @@ export function createOpenBotLiveBridge(
             const tasks = readLiveTasks(snapshot.messages, seenMessageIds);
             const estimate = estimateActivityProgress(observedPlanStep, extracted.updates, extracted.summary, tasks);
             const taskSignature = tasks?.map((task) => `${task.status}:${task.text}`).join("\u0001") ?? "";
-            const signature = `${extracted.summary}\u0000${extracted.updates.join("\u0001")}\u0000${estimate.progressPercent ?? ""}\u0000${estimate.progressHint ?? ""}\u0000${taskSignature}`;
-            if ((extracted.summary || estimate.progressPercent !== null) && signature !== lastActivitySignature) {
+            const milestoneSignature = observedPlanStep ? `${observedPlanStep.current}/${observedPlanStep.total}` : "";
+            const action: JobLiveAction | null = liveAction;
+            const actionSignature = `${milestoneSignature}|${action ? `${action.kind}:${action.detail}:${JSON.stringify(tally)}` : ""}`;
+            const signature = `${extracted.summary}\u0000${extracted.updates.join("\u0001")}\u0000${estimate.progressPercent ?? ""}\u0000${estimate.progressHint ?? ""}\u0000${taskSignature}\u0000${actionSignature}`;
+            if (
+              (extracted.summary || estimate.progressPercent !== null || action) &&
+              signature !== lastActivitySignature
+            ) {
               lastActivitySignature = signature;
               input.onActivity?.({
                 summary: extracted.summary || estimate.progressHint || "",
@@ -980,6 +1043,9 @@ export function createOpenBotLiveBridge(
                 progressPercent: estimate.progressPercent,
                 progressHint: estimate.progressHint,
                 tasks,
+                current: action,
+                tally: { ...tally },
+                milestone: observedPlanStep?.current ?? null,
               });
             }
           })

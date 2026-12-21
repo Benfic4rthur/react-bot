@@ -6,6 +6,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.92.4",
+    date: "21/12/2026",
+    items: [
+      "O cartão mostra o que o agente faz agora (lendo, editando, rodando testes) e um placar de leituras, edições e testes.",
+      "A reserva só fica enquanto o principal está sem franquia: quando a franquia volta, o principal reassume.",
+      "Pausar com segurança também funciona quando o agente não tem lista de tarefas.",
+    ],
+  },
+  {
     version: "0.92.3",
     date: "21/12/2026",
     items: [

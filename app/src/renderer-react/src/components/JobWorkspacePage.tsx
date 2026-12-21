@@ -4,6 +4,9 @@ import type {
   JobDetail,
   JobExecutionMode,
   JobKind,
+  JobLiveAction,
+  JobLiveActionKind,
+  JobLiveTally,
   JobLiveTask,
   JobMessageAttachment,
   JobRoleAssignments,
@@ -2334,6 +2337,9 @@ function AgentCrewStatus({
         </span>
         {working && progress && <RequestProgressNote progress={progress} />}
       </div>
+      {working && liveActivity?.current && (
+        <AgentNowStrip action={liveActivity.current} tally={liveActivity.tally ?? null} />
+      )}
       {working && stageEstimate && jobEstimate && (
         <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <ProgressMeter
@@ -2353,7 +2359,11 @@ function AgentCrewStatus({
         </div>
       )}
       {working && activeActor && liveActivity?.tasks && liveActivity.tasks.length > 0 && (
-        <AgentTaskList agentLabel={providerLabel(activeActor)} tasks={liveActivity.tasks} />
+        <AgentTaskList
+          agentLabel={providerLabel(activeActor)}
+          tasks={liveActivity.tasks}
+          actionKind={liveActivity.current?.kind ?? null}
+        />
       )}
       {working && liveActivity?.summary && (
         <div className="mt-2 border-t border-blue-400/15 pt-2">
@@ -2435,7 +2445,64 @@ const TASK_STATUS_MARK: Record<JobLiveTask["status"], { mark: string; className:
   pending: { mark: "○", className: "text-zinc-500", label: "a fazer" },
 };
 
-function AgentTaskList({ agentLabel, tasks }: { agentLabel: string; tasks: readonly JobLiveTask[] }) {
+const ACTION_META: Record<JobLiveActionKind, { label: string; tag: string; dot: string }> = {
+  reading: { label: "lendo o código", tag: "lendo", dot: "bg-violet-400" },
+  editing: { label: "editando", tag: "editando", dot: "bg-amber-400" },
+  testing: { label: "rodando testes", tag: "testando", dot: "bg-sky-400" },
+  running: { label: "rodando um comando", tag: "rodando comando", dot: "bg-sky-300" },
+  searching: { label: "pesquisando", tag: "pesquisando", dot: "bg-teal-300" },
+  thinking: { label: "pensando", tag: "pensando", dot: "bg-zinc-400" },
+};
+
+function AgentNowStrip({ action, tally }: { action: JobLiveAction; tally: JobLiveTally | null }) {
+  const meta = ACTION_META[action.kind];
+  const testsOk = tally ? Math.max(0, tally.testRuns - tally.testFailures) : 0;
+  return (
+    <div className="mt-2">
+      <div className="flex items-center gap-2 rounded-lg border border-sky-400/25 bg-sky-500/[0.08] px-2.5 py-1.5 text-[11px]">
+        <span className={`h-2 w-2 shrink-0 rounded-full ${meta.dot}`} />
+        <span className="shrink-0 font-medium text-sky-100">Agora: {meta.label}</span>
+        {action.detail && (
+          <code className="min-w-0 truncate rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10.5px] text-sky-200">
+            {action.detail}
+          </code>
+        )}
+        <span className="ml-auto shrink-0">
+          <LiveActivityAge updatedAt={action.at} />
+        </span>
+      </div>
+      {tally && (
+        <div className="mt-1.5 flex flex-wrap gap-1.5 text-[10.5px]">
+          <span className="rounded-full bg-white/[0.05] px-2 py-0.5 text-zinc-300">{tally.reads} leituras</span>
+          <span className="rounded-full bg-white/[0.05] px-2 py-0.5 text-zinc-300">{tally.edits} edições</span>
+          {tally.commands > 0 && (
+            <span className="rounded-full bg-white/[0.05] px-2 py-0.5 text-zinc-300">{tally.commands} comandos</span>
+          )}
+          {tally.testRuns > 0 && (
+            <span className="rounded-full bg-emerald-500/[0.12] px-2 py-0.5 text-emerald-300">
+              testes: {testsOk} {testsOk === 1 ? "passou" : "passaram"}
+            </span>
+          )}
+          {tally.testFailures > 0 && (
+            <span className="rounded-full bg-rose-500/[0.12] px-2 py-0.5 text-rose-300">
+              {tally.testFailures} {tally.testFailures === 1 ? "falhou" : "falharam"}
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AgentTaskList({
+  agentLabel,
+  tasks,
+  actionKind,
+}: {
+  agentLabel: string;
+  tasks: readonly JobLiveTask[];
+  actionKind: JobLiveActionKind | null;
+}) {
   const [expanded, setExpanded] = useState(false);
   const activeIndex = tasks.findIndex((task) => task.status === "inProgress");
   const currentIndex = activeIndex >= 0 ? activeIndex : tasks.findIndex((task) => task.status !== "completed");
@@ -2458,6 +2525,11 @@ function AgentTaskList({ agentLabel, tasks }: { agentLabel: string; tasks: reado
             <span className="font-medium">
               Agora: tarefa {currentIndex + 1} de {tasks.length} · {plainMarkdownPreview(current.text)}
             </span>
+            {actionKind && (
+              <span className="ml-1.5 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] text-sky-200">
+                {ACTION_META[actionKind].tag}
+              </span>
+            )}
           </>
         )}
       </p>

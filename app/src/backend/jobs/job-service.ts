@@ -345,7 +345,9 @@ export class JobService {
             : null;
         const progressHint = activity.progressHint?.trim() || null;
         const tasks = activity.tasks && activity.tasks.length > 0 ? activity.tasks : null;
-        if (!summary && updates.length === 0 && progressPercent === null) return;
+        const current = activity.current ?? null;
+        const tally = activity.tally ?? null;
+        if (!summary && updates.length === 0 && progressPercent === null && !current) return;
         const previous = this.#liveActivity.get(jobId);
         const unchanged =
           previous !== undefined &&
@@ -354,7 +356,10 @@ export class JobService {
           (previous.progressPercent ?? null) === progressPercent &&
           (previous.progressHint ?? null) === progressHint &&
           JSON.stringify(previous.tasks ?? null) === JSON.stringify(tasks) &&
+          JSON.stringify(previous.current ?? null) === JSON.stringify(current) &&
+          JSON.stringify(previous.tally ?? null) === JSON.stringify(tally) &&
           previous.updates.length === updates.length &&
+          (previous.milestone ?? null) === (activity.milestone ?? null) &&
           previous.updates.every((item, index) => item === updates[index]);
         if (unchanged && Date.parse(activity.updatedAt) - Date.parse(previous.updatedAt) < 10_000) return;
         const next: JobLiveActivity = {
@@ -365,12 +370,23 @@ export class JobService {
           progressPercent,
           progressHint,
           tasks,
+          current,
+          tally,
+          milestone: activity.milestone ?? null,
         };
         this.#liveActivity.set(jobId, next);
         this.#lastActivity.set(jobId, next);
         const finishedTasks = tasks ? this.#announceCompletedTasks(jobId, run.stage, tasks) : 0;
+        const milestone = activity.milestone ?? null;
+        const milestoneAdvanced =
+          milestone !== null &&
+          previous?.stage === run.stage &&
+          typeof previous.milestone === "number" &&
+          milestone > previous.milestone;
         this.#saveProgress(jobId, run.stage, next);
-        if (finishedTasks > 0 && this.#safePause.has(jobId)) queueMicrotask(() => this.#pauseNow(jobId));
+        if ((finishedTasks > 0 || milestoneAdvanced) && this.#safePause.has(jobId)) {
+          queueMicrotask(() => this.#pauseNow(jobId));
+        }
         this.#emit({ type: "job-updated", jobId });
       },
       recordTurnUsage: (usage) => {
@@ -1545,6 +1561,7 @@ export class JobService {
           return;
         }
         firstPass = false;
+        this.#restorePrimaries(jobId, stage);
         const job = this.db.getJobSummary(jobId);
         if (!job?.projectPath || !job.projectName) return;
         const { projectName, projectPath } = job;
@@ -2057,7 +2074,7 @@ export class JobService {
         actor: "system",
         stage: job.currentStage,
         title: "Pausa com segurança pedida",
-        body: `O TunaBot pausa assim que ${label} concluir a tarefa atual (ou a etapa, se não houver lista de tarefas). Nada se perde: depois é só clicar em Retomar trabalho.`,
+        body: `O TunaBot pausa assim que ${label} concluir a tarefa ou o passo atual. Nada se perde: depois é só clicar em Retomar trabalho.`,
         metadata: { safePause: true },
         createdAt: this.#now(),
       });
@@ -2243,6 +2260,9 @@ export class JobService {
       fallbackProviderId: handoff.providerId,
       fallbackModel: primary.model,
       fallbackReasoningEffort: primary.reasoningEffort,
+      primaryProviderId: handoff.providerId,
+      primaryModel: primary.model,
+      primaryReasoningEffort: primary.reasoningEffort,
     };
     const previousLabel = jobProviderDisplayName(handoff.providerId);
     const fallbackLabel = jobProviderDisplayName(fallback);
@@ -2268,6 +2288,52 @@ export class JobService {
     this.#emit({ type: "workspace-updated", jobId });
     this.#launchPipeline(jobId, stage);
     return true;
+  }
+
+  #restorePrimaries(jobId: string, stage: JobStageId): void {
+    const job = this.db.getJobSummary(jobId);
+    if (!job) return;
+    const executor = this.#executorFor(job.executionMode);
+    const exhausted = this.#exhaustedProviders.get(jobId);
+    const roleAssignments: JobRoleAssignments = { ...job.roleAssignments };
+    const roleModelConfigs = cloneRoleModelConfigs(job.roleModelConfigs);
+    const restored: string[] = [];
+    for (const role of JOB_WORKFLOW_ROLES) {
+      const config = roleModelConfigs[role];
+      const primaryId = config.primaryProviderId;
+      const reserveId = roleAssignments[role];
+      if (!primaryId || primaryId === reserveId || exhausted?.has(primaryId)) continue;
+      if (executor.hasQuota?.(primaryId, config.primaryModel ?? null) === false) continue;
+      const candidate: JobRoleAssignments = { ...roleAssignments, [role]: primaryId };
+      if (this.#findUnavailableRoles(candidate, job.executionMode).some((item) => item.role === role)) continue;
+      roleAssignments[role] = primaryId;
+      roleModelConfigs[role] = {
+        model: config.primaryModel ?? null,
+        reasoningEffort: config.primaryReasoningEffort ?? config.reasoningEffort,
+        fallbackProviderId: reserveId,
+        fallbackModel: config.model,
+        fallbackReasoningEffort: config.reasoningEffort,
+      };
+      restored.push(
+        `${jobProviderDisplayName(primaryId)} reassume ${WORKFLOW_ROLE_LABELS[role].toLowerCase()} no lugar de ${jobProviderDisplayName(reserveId)}`,
+      );
+    }
+    if (restored.length === 0) return;
+    const now = this.#now();
+    this.db.transaction(() => {
+      this.db.updateJob(jobId, { roleAssignments, roleModelConfigs, updatedAt: now });
+      this.db.appendTimelineEvent({
+        jobId,
+        kind: "system_notice",
+        actor: "system",
+        stage,
+        title: "A franquia do agente principal voltou",
+        body: `${restored.join(". ")}. A reserva só é usada enquanto o principal está sem franquia.`,
+        metadata: { primaryRestored: true },
+        createdAt: now,
+      });
+    });
+    this.#emit({ type: "workspace-updated", jobId });
   }
 
   #handoffNote(jobId: string, stage: JobStageId, providerId: AgentProviderId): string | null {

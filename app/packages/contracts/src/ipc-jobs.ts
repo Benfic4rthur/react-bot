@@ -40,6 +40,9 @@ export interface JobRoleModelConfig {
   fallbackProviderId?: AgentProviderId | null;
   fallbackModel?: string | null;
   fallbackReasoningEffort?: AgentReasoningEffort | null;
+  primaryProviderId?: AgentProviderId | null;
+  primaryModel?: string | null;
+  primaryReasoningEffort?: AgentReasoningEffort | null;
 }
 
 export interface JobRoleModelConfigs {
@@ -714,6 +717,19 @@ function withFallback(
   return { ...base, fallbackProviderId, fallbackModel, fallbackReasoningEffort };
 }
 
+function withPrimary(
+  base: JobRoleModelConfig,
+  record: { primaryProviderId?: unknown; primaryModel?: unknown; primaryReasoningEffort?: unknown },
+): JobRoleModelConfig {
+  if (!isAgentProvider(record.primaryProviderId)) return base;
+  return {
+    ...base,
+    primaryProviderId: record.primaryProviderId,
+    primaryModel: isString(record.primaryModel) ? record.primaryModel.trim() || null : null,
+    primaryReasoningEffort: isReasoningEffort(record.primaryReasoningEffort) ? record.primaryReasoningEffort : null,
+  };
+}
+
 function parseRoleModelConfig(value: unknown, label: string): JobRoleModelConfig {
   const record = requireRecord(value, label);
   let model: string | null = null;
@@ -748,7 +764,10 @@ function parseRoleModelConfig(value: unknown, label: string): JobRoleModelConfig
     }
     fallbackReasoningEffort = record.fallbackReasoningEffort;
   }
-  return withFallback({ model, reasoningEffort }, fallbackProviderId, fallbackModel, fallbackReasoningEffort);
+  return withPrimary(
+    withFallback({ model, reasoningEffort }, fallbackProviderId, fallbackModel, fallbackReasoningEffort),
+    record,
+  );
 }
 
 export function parseJobRoleModelConfigs(value: unknown): JobRoleModelConfigs {
@@ -806,7 +825,10 @@ function normalizeSingleRoleModelConfig(value: unknown, fallback: JobRoleModelCo
       : isReasoningEffort(value.fallbackReasoningEffort)
         ? value.fallbackReasoningEffort
         : (fallback.fallbackReasoningEffort ?? null);
-  return withFallback({ model, reasoningEffort }, fallbackProviderId, fallbackModel, fallbackReasoningEffort);
+  return withPrimary(
+    withFallback({ model, reasoningEffort }, fallbackProviderId, fallbackModel, fallbackReasoningEffort),
+    value,
+  );
 }
 
 export function cloneRoleModelConfigs(configs: JobRoleModelConfigs): JobRoleModelConfigs {
@@ -1157,6 +1179,25 @@ export interface JobLiveActivity {
   progressPercent?: number | null;
   progressHint?: string | null;
   tasks?: JobLiveTask[] | null;
+  current?: JobLiveAction | null;
+  tally?: JobLiveTally | null;
+  milestone?: number | null;
+}
+
+export type JobLiveActionKind = "reading" | "editing" | "testing" | "running" | "searching" | "thinking";
+
+export interface JobLiveAction {
+  kind: JobLiveActionKind;
+  detail: string;
+  at: string;
+}
+
+export interface JobLiveTally {
+  reads: number;
+  edits: number;
+  commands: number;
+  testRuns: number;
+  testFailures: number;
 }
 
 export type JobLiveTaskStatus = "pending" | "inProgress" | "completed";
