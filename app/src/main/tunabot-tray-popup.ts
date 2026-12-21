@@ -45,7 +45,6 @@ export function createTrayPopup(options: {
 }) {
   const queue = new TrayQueue(options);
   let current: { id: string; win: BrowserWindow } | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
   function hidden() {
     const main = options.main();
@@ -56,7 +55,6 @@ export function createTrayPopup(options: {
     closePopup();
   }
   function closePopup() {
-    clearTimeout(timer);
     const old = current;
     current = undefined;
     if (old && !old.win.isDestroyed()) old.win.destroy();
@@ -111,7 +109,6 @@ export function createTrayPopup(options: {
           if (current?.win !== win) return;
           if (!hidden()) return clear();
           win.showInactive();
-          timer = setTimeout(() => finish(), 15000);
         })
         .catch((error) => {
           if (current?.win === win) {

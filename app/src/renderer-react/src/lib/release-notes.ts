@@ -11,6 +11,7 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
     items: [
       "O ReactBot agora se chama TunaBot (Task Unification Network for Agents).",
       "Seus projetos, conversas e configurações continuam todos aqui.",
+      "O aviso do robô na bandeja agora fica na tela até você abrir a conversa, abrir o TunaBot ou fechar no ×.",
     ],
   },
   {
