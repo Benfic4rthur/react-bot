@@ -8,6 +8,11 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
     version: "0.93.1",
     date: "21/12/2026",
+    items: ["Na atualização, um atum nada enchendo a faixa de água no lugar da barra verde."],
+  },
+  {
+    version: "0.93.1",
+    date: "21/12/2026",
     items: [
       "Isolamento real de leitura e escrita no Windows (AppContainer) para Antigravity, Claude Code e GPT Codex nas etapas protegidas, sem mexer nas permissões das suas pastas pessoais.",
       "Botão Auditar sempre acessível no cabeçalho da manutenção, inclusive sem tarefa ativa, com comparação de achados na reauditoria e suporte a alterações locais e arquivos novos.",

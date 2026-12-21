@@ -16,6 +16,7 @@ execFileSync(
     "/reference:System.IO.Compression.FileSystem.dll",
     "/reference:System.Windows.Forms.dll",
     "/reference:System.Drawing.dll",
+    `/resource:${join("build-tunabot", "tunabot-tuna.png")},tunabot-tuna.png`,
     `/out:${join("out-react", "TunaBotUpdate.exe")}`,
     join("build-tunabot", "TunaBotUpdate.cs"),
   ],

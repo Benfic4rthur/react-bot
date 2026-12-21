@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.IO.Compression;
 using System.Management;
@@ -117,6 +118,121 @@ internal static class TunaBotUpdate
         CheckVersion(AppExe(Path.GetDirectoryName(exe)), expected);
     }
 
+    sealed class TunaSwim : Control
+    {
+        const double Lap = 3.2;
+        const double Fade = 0.45;
+        readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 33 };
+        readonly Stopwatch clock = Stopwatch.StartNew();
+
+        public TunaSwim()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            timer.Tick += (s, e) => Invalidate();
+            timer.Start();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) timer.Dispose();
+            base.Dispose(disposing);
+        }
+
+        static double Ease(double t) { return t * t * (3 - 2 * t); }
+
+        static GraphicsPath Rounded(RectangleF r, float radius)
+        {
+            var path = new GraphicsPath();
+            float d = radius * 2;
+            path.AddArc(r.X, r.Y, d, d, 180, 90);
+            path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(BackColor);
+            double t = clock.Elapsed.TotalSeconds;
+            const float length = 64f, height = 30f;
+            double c = t % (Lap + Fade);
+            double travel = Math.Min(c / Lap, 1);
+            float x = (float)(-length * 0.6 + travel * (Width + length * 1.2));
+            double fill = Math.Max(0, Math.Min(1, x / Width));
+            double strength = c < Lap ? 1 : 1 - (c - Lap) / Fade;
+            var track = new RectangleF(0, 9, Width - 1, Height - 18);
+            float y = track.Y + track.Height / 2 + (float)Math.Sin(t * 3.1) * 1.4f;
+            using (var trackPath = Rounded(track, track.Height / 2))
+            {
+                using (var water = new SolidBrush(Color.FromArgb(28, 36, 52))) g.FillPath(water, trackPath);
+                g.SetClip(trackPath);
+                float filled = (float)(fill * track.Width);
+                int alpha = (int)(255 * strength);
+                if (filled > 1 && alpha > 0)
+                {
+                    var area = new RectangleF(track.X, track.Y, filled, track.Height);
+                    using (var brush = new LinearGradientBrush(new RectangleF(track.X, track.Y, track.Width + 1, track.Height),
+                        Color.FromArgb(alpha, 8, 120, 160), Color.FromArgb(alpha, 56, 189, 248), 0f))
+                        g.FillRectangle(brush, area);
+                    using (var shine = new SolidBrush(Color.FromArgb(alpha / 4, 255, 255, 255)))
+                        g.FillRectangle(shine, track.X, track.Y + 2, filled, 2);
+                }
+                const float dir = 1;
+                float tail = x - dir * length / 2;
+                for (int i = 0; i < 5; i++)
+                {
+                    double age = (t * 1.5 + i * 0.21) % 1;
+                    float bx = tail - dir * (float)(age * 22) + (float)Math.Sin(t * 5 + i) * 1.5f;
+                    float by = y + 3 - (float)(age * 11);
+                    float r = 1.2f + (float)age * 1.6f;
+                    using (var pen = new Pen(Color.FromArgb((int)(190 * (1 - age)), 224, 242, 254), 1f))
+                        g.DrawEllipse(pen, bx - r, by - r, r * 2, r * 2);
+                }
+                g.ResetClip();
+            }
+
+            var state = g.Save();
+            g.TranslateTransform(x, y);
+            g.RotateTransform((float)Math.Sin(t * 7) * 2f);
+            DrawTuna(g, length, height, t);
+            g.Restore(state);
+        }
+
+        static readonly Bitmap Tuna = LoadTuna();
+        const float TailSplit = 168f;
+        const float PivotY = 186f;
+
+        static Bitmap LoadTuna()
+        {
+            using (var stream = typeof(TunaSwim).Assembly.GetManifestResourceStream("tunabot-tuna.png"))
+                return stream == null ? null : new Bitmap(stream);
+        }
+
+        static void DrawTuna(Graphics g, float l, float h, double t)
+        {
+            if (Tuna == null) return;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            float scale = l / Tuna.Width;
+            float left = -l / 2, top = -Tuna.Height * scale / 2;
+            float pivotX = left + TailSplit * scale, pivotY = top + PivotY * scale;
+            var state = g.Save();
+            g.TranslateTransform(pivotX, pivotY);
+            g.RotateTransform((float)Math.Sin(t * 11) * 12f);
+            g.TranslateTransform(-pivotX, -pivotY);
+            g.DrawImage(Tuna, new RectangleF(left, top, (TailSplit + 6) * scale, Tuna.Height * scale),
+                new RectangleF(0, 0, TailSplit + 6, Tuna.Height), GraphicsUnit.Pixel);
+            g.Restore(state);
+            g.DrawImage(Tuna, new RectangleF(pivotX, top, (Tuna.Width - TailSplit) * scale, Tuna.Height * scale),
+                new RectangleF(TailSplit, 0, Tuna.Width - TailSplit, Tuna.Height), GraphicsUnit.Pixel);
+        }
+    }
+
     sealed class StatusWindow : IDisposable
     {
         readonly Thread thread;
@@ -142,7 +258,7 @@ internal static class TunaBotUpdate
                         ControlBox = false,
                         ShowInTaskbar = true,
                         TopMost = true,
-                        ClientSize = new Size(380, 108),
+                        ClientSize = new Size(380, 122),
                         BackColor = Color.FromArgb(20, 21, 25),
                         ForeColor = Color.FromArgb(244, 244, 245),
                     };
@@ -162,11 +278,10 @@ internal static class TunaBotUpdate
                         Bounds = new Rectangle(20, 44, 340, 20),
                         ForeColor = Color.FromArgb(161, 161, 170),
                     };
-                    var bar = new ProgressBar
+                    var bar = new TunaSwim
                     {
-                        Style = ProgressBarStyle.Marquee,
-                        MarqueeAnimationSpeed = 28,
-                        Bounds = new Rectangle(20, 74, 340, 12),
+                        Bounds = new Rectangle(20, 66, 340, 40),
+                        BackColor = form.BackColor,
                     };
                     form.Controls.Add(title);
                     form.Controls.Add(statusLabel);

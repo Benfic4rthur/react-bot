@@ -8,6 +8,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [0.93.1] - 2026-12-21
 
+### Changed
+
+- A janela "Atualizando o TunaBot" troca a barra verde por um atum que nada para a direita enchendo uma faixa de água, com bolhas e o rabo balançando, e volta pela esquerda.
+
+## [0.93.1] - 2026-12-21
+
 ### Added
 
 - Isolamento nativo no Windows com **Windows AppContainer** (`TunaBotConfine.exe`, SID exclusivo por execução + Win32 Job Object) para **Antigravity**, **Claude Code** e **GPT Codex** em etapas protegidas (Onboarding, planejamento, auditoria, memória e worktrees de tarefa). Bloqueia leitura e escrita fora da pasta autorizada (inclusive pastas pessoais, credenciais, outros repositórios, NTFS junctions e processos filhos), sem alterar ACLs das pastas pessoais e com restauração completa das permissões temporárias ao encerrar. Falha fechada com mensagem clara caso o isolador não esteja disponível.
