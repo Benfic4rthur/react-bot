@@ -8,6 +8,7 @@ import {
   formatPercent,
   formatTokens,
   quotaWindowName,
+  type UsageTaskScope,
 } from "../lib/usage-format";
 import { AgentAvatar } from "./AgentAvatar";
 
@@ -31,13 +32,36 @@ function dotColor(providerId: AgentProviderId): string {
   return PROVIDER_DOT_COLOR[providerId] ?? "bg-amber-400";
 }
 
-export function JobUsageSummaryCard({ detail }: { detail: JobDetail }) {
-  const breakdown = buildJobUsageBreakdown(detail);
+export function usageTaskScopes(detail: JobDetail): {
+  closedBy: Map<string, UsageTaskScope>;
+  current: UsageTaskScope;
+} {
+  const closedBy = new Map<string, UsageTaskScope>();
+  let current: UsageTaskScope = { from: null, to: null, task: null };
+  for (const event of detail.timeline) {
+    if (event.kind !== "decision" || event.metadata.followUp !== true) continue;
+    closedBy.set(event.id, { ...current, to: event.createdAt });
+    const task = event.metadata.task;
+    current = { from: event.createdAt, to: null, task: typeof task === "string" ? task : null };
+  }
+  return { closedBy, current };
+}
+
+function quotaExplanation(spends: readonly { windowMinutes: number; percent: number }[]): string | null {
+  const over = spends.find((spend) => spend.percent > 100);
+  if (!over) return null;
+  const times = Math.round((over.percent / 100) * 10) / 10;
+  return `Soma de todo o uso nesta tarefa: ${formatPercent(over.percent)} equivale a ${times.toLocaleString("pt-BR")} franquias inteiras ${quotaWindowName(over.windowMinutes)}.`;
+}
+
+export function JobUsageSummaryCard({ detail, scope }: { detail: JobDetail; scope?: UsageTaskScope }) {
+  const breakdown = buildJobUsageBreakdown(detail, scope);
   if (!breakdown) return null;
 
   const hasTokens = breakdown.totalBilledTokens > 0;
-  const showActiveWorkSubtext =
-    breakdown.activeWorkDurationMs > 0 && breakdown.totalDurationMs - breakdown.activeWorkDurationMs >= 60_000;
+  const agentTimeMs = breakdown.activeWorkDurationMs > 0 ? breakdown.activeWorkDurationMs : breakdown.totalDurationMs;
+  const showWallSubtext = breakdown.totalDurationMs - agentTimeMs >= 60_000;
+  const taskText = scope?.task?.replace(/\s+/gu, " ").trim() ?? "";
 
   return (
     <section
@@ -47,7 +71,7 @@ export function JobUsageSummaryCard({ detail }: { detail: JobDetail }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <BarChart3 className="h-4 w-4 text-teal-300" />
-          <h3 className="text-sm font-semibold text-zinc-100">Resumo de tempo, tokens e franquia</h3>
+          <h3 className="text-sm font-semibold text-zinc-100">Resumo desta tarefa</h3>
         </div>
         <span className="text-[11px] text-zinc-400">
           {breakdown.totalStages} {breakdown.totalStages === 1 ? "etapa" : "etapas"} · {breakdown.providers.length}{" "}
@@ -55,18 +79,27 @@ export function JobUsageSummaryCard({ detail }: { detail: JobDetail }) {
         </span>
       </div>
 
+      {taskText && (
+        <p title={taskText} className="mt-1 truncate text-[11px] text-zinc-400">
+          Pedido: {taskText}
+        </p>
+      )}
+
       <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
         <div className="rounded-xl border border-white/[0.06] bg-[#111216] px-3 py-2.5">
           <div className="flex items-center gap-1.5 text-[11px] text-zinc-400">
             <Clock className="h-3.5 w-3.5 text-sky-300" />
-            <span>Tempo total</span>
+            <span>Tempo dos agentes trabalhando</span>
           </div>
           <p className="mt-1 text-sm font-semibold tabular-nums text-zinc-100">
-            {breakdown.totalDurationMs > 0 ? formatDuration(breakdown.totalDurationMs) : "—"}
+            {agentTimeMs > 0 ? formatDuration(agentTimeMs) : "—"}
           </p>
-          {showActiveWorkSubtext && (
-            <p className="mt-0.5 text-[10px] text-zinc-500">
-              Agentes ativos: {formatDuration(breakdown.activeWorkDurationMs)}
+          {showWallSubtext && (
+            <p
+              title="Inclui o tempo esperando sua aprovação ou com o app fechado."
+              className="mt-0.5 text-[10px] text-zinc-500"
+            >
+              Do pedido à entrega: {formatDuration(breakdown.totalDurationMs)}
             </p>
           )}
         </div>
@@ -154,11 +187,16 @@ export function JobUsageSummaryCard({ detail }: { detail: JobDetail }) {
               </div>
 
               <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
-                <span>{quotaText ? `Franquia: ${quotaText}` : "Franquia: sem variação registrada nesta conta"}</span>
+                <span title={quotaExplanation(item.quota) ?? undefined}>
+                  {quotaText ? `Franquia: ${quotaText}` : "Franquia: sem variação registrada nesta conta"}
+                </span>
                 {item.cachedTokens > 0 && (
                   <span className="text-[10px] text-zinc-500">Cache: {formatTokens(item.cachedTokens)}</span>
                 )}
               </div>
+              {quotaExplanation(item.quota) && (
+                <p className="mt-1 text-[10px] text-amber-200/80">{quotaExplanation(item.quota)}</p>
+              )}
             </div>
           );
         })}

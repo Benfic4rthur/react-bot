@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, parse, resolve } from "node:path";
 import { promisify } from "node:util";
 import type { AgentProviderId } from "@openbot/contracts/agent-providers";
-import { folderInside } from "@openbot/contracts/ipc";
+import { type AgentReasoningEffort, folderInside } from "@openbot/contracts/ipc";
 import {
   type ApproveJobPlanInput,
   addTurnUsage,
@@ -1887,15 +1887,19 @@ export class JobService {
               Boolean(result.escalateReviewEffort),
               result.escalationJustification ?? null,
             );
-            const nextRoleModelConfigs = escalation.applied
-              ? {
-                  ...cloneRoleModelConfigs(job.roleModelConfigs),
-                  review: {
-                    ...job.roleModelConfigs.review,
-                    reasoningEffort: escalation.nextEffort,
-                  },
-                }
-              : null;
+            const implementStep = this.#implementEffortStep(job, executor.getProviderAvailability());
+            const nextRoleModelConfigs =
+              escalation.applied || implementStep
+                ? {
+                    ...cloneRoleModelConfigs(job.roleModelConfigs),
+                    ...(escalation.applied
+                      ? { review: { ...job.roleModelConfigs.review, reasoningEffort: escalation.nextEffort } }
+                      : {}),
+                    ...(implementStep
+                      ? { implement: { ...job.roleModelConfigs.implement, reasoningEffort: implementStep.next } }
+                      : {}),
+                  }
+                : null;
             this.db.transaction(() => {
               this.db.finishStageRun(run.id, "completed", result.summary, doneAt);
               this.db.updateJob(jobId, {
@@ -1929,7 +1933,14 @@ export class JobService {
                 title: escalation.applied
                   ? `Esforço da revisão escalonado para rodada ${nextRound}: ${escalation.previousEffort} → ${escalation.nextEffort}`
                   : `Esforço da revisão mantido para rodada ${nextRound}: ${escalation.previousEffort}`,
-                body: formatEscalationLogBody(escalation, reviewerLabel),
+                body: [
+                  formatEscalationLogBody(escalation, reviewerLabel),
+                  implementStep
+                    ? `Implementação (${implementerLabel}) sobe para a rodada ${nextRound}: ${implementStep.previous} → ${implementStep.next}.`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join("\n"),
                 metadata: {
                   reviewEffortEscalation: escalation,
                   round: nextRound,
@@ -2399,6 +2410,22 @@ export class JobService {
       lines.push("Últimas atualizações antes de parar:", ...saved.updates.map((update) => `- ${update}`));
     }
     return lines.join("\n");
+  }
+
+  #implementEffortStep(
+    job: JobSummary,
+    availability: readonly JobProviderAvailability[],
+  ): { previous: AgentReasoningEffort; next: AgentReasoningEffort } | null {
+    if (!this.db.getAutoEscalateReviewEffort()) return null;
+    const providerId = job.roleAssignments.implement;
+    const config = job.roleModelConfigs.implement;
+    const previous = config.reasoningEffort ?? DEFAULT_JOB_REASONING_EFFORT;
+    const models = availability.find((entry) => entry.providerId === providerId)?.models ?? [];
+    const model = config.model
+      ? models.find((entry) => entry.id === config.model)
+      : pickLatestProviderModel(providerId, models);
+    const next = nextSupportedReasoningEffort(previous, model?.supportedReasoningEfforts);
+    return next ? { previous, next } : null;
   }
 
   #resolveReviewEffortEscalation(

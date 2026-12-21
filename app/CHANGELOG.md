@@ -6,6 +6,16 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.92.5] - 2026-12-21
+
+### Changed
+
+- O resumo de tempo, tokens e franquia passa a ser de cada tarefa: cada pedido novo num trabalho de manutenção ganha o próprio cartão, logo antes do pedido seguinte, e o último aparece no fim da conversa.
+- O tempo principal do resumo é o dos agentes trabalhando; o tempo do pedido à entrega (com esperas e app fechado) aparece embaixo.
+- Quando a franquia somada de uma tarefa passa de 100%, o cartão explica (por exemplo, 500% equivale a 5 franquias inteiras de 5h).
+- "Escalonamento automático de esforço" vale também para a implementação: a cada rodada de correção, o implementador sobe 1 nível (médio → alto → extra alto).
+- O TunaBot procura atualização a cada 30 minutos (antes, 4 horas), tenta de novo se a busca ao abrir falhar, busca ao voltar para a janela se a última busca tiver mais de 10 minutos e não pula mais a busca depois de uma instalação com erro. Cada busca fica registrada em `logs/update/tunabot-update.log`.
+
 ## [0.92.4] - 2026-12-21
 
 ### Added

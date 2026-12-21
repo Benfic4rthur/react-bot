@@ -44,7 +44,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDictation } from "../lib/dictation";
 import { DICTATION_SILENCE_SECONDS, useDictationSendMode } from "../lib/dictation-preference";
 import type { GitHubConnectorRepository, GitHubConnectorStatus } from "../lib/github-api";
@@ -80,7 +80,7 @@ import {
 } from "./JobAttachments";
 import { JobDeliverableCard } from "./JobDeliverableCard";
 import { JobModeToggle } from "./JobModeToggle";
-import { JobUsageSummaryCard } from "./JobUsageSummaryCard";
+import { JobUsageSummaryCard, usageTaskScopes } from "./JobUsageSummaryCard";
 import { MarkdownMessage } from "./MarkdownMessage";
 import { PreviewPanel } from "./PreviewPanel";
 import { RenameJobDialog } from "./RenameJobDialog";
@@ -1132,89 +1132,100 @@ export function JobWorkspacePage({
                       isPreStart,
                       job.status === "running",
                     );
+                    const taskScopes = usageTaskScopes(detail);
                     return timeline.map((event, index) => {
-                      if (
-                        event.kind === "stage_completed" &&
-                        (timeline[index + 1]?.metadata.nothingToDo || timeline[index + 1]?.metadata.planProposal)
-                      )
-                        return null;
-                      const message = conversationText(event, pendingApproval?.id, isPreStart);
-                      if (!message)
-                        return (
-                          <StageReceipt
-                            key={event.id}
-                            event={event}
-                            usage={usageForTimelineEvent(detail, index)}
-                            activeBlock={reader.key === event.id ? reader.block : null}
-                            onOpenLink={openLink}
-                          />
-                        );
-                      const mine = event.actor === "user";
-                      const canResend = mine && resendableIds.has(event.id);
-                      if (mine) {
-                        return (
-                          <div key={event.id} className="flex items-start justify-end gap-3">
-                            <div className="flex max-w-[85%] flex-col items-end">
-                              <p className="mb-1 text-xs font-medium text-zinc-400">Você</p>
-                              <SentAttachmentList
-                                paths={splitJobMessageAttachments(message).attachmentPaths}
-                                preview={filePreviewApi}
-                              />
-                              <div className="w-full rounded-2xl bg-[#25272c] px-4 py-3">
-                                <p className="whitespace-pre-wrap break-words text-sm leading-6 text-zinc-100">
-                                  {splitJobMessageAttachments(message).text}
-                                </p>
-                              </div>
-                              {canResend && (
-                                <button
-                                  type="button"
-                                  disabled={busy || publishing || (isInterrupted && unavailableRoles.length > 0)}
-                                  onClick={() => {
-                                    if (isInterrupted) {
-                                      onResume();
-                                    } else {
-                                      onSendMessage(message, () => undefined);
-                                    }
-                                  }}
-                                  aria-label="Reenviar mensagem"
-                                  title={
-                                    isInterrupted && unavailableRoles.length > 0
-                                      ? "Troque o provedor indisponível nos detalhes antes de reenviar"
-                                      : "Reenviar esta mensagem"
-                                  }
-                                  className="mt-1.5 inline-flex items-center gap-1 rounded-lg border border-white/[0.1] bg-[#1a1c20] px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-white/[0.2] hover:bg-[#23262c] hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
-                                >
-                                  <RotateCcw className="h-3 w-3" />
-                                  Reenviar
-                                </button>
-                              )}
-                            </div>
-                            <AgentAvatar agent="user" size={24} />
-                          </div>
-                        );
-                      }
-                      return (
-                        <div key={event.id} className="group flex items-start gap-3">
-                          <AgentAvatar agent={event.actor} size={24} />
-                          <div className="min-w-0 flex-1">
-                            <p className="mb-1 text-xs font-medium text-zinc-400">{providerLabel(event.actor)}</p>
-                            <MarkdownMessage
-                              text={message}
+                      const closedTask = taskScopes.closedBy.get(event.id);
+                      const node = (() => {
+                        if (
+                          event.kind === "stage_completed" &&
+                          (timeline[index + 1]?.metadata.nothingToDo || timeline[index + 1]?.metadata.planProposal)
+                        )
+                          return null;
+                        const message = conversationText(event, pendingApproval?.id, isPreStart);
+                        if (!message)
+                          return (
+                            <StageReceipt
+                              key={event.id}
+                              event={event}
+                              usage={usageForTimelineEvent(detail, index)}
                               activeBlock={reader.key === event.id ? reader.block : null}
                               onOpenLink={openLink}
                             />
-                            <ReplyActions
-                              messageKey={event.id}
-                              text={message}
-                              usage={usageForTimelineEvent(detail, index)}
-                              alwaysVisible={detailed || event.id === lastReplyId}
-                            />
+                          );
+                        const mine = event.actor === "user";
+                        const canResend = mine && resendableIds.has(event.id);
+                        if (mine) {
+                          return (
+                            <div key={event.id} className="flex items-start justify-end gap-3">
+                              <div className="flex max-w-[85%] flex-col items-end">
+                                <p className="mb-1 text-xs font-medium text-zinc-400">Você</p>
+                                <SentAttachmentList
+                                  paths={splitJobMessageAttachments(message).attachmentPaths}
+                                  preview={filePreviewApi}
+                                />
+                                <div className="w-full rounded-2xl bg-[#25272c] px-4 py-3">
+                                  <p className="whitespace-pre-wrap break-words text-sm leading-6 text-zinc-100">
+                                    {splitJobMessageAttachments(message).text}
+                                  </p>
+                                </div>
+                                {canResend && (
+                                  <button
+                                    type="button"
+                                    disabled={busy || publishing || (isInterrupted && unavailableRoles.length > 0)}
+                                    onClick={() => {
+                                      if (isInterrupted) {
+                                        onResume();
+                                      } else {
+                                        onSendMessage(message, () => undefined);
+                                      }
+                                    }}
+                                    aria-label="Reenviar mensagem"
+                                    title={
+                                      isInterrupted && unavailableRoles.length > 0
+                                        ? "Troque o provedor indisponível nos detalhes antes de reenviar"
+                                        : "Reenviar esta mensagem"
+                                    }
+                                    className="mt-1.5 inline-flex items-center gap-1 rounded-lg border border-white/[0.1] bg-[#1a1c20] px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-white/[0.2] hover:bg-[#23262c] hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
+                                  >
+                                    <RotateCcw className="h-3 w-3" />
+                                    Reenviar
+                                  </button>
+                                )}
+                              </div>
+                              <AgentAvatar agent="user" size={24} />
+                            </div>
+                          );
+                        }
+                        return (
+                          <div key={event.id} className="group flex items-start gap-3">
+                            <AgentAvatar agent={event.actor} size={24} />
+                            <div className="min-w-0 flex-1">
+                              <p className="mb-1 text-xs font-medium text-zinc-400">{providerLabel(event.actor)}</p>
+                              <MarkdownMessage
+                                text={message}
+                                activeBlock={reader.key === event.id ? reader.block : null}
+                                onOpenLink={openLink}
+                              />
+                              <ReplyActions
+                                messageKey={event.id}
+                                text={message}
+                                usage={usageForTimelineEvent(detail, index)}
+                                alwaysVisible={detailed || event.id === lastReplyId}
+                              />
+                            </div>
                           </div>
-                        </div>
+                        );
+                      })();
+                      if (!closedTask) return node;
+                      return (
+                        <Fragment key={event.id}>
+                          <JobUsageSummaryCard detail={detail} scope={closedTask} />
+                          {node}
+                        </Fragment>
                       );
                     });
                   })()}
-                  {isFinished && <JobUsageSummaryCard detail={detail} />}
+                  {isFinished && <JobUsageSummaryCard detail={detail} scope={usageTaskScopes(detail).current} />}
                 </section>
               ) : (
                 <div className="space-y-3">

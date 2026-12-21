@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { copyFileSync, createWriteStream, readFileSync, unlinkSync } from "node:fs";
+import { appendFileSync, copyFileSync, createWriteStream, mkdirSync, readFileSync, unlinkSync } from "node:fs";
 import { mkdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, win32 } from "node:path";
@@ -10,7 +10,8 @@ const DEFAULT_GITHUB_REPO = "Benfic4rthur/tunabot";
 const TRUSTED_GITHUB_REPOS = ["Benfic4rthur/react-bot", "Benfic4rthur/tunabot"];
 const TUNABOT_FIRST_VERSION = "0.92.0";
 const STARTUP_CHECK_DELAY_MS = 10_000;
-const PERIODIC_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1_000;
+const PERIODIC_CHECK_INTERVAL_MS = 30 * 60 * 1_000;
+const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000];
 
 interface GitHubReleaseAsset {
   name: string;
@@ -71,6 +72,7 @@ export interface TunaBotUpdaterOptions {
   fetchImpl?: typeof fetch;
   requestQuit?: () => void;
   now?: () => string;
+  logFile?: string;
 }
 
 export function normalizeVersion(raw: string): string {
@@ -152,6 +154,9 @@ export class TunaBotUpdater {
   #pendingAssetKind: "zip" | "installer" | null = null;
   #downloaded: DownloadedUpdate | null = null;
   #startupTimer: ReturnType<typeof setTimeout> | null = null;
+  #retryTimer: ReturnType<typeof setTimeout> | null = null;
+  #lastCheckMs = 0;
+  readonly #logFile: string | null;
   #periodicTimer: ReturnType<typeof setInterval> | null = null;
   #checkInFlight: Promise<TunaBotUpdateState> | null = null;
   #downloadInFlight: Promise<DownloadedUpdate | null> | null = null;
@@ -167,6 +172,7 @@ export class TunaBotUpdater {
     this.#fetch = options.fetchImpl ?? fetch;
     this.#requestQuit = options.requestQuit ?? (() => undefined);
     this.#now = options.now ?? (() => new Date().toISOString());
+    this.#logFile = options.logFile ?? null;
     this.#state = {
       phase: "idle",
       currentVersion: this.#currentVersion,
@@ -203,14 +209,48 @@ export class TunaBotUpdater {
     } catch {
       // Most launches have no failed installation to report.
     }
-    if (this.#state.phase !== "error")
-      this.#startupTimer = setTimeout(() => {
-        this.#startupTimer = null;
-        void this.checkForUpdates().catch(() => undefined);
-      }, STARTUP_CHECK_DELAY_MS);
-    this.#periodicTimer = setInterval(() => {
-      void this.checkForUpdates().catch(() => undefined);
-    }, PERIODIC_CHECK_INTERVAL_MS);
+    this.#startupTimer = setTimeout(() => {
+      this.#startupTimer = null;
+      this.#automaticCheck(0);
+    }, STARTUP_CHECK_DELAY_MS);
+    this.#periodicTimer = setInterval(() => this.#automaticCheck(0), PERIODIC_CHECK_INTERVAL_MS);
+  }
+
+  checkIfStale(maxAgeMs: number): void {
+    if (!this.#enabled || this.#startupTimer) return;
+    if (Date.now() - this.#lastCheckMs < maxAgeMs) return;
+    this.#automaticCheck(0);
+  }
+
+  #automaticCheck(attempt: number): void {
+    if (this.#retryTimer) {
+      clearTimeout(this.#retryTimer);
+      this.#retryTimer = null;
+    }
+    void this.checkForUpdates()
+      .then((state) => {
+        const delay = RETRY_DELAYS_MS[attempt];
+        if (state.phase === "error" && delay !== undefined) {
+          this.#retryTimer = setTimeout(() => {
+            this.#retryTimer = null;
+            this.#automaticCheck(attempt + 1);
+          }, delay);
+        }
+      })
+      .catch(() => undefined);
+  }
+
+  #log(state: TunaBotUpdateState): void {
+    if (!this.#logFile) return;
+    try {
+      mkdirSync(dirname(this.#logFile), { recursive: true });
+      appendFileSync(
+        this.#logFile,
+        `${JSON.stringify({ at: new Date().toISOString(), phase: state.phase, current: state.currentVersion, latest: state.latestVersion, error: state.error })}\n`,
+      );
+    } catch {
+      return;
+    }
   }
 
   dispose(): void {
@@ -221,6 +261,10 @@ export class TunaBotUpdater {
     if (this.#periodicTimer) {
       clearInterval(this.#periodicTimer);
       this.#periodicTimer = null;
+    }
+    if (this.#retryTimer) {
+      clearTimeout(this.#retryTimer);
+      this.#retryTimer = null;
     }
   }
 
@@ -239,9 +283,15 @@ export class TunaBotUpdater {
     if (this.#installInFlight || this.#downloadInFlight) return this.getState();
     if (this.#checkInFlight) return this.#checkInFlight;
 
-    const work = this.#runCheck().finally(() => {
-      this.#checkInFlight = null;
-    });
+    this.#lastCheckMs = Date.now();
+    const work = this.#runCheck()
+      .then((state) => {
+        this.#log(state);
+        return state;
+      })
+      .finally(() => {
+        this.#checkInFlight = null;
+      });
     this.#checkInFlight = work;
     return work;
   }

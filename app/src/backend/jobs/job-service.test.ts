@@ -869,7 +869,7 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
     expect(nextSupportedReasoningEffort("medium", [])).toBe("high");
   });
 
-  it("escalona apenas o agente de revisão em problemas críticos, respeita níveis do modelo, registra logs e não altera padrões de novos trabalhos", async () => {
+  it("escalona a revisão em problemas críticos e a implementação a cada rodada, respeita níveis do modelo, registra logs e não altera padrões de novos trabalhos", async () => {
     const { dbPath, protectedDir, glintFolder } = createTempWorkspace();
     const seenEfforts: Array<{ role: string; round: number; effort: string | null }> = [];
     const customExecutor: JobStageExecutor = {
@@ -1035,8 +1035,12 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
         { role: "review", round: 3, effort: "high" },
       ]);
 
-      // Outros papéis permanecem isolados e intactos em "low"
-      expect(seenEfforts.filter((e) => e.role !== "review").every((e) => e.effort === "low")).toBe(true);
+      expect(
+        seenEfforts.filter((e) => e.role !== "review" && e.role !== "implement").every((e) => e.effort === "low"),
+      ).toBe(true);
+      const implementEfforts = seenEfforts.filter((e) => e.role === "implement");
+      expect(implementEfforts[0]?.effort).toBe("low");
+      expect(implementEfforts.slice(1).every((e) => e.effort !== "low")).toBe(true);
 
       // Logs de escalonamento gravados na timeline com nível anterior, novo nível, rodada e justificativa
       const detail = service.getJob(created.job.id);

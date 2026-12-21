@@ -230,20 +230,19 @@ export function ProvidersPanel({
             {onToggleAutoEscalateReviewEffort && (
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-[#121316] px-4 py-3">
                 <div className="min-w-0 flex-1">
-                  <div className="text-xs font-medium text-zinc-200">
-                    Escalonamento automático de esforço na revisão
-                  </div>
+                  <div className="text-xs font-medium text-zinc-200">Escalonamento automático de esforço</div>
                   <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-400">
-                    Aumenta em 1 nível o esforço apenas do agente de revisão quando a avaliação aponta riscos críticos,
-                    regressões recorrentes ou correções complexas. Alterações manuais no trabalho têm prioridade e novos
-                    trabalhos sempre usam o padrão.
+                    Vale para a revisão e para a implementação. A cada rodada de correção, a implementação sobe 1 nível
+                    de esforço (por exemplo, médio → alto → extra alto). A revisão sobe 1 nível quando a avaliação
+                    aponta riscos críticos, regressões recorrentes ou correções complexas. Alterações manuais na revisão
+                    têm prioridade, e novos trabalhos sempre começam no padrão.
                   </p>
                 </div>
                 <button
                   type="button"
                   role="switch"
                   aria-checked={autoEscalateReviewEffort}
-                  aria-label="Escalonamento automático de esforço na revisão"
+                  aria-label="Escalonamento automático de esforço"
                   disabled={busyProvider === "roles"}
                   onClick={() => onToggleAutoEscalateReviewEffort(!autoEscalateReviewEffort)}
                   className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition disabled:opacity-50 ${

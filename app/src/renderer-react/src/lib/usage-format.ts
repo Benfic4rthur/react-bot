@@ -144,7 +144,18 @@ function addQuotaSpends(target: Map<number, number>, spends: readonly JobQuotaSp
   }
 }
 
-export function buildJobUsageBreakdown(detail: JobDetail): JobUsageBreakdown | null {
+export interface UsageTaskScope {
+  from: string | null;
+  to: string | null;
+  task: string | null;
+}
+
+export function buildJobUsageBreakdown(
+  detail: JobDetail,
+  scope: UsageTaskScope = { from: null, to: null, task: null },
+): JobUsageBreakdown | null {
+  const inScope = (at: string) => (scope.from === null || at >= scope.from) && (scope.to === null || at < scope.to);
+  const scoped = scope.from !== null || scope.to !== null;
   const usageByRun = new Map((detail.stageUsage ?? []).map((usage) => [usage.stageRunId, usage]));
   const consumedUsageIds = new Set<string>();
 
@@ -182,6 +193,7 @@ export function buildJobUsageBreakdown(detail: JobDetail): JobUsageBreakdown | n
 
   for (const run of detail.stageRuns) {
     if (run.stage === "user_approval") continue;
+    if (!inScope(run.startedAt)) continue;
     const usage = usageByRun.get(run.id);
     const providerId = usage?.providerId ?? (isProviderActor(run.actor) ? run.actor : null);
     if (!providerId) continue;
@@ -212,7 +224,7 @@ export function buildJobUsageBreakdown(detail: JobDetail): JobUsageBreakdown | n
   }
 
   for (const usage of detail.stageUsage ?? []) {
-    if (consumedUsageIds.has(usage.stageRunId)) continue;
+    if (scoped || consumedUsageIds.has(usage.stageRunId)) continue;
     const bucket = ensureBucket(usage.providerId);
     bucket.newTokens += usage.newTokens;
     bucket.cachedTokens += usage.cachedTokens;
@@ -223,7 +235,7 @@ export function buildJobUsageBreakdown(detail: JobDetail): JobUsageBreakdown | n
   if (buckets.size === 0) return null;
 
   for (const approval of detail.approvals) {
-    if (approval.resolvedAt) {
+    if (approval.resolvedAt && inScope(approval.resolvedAt)) {
       const resolvedMs = Date.parse(approval.resolvedAt);
       if (Number.isFinite(resolvedMs)) latestEndMs = Math.max(latestEndMs, resolvedMs);
     }

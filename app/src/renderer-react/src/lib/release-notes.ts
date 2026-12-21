@@ -6,6 +6,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.92.5",
+    date: "21/12/2026",
+    items: [
+      "Cada tarefa ganha o próprio resumo de tempo, tokens e franquia, com o tempo real dos agentes trabalhando.",
+      "O esforço da implementação sobe sozinho a cada rodada de correção.",
+      "O TunaBot procura atualização com mais frequência e tenta de novo se a busca falhar.",
+    ],
+  },
+  {
     version: "0.92.4",
     date: "21/12/2026",
     items: [

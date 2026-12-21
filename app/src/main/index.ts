@@ -1379,6 +1379,7 @@ function registerIpcHandlers({
         autoDownload: false,
         execPath: process.execPath,
         requestQuit: () => quitFor("update"),
+        logFile: join(app.getPath("userData"), "logs", "update", "tunabot-update.log"),
       });
       const stopUpdateForwarding = tunaBotUpdater.subscribe((state) => {
         for (const window of BrowserWindow.getAllWindows()) {
@@ -1386,7 +1387,10 @@ function registerIpcHandlers({
         }
       });
       tunaBotUpdater.start();
+      const checkOnFocus = () => tunaBotUpdater.checkIfStale(10 * 60_000);
+      app.on("browser-window-focus", checkOnFocus);
       app.once("will-quit", () => {
+        app.off("browser-window-focus", checkOnFocus);
         stopUpdateForwarding();
         tunaBotUpdater.dispose();
         tunaBotUpdater.installPendingUpdateOnQuit();
