@@ -1,5 +1,7 @@
 import { execFile } from "node:child_process";
+import { lookup } from "node:dns/promises";
 import { realpath, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { basename, dirname, join, parse, resolve } from "node:path";
 import { promisify } from "node:util";
 import type { AgentProviderId } from "@openbot/contracts/agent-providers";
@@ -27,6 +29,7 @@ import {
   type JobRoleModelConfigs,
   type JobStageId,
   type JobSummary,
+  type JobTimelineEvent,
   type JobTurnUsage,
   type JobWorkflowRole,
   type JobWorkspaceOverview,
@@ -60,6 +63,7 @@ import {
 import { resolveJobAttachmentsFolder } from "./job-data-files";
 import { JobDatabase } from "./job-database";
 import { type JobStageContext, type JobStageExecutor, LocalSandboxStageExecutor } from "./job-executor";
+import { JobProgressStore, type SavedJobProgress } from "./job-progress-store";
 import { JobUsageStore } from "./job-usage-store";
 
 const execFileAsync = promisify(execFile);
@@ -101,9 +105,15 @@ export class JobService {
   readonly #lastActivity = new Map<string, JobLiveActivity>();
   readonly #exhaustedProviders = new Map<string, Set<AgentProviderId>>();
   readonly #announcedTasks = new Map<string, Set<string>>();
+  readonly #safePause = new Set<string>();
+  readonly #progress: JobProgressStore;
+  readonly #networkWaits = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(options: JobServiceOptions) {
     this.db = new JobDatabase(options.dbPath);
+    this.#progress = new JobProgressStore(
+      join(options.dbPath === ":memory:" ? tmpdir() : dirname(options.dbPath), "tunabot-progresso"),
+    );
     this.#attachmentRoot = resolveJobAttachmentsFolder(dirname(resolve(options.dbPath)));
     this.#usage = new JobUsageStore(this.db.db);
     this.#protectedRoots = (options.protectedRoots ?? []).map((entry) => resolve(entry));
@@ -252,24 +262,12 @@ export class JobService {
     const now = this.#now();
     for (const job of running) {
       const stageToResume: JobStageId = job.currentStage ?? "gpt_plan";
-      this.db.transaction(() => {
-        this.db.interruptOpenStageRuns(job.id, now);
-        this.db.updateJob(job.id, {
-          status: "paused_interrupted",
-          interruptedStage: stageToResume,
-          updatedAt: now,
-        });
-        this.db.appendTimelineEvent({
-          jobId: job.id,
-          kind: "stage_interrupted",
-          actor: "system",
-          stage: stageToResume,
-          title: `Execução interrompida na etapa ${stageDisplayName(stageToResume)}`,
-          body: "O aplicativo foi fechado enquanto esta etapa estava em andamento. Clique em Retomar trabalho para continuar exatamente deste ponto mantendo os agentes salvos neste trabalho.",
-          metadata: { interruptedStage: stageToResume, roleAssignments: job.roleAssignments },
-          createdAt: now,
-        });
-      });
+      this.#markInterrupted(
+        job,
+        now,
+        `Execução interrompida na etapa ${stageDisplayName(stageToResume)}`,
+        "O aplicativo foi fechado enquanto esta etapa estava em andamento. O progresso do agente ficou salvo: clique em Retomar trabalho para continuar de onde parou, sem refazer o que já foi feito.",
+      );
       const updated = this.db.getJobSummary(job.id);
       if (updated) recovered.push(updated);
     }
@@ -316,6 +314,7 @@ export class JobService {
       stageUsage: this.#usage.list(jobId),
       liveUsage: job.status === "running" ? (this.#liveUsage.get(jobId) ?? null) : null,
       liveActivity: job.status === "running" ? (this.#liveActivity.get(jobId) ?? null) : null,
+      safePauseRequested: this.#safePause.has(jobId),
     };
   }
 
@@ -369,7 +368,9 @@ export class JobService {
         };
         this.#liveActivity.set(jobId, next);
         this.#lastActivity.set(jobId, next);
-        if (tasks) this.#announceCompletedTasks(jobId, run.stage, tasks);
+        const finishedTasks = tasks ? this.#announceCompletedTasks(jobId, run.stage, tasks) : 0;
+        this.#saveProgress(jobId, run.stage, next);
+        if (finishedTasks > 0 && this.#safePause.has(jobId)) queueMicrotask(() => this.#pauseNow(jobId));
         this.#emit({ type: "job-updated", jobId });
       },
       recordTurnUsage: (usage) => {
@@ -1241,6 +1242,8 @@ export class JobService {
     }
     this.#liveUsage.delete(jobId);
     this.#liveActivity.delete(jobId);
+    this.#safePause.delete(jobId);
+    this.#progress.remove(jobId);
     const job = this.db.getJobSummary(jobId);
     const attachmentPaths = this.db
       .listTimelineEvents(jobId)
@@ -1294,6 +1297,8 @@ export class JobService {
   async dispose(): Promise<void> {
     if (this.#disposed) return;
     this.#disposed = true;
+    for (const timer of this.#networkWaits.values()) clearTimeout(timer);
+    this.#networkWaits.clear();
     for (const entry of this.#activeRuns.values()) {
       entry.abort.abort();
     }
@@ -1533,7 +1538,13 @@ export class JobService {
     const correctionNotes = [...initialCorrections];
 
     try {
+      let firstPass = true;
       while (!signal.aborted && !this.#disposed) {
+        if (!firstPass && this.#safePause.has(jobId)) {
+          this.#pauseNow(jobId);
+          return;
+        }
+        firstPass = false;
         const job = this.db.getJobSummary(jobId);
         if (!job?.projectPath || !job.projectName) return;
         const { projectName, projectPath } = job;
@@ -1973,6 +1984,10 @@ export class JobService {
       if (signal.aborted || this.#disposed) return;
       const message = error instanceof Error ? error.message : String(error);
       const now = this.#now();
+      if (isNetworkFailure(message)) {
+        this.#waitForNetwork(jobId, message);
+        return;
+      }
       const isQuotaExhausted = message.startsWith("Sem franquia disponível em ");
       const handoff = isQuotaExhausted ? this.#quotaHandoff(jobId, stage) : null;
       if (handoff && this.#switchToFallback(jobId, stage, handoff, message, now)) return;
@@ -2006,10 +2021,172 @@ export class JobService {
       this.#emit({ type: "workspace-updated", jobId });
     }
   }
-  #announceCompletedTasks(jobId: string, stage: JobStageId, tasks: readonly JobLiveTask[]): void {
+  #saveProgress(jobId: string, stage: JobStageId, activity: JobLiveActivity): void {
     const role = roleForStage(stage);
     const job = this.db.getJobSummary(jobId);
     if (!role || !job) return;
+    const progress: SavedJobProgress = {
+      stage,
+      round: job.revisionRound,
+      providerId: job.roleAssignments[role],
+      tasks: activity.tasks ?? [],
+      updates: activity.updates.slice(-8),
+    };
+    this.#progress.write(jobId, progress);
+  }
+
+  #savedProgress(jobId: string, stage: JobStageId, round: number): JobQuotaHandoff | null {
+    const raw = this.#progress.read(jobId);
+    if (typeof raw !== "object" || raw === null) return null;
+    if (!("stage" in raw) || raw.stage !== stage || !("round" in raw) || raw.round !== round) return null;
+    return parseQuotaHandoff(raw);
+  }
+
+  requestSafePause(jobId: string): JobDetail {
+    const job = this.#requireJob(jobId);
+    if (job.status !== "running" || !this.#activeRuns.has(jobId)) {
+      throw new Error("Este trabalho não está rodando agora.");
+    }
+    if (!this.#safePause.has(jobId)) {
+      this.#safePause.add(jobId);
+      const role = job.currentStage ? roleForStage(job.currentStage) : null;
+      const label = role ? jobProviderDisplayName(job.roleAssignments[role]) : "o agente";
+      this.db.appendTimelineEvent({
+        jobId,
+        kind: "system_notice",
+        actor: "system",
+        stage: job.currentStage,
+        title: "Pausa com segurança pedida",
+        body: `O TunaBot pausa assim que ${label} concluir a tarefa atual (ou a etapa, se não houver lista de tarefas). Nada se perde: depois é só clicar em Retomar trabalho.`,
+        metadata: { safePause: true },
+        createdAt: this.#now(),
+      });
+      this.#emit({ type: "job-updated", jobId });
+    }
+    return this.getJob(jobId);
+  }
+
+  cancelSafePause(jobId: string): JobDetail {
+    this.#requireJob(jobId);
+    if (this.#safePause.delete(jobId)) this.#emit({ type: "job-updated", jobId });
+    return this.getJob(jobId);
+  }
+
+  runningJobIds(): string[] {
+    return this.db
+      .listRunningJobs()
+      .filter((job) => this.#activeRuns.has(job.id))
+      .map((job) => job.id);
+  }
+
+  requestSafePauseForAll(): string[] {
+    const ids = this.runningJobIds();
+    for (const id of ids) this.requestSafePause(id);
+    return ids;
+  }
+
+  #waitForNetwork(jobId: string, message: string): void {
+    const job = this.db.getJobSummary(jobId);
+    if (!job) return;
+    this.#markInterrupted(
+      job,
+      this.#now(),
+      "A conexão com a internet caiu",
+      `O progresso ficou salvo. O TunaBot testa a conexão a cada 30 segundos e retoma sozinho quando ela voltar (até 2 horas). Você também pode clicar em Retomar trabalho.\n\nErro: ${message.slice(0, 300)}`,
+    );
+    this.#liveActivity.delete(jobId);
+    this.#emit({ type: "job-updated", jobId });
+    const startedAt = Date.now();
+    const check = () => {
+      this.#networkWaits.delete(jobId);
+      if (this.#disposed) return;
+      const current = this.db.getJobSummary(jobId);
+      if (current?.status !== "paused_interrupted") return;
+      void lookup("github.com").then(
+        () => {
+          if (this.#disposed || this.db.getJobSummary(jobId)?.status !== "paused_interrupted") return;
+          try {
+            this.resumeJob(jobId);
+            this.db.appendTimelineEvent({
+              jobId,
+              kind: "system_notice",
+              actor: "system",
+              stage: current.interruptedStage ?? current.currentStage,
+              title: "A internet voltou. O trabalho continua de onde parou",
+              body: "",
+              metadata: { networkResumed: true },
+              createdAt: this.#now(),
+            });
+            this.#emit({ type: "job-updated", jobId });
+          } catch (error) {
+            this.db.appendTimelineEvent({
+              jobId,
+              kind: "system_notice",
+              actor: "system",
+              stage: current.interruptedStage ?? current.currentStage,
+              title: "A internet voltou, mas não deu para retomar sozinho",
+              body: `${error instanceof Error ? error.message : String(error)}\n\nClique em Retomar trabalho.`,
+              metadata: { networkResumeFailed: true },
+              createdAt: this.#now(),
+            });
+            this.#emit({ type: "job-updated", jobId });
+          }
+        },
+        () => {
+          if (Date.now() - startedAt < 2 * 60 * 60 * 1000) {
+            this.#networkWaits.set(jobId, setTimeout(check, 30_000));
+          }
+        },
+      );
+    };
+    const previous = this.#networkWaits.get(jobId);
+    if (previous) clearTimeout(previous);
+    this.#networkWaits.set(jobId, setTimeout(check, 30_000));
+  }
+
+  #pauseNow(jobId: string): void {
+    this.#safePause.delete(jobId);
+    const job = this.db.getJobSummary(jobId);
+    const active = this.#activeRuns.get(jobId);
+    if (job?.status !== "running" || !active) return;
+    active.abort.abort();
+    this.#markInterrupted(
+      job,
+      this.#now(),
+      "Pausado com segurança",
+      "O trabalho foi pausado entre uma tarefa e outra. O progresso ficou salvo: clique em Retomar trabalho para continuar de onde parou.",
+    );
+    this.#liveActivity.delete(jobId);
+    this.#emit({ type: "job-updated", jobId });
+  }
+
+  #markInterrupted(job: JobSummary, now: string, title: string, body: string): void {
+    const stageToResume: JobStageId = job.currentStage ?? "gpt_plan";
+    this.db.transaction(() => {
+      this.db.interruptOpenStageRuns(job.id, now);
+      this.db.updateJob(job.id, {
+        status: "paused_interrupted",
+        interruptedStage: stageToResume,
+        updatedAt: now,
+      });
+      this.db.appendTimelineEvent({
+        jobId: job.id,
+        kind: "stage_interrupted",
+        actor: "system",
+        stage: stageToResume,
+        title,
+        body,
+        metadata: { interruptedStage: stageToResume, roleAssignments: job.roleAssignments },
+        createdAt: now,
+      });
+    });
+  }
+
+  #announceCompletedTasks(jobId: string, stage: JobStageId, tasks: readonly JobLiveTask[]): number {
+    const role = roleForStage(stage);
+    const job = this.db.getJobSummary(jobId);
+    if (!role || !job) return 0;
+    let finished = 0;
     const providerId = job.roleAssignments[role];
     const announced = this.#announcedTasks.get(jobId) ?? new Set<string>();
     this.#announcedTasks.set(jobId, announced);
@@ -2019,6 +2196,7 @@ export class JobService {
       const key = `${stage}:${job.revisionRound}:${providerId}:${index}:${task.text}`;
       if (announced.has(key)) return;
       announced.add(key);
+      finished += 1;
       this.db.appendTimelineEvent({
         jobId,
         kind: "agent_action",
@@ -2030,6 +2208,7 @@ export class JobService {
         createdAt: now,
       });
     });
+    return finished;
   }
 
   #quotaHandoff(jobId: string, stage: JobStageId): JobQuotaHandoff | null {
@@ -2094,7 +2273,7 @@ export class JobService {
   #handoffNote(jobId: string, stage: JobStageId, providerId: AgentProviderId): string | null {
     const events = this.db.listTimelineEvents(jobId);
     const notice = events.findLast((event) => event.stage === stage && event.kind === "system_notice");
-    if (notice?.metadata.quotaExhausted !== true) return null;
+    if (notice?.metadata.quotaExhausted !== true) return this.#resumeNote(jobId, stage, providerId, events);
     const finishedSince = this.db
       .listStageRuns(jobId)
       .some((run) => run.stage === stage && run.status === "completed" && (run.completedAt ?? "") > notice.createdAt);
@@ -2114,6 +2293,44 @@ export class JobService {
     }
     if (handoff.updates.length > 0) {
       lines.push(`Últimas atualizações de ${previous}:`, ...handoff.updates.map((update) => `- ${update}`));
+    }
+    return lines.join("\n");
+  }
+
+  #resumeNote(
+    jobId: string,
+    stage: JobStageId,
+    providerId: AgentProviderId,
+    events: readonly JobTimelineEvent[],
+  ): string | null {
+    const interrupted = events.findLast((event) => event.stage === stage && event.kind === "stage_interrupted");
+    const job = this.db.getJobSummary(jobId);
+    if (!interrupted || !job) return null;
+    const finishedSince = this.db
+      .listStageRuns(jobId)
+      .some(
+        (run) => run.stage === stage && run.status === "completed" && (run.completedAt ?? "") > interrupted.createdAt,
+      );
+    if (finishedSince) return null;
+    const saved = this.#savedProgress(jobId, stage, job.revisionRound);
+    const who =
+      saved && saved.providerId !== providerId
+        ? `${jobProviderDisplayName(saved.providerId)} começou esta etapa e ela foi interrompida. Você assume a partir daqui.`
+        : "Você já estava trabalhando nesta etapa e ela foi interrompida (o TunaBot foi fechado ou pausado).";
+    const lines = [
+      `Continuação: ${who}`,
+      "Antes de editar, rode `git status` e `git diff` na pasta do projeto para ver o que já foi feito. Não refaça nem desfaça o que já está pronto: continue de onde parou.",
+      "Se um teste ou comando estava rodando quando parou, rode de novo só ele.",
+    ];
+    if (saved && saved.tasks.length > 0) {
+      lines.push("Lista de tarefas quando parou:");
+      saved.tasks.forEach((task, index) => {
+        const mark = task.status === "completed" ? "[x]" : task.status === "inProgress" ? "[em andamento]" : "[ ]";
+        lines.push(`${index + 1}. ${mark} ${task.text}`);
+      });
+    }
+    if (saved && saved.updates.length > 0) {
+      lines.push("Últimas atualizações antes de parar:", ...saved.updates.map((update) => `- ${update}`));
     }
     return lines.join("\n");
   }
@@ -2268,4 +2485,11 @@ async function detectGitHubOriginRepo(folderPath: string): Promise<string | null
 
 function emptyUsage(usage: JobTurnUsage): JobTurnUsage {
   return { providerId: usage.providerId, newTokens: 0, cachedTokens: 0, outputTokens: 0, quota: null };
+}
+
+const NETWORK_FAILURE_PATTERN =
+  /\b(ENOTFOUND|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENETUNREACH|ENETDOWN|EHOSTUNREACH|ECONNABORTED)\b|fetch failed|socket hang up|network (error|is unreachable)|getaddrinfo|internet connection|connection (reset|refused|timed out|error)|sem conex[aã]o/i;
+
+function isNetworkFailure(message: string): boolean {
+  return NETWORK_FAILURE_PATTERN.test(message);
 }

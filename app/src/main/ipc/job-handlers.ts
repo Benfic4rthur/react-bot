@@ -90,6 +90,8 @@ export function jobIpcHandlers({
       approveJobPlan: payloadHandler(parseApproveJobPlanInput, (input) => jobs.approveJobPlan(input)),
       dismissJobPlan: payloadHandler(parseJobId, (jobId) => jobs.dismissJobPlan(jobId)),
       resumeJob: payloadHandler(parseJobId, (jobId) => jobs.resumeJob(jobId)),
+      requestSafePause: payloadHandler(parseJobId, (jobId) => jobs.requestSafePause(jobId)),
+      cancelSafePause: payloadHandler(parseJobId, (jobId) => jobs.cancelSafePause(jobId)),
       decideApproval: payloadHandler(parseDecideJobApprovalInput, (input) => jobs.decideApproval(input)),
       setExecutionMode: payloadHandler(parseSetJobExecutionModeInput, (input) => jobs.setExecutionMode(input)),
       getDefaultRoleAssignments: handler(() => jobs.getDefaultRoleAssignments()),

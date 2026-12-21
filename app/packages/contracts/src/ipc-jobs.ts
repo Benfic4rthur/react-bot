@@ -446,6 +446,7 @@ export interface JobDetail {
   stageUsage?: JobStageUsage[];
   liveUsage?: JobLiveUsage | null;
   liveActivity?: JobLiveActivity | null;
+  safePauseRequested?: boolean;
 }
 
 export interface CreateJobInput {

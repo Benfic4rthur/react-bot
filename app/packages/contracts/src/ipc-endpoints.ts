@@ -2544,6 +2544,8 @@ export const IPC_ENDPOINTS = {
     approveJobPlan: request<ApproveJobPlanInput, JobDetail>()("jobs:approve-job-plan"),
     dismissJobPlan: request<string, JobDetail>()("jobs:dismiss-job-plan"),
     resumeJob: request<string, JobDetail>()("jobs:resume-job"),
+    requestSafePause: request<string, JobDetail>()("jobs:request-safe-pause"),
+    cancelSafePause: request<string, JobDetail>()("jobs:cancel-safe-pause"),
     decideApproval: request<DecideJobApprovalInput, JobDetail>()("jobs:decide-approval"),
     setExecutionMode: request<SetJobExecutionModeInput, JobDetail>()("jobs:set-execution-mode"),
     getDefaultRoleAssignments: request<undefined, JobRoleAssignments>()("jobs:get-default-role-assignments"),

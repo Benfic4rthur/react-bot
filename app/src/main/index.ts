@@ -293,6 +293,43 @@ function recordExit(reason: ExitReason): void {
   Effect.runFork(crashTrace.flush());
 }
 
+let quitJobsPromptOpen = false;
+
+function confirmQuitWithRunningJobs(jobs: ApplicationServices["jobs"]): void {
+  const running = jobs.runningJobIds();
+  if (running.length === 0) {
+    quitFor("tray");
+    return;
+  }
+  if (quitJobsPromptOpen) return;
+  quitJobsPromptOpen = true;
+  const count = running.length;
+  void dialog
+    .showMessageBox({
+      type: "question",
+      title: "TunaBot",
+      message: count === 1 ? "Há um trabalho rodando agora" : `Há ${count} trabalhos rodando agora`,
+      detail:
+        "Pausar depois da tarefa atual: o agente termina o que está fazendo, o progresso fica salvo e o TunaBot fecha sozinho.\n\nFechar agora: para na hora. O progresso salvo é usado quando você retomar.\n\nContinuar na bandeja: o TunaBot segue trabalhando.",
+      buttons: ["Pausar depois da tarefa atual", "Fechar agora", "Continuar na bandeja"],
+      defaultId: 0,
+      cancelId: 2,
+      noLink: true,
+    })
+    .then(({ response }) => {
+      if (response === 0) {
+        jobs.requestSafePauseForAll();
+        void jobs.waitForIdle().then(() => quitFor("tray"));
+      } else if (response === 1) {
+        quitFor("tray");
+      }
+    })
+    .catch((error: unknown) => logger.warn("Unable to ask before quitting with running jobs:", toLogValue(error)))
+    .finally(() => {
+      quitJobsPromptOpen = false;
+    });
+}
+
 function quitFor(reason: ExitReason): void {
   recordExit(reason);
   app.quit();
@@ -2157,7 +2194,7 @@ if (!hasSingleInstanceLock) {
         open: () => reopenMainWindow(),
         openJob: (id) => reopenMainWindow(undefined, id),
         askScreen,
-        quit: () => quitFor("tray"),
+        quit: () => confirmQuitWithRunningJobs(built.jobs),
         stopRemoteControl: () => {
           void runCauseEffect(host.stopRemoteControl()).catch((error) =>
             logger.warn("Unable to stop remote control:", toLogValue(error)),

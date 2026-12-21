@@ -2064,6 +2064,8 @@ const openbotApi: OpenBotDesktopApi = {
     approveJobPlan: decodeJobDetail,
     dismissJobPlan: decodeJobDetail,
     resumeJob: decodeJobDetail,
+    requestSafePause: decodeJobDetail,
+    cancelSafePause: decodeJobDetail,
     decideApproval: decodeJobDetail,
     setExecutionMode: decodeJobDetail,
     getDefaultRoleAssignments: decodeJobRoleAssignments,

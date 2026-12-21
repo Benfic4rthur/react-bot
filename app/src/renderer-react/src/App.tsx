@@ -837,6 +837,12 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
                   },
                 )
               }
+              onSafePause={(enabled) =>
+                void runAction(
+                  () => (enabled ? api.requestSafePause(activeJob.job.id) : api.cancelSafePause(activeJob.job.id)),
+                  (detail) => setActiveJob(detail),
+                )
+              }
               onDecideApproval={(input) =>
                 void runAction(
                   () =>

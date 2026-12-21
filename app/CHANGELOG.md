@@ -6,6 +6,16 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.92.3] - 2026-12-21
+
+### Added
+
+- Botão "Pausar com segurança" no trabalho: o TunaBot pausa assim que o agente concluir a tarefa atual (ou a etapa), com o progresso salvo.
+- Ao sair pela bandeja com trabalho rodando, o TunaBot pergunta: pausar depois da tarefa atual (e fechar sozinho), fechar agora ou continuar na bandeja.
+- O progresso do agente (lista de tarefas e últimas atualizações) é gravado em disco a cada mudança, e resiste a queda de luz ou desligamento.
+- Ao retomar um trabalho interrompido, o agente recebe o que já fez e o que falta, confere o `git diff` e refaz só o teste ou comando que estava rodando, sem recomeçar a etapa do zero.
+- Se a internet cair, o trabalho pausa com o progresso salvo, o TunaBot testa a conexão a cada 30 segundos e retoma sozinho quando ela voltar (até 2 horas), avisando na conversa.
+
 ## [0.92.2] - 2026-12-21
 
 ### Added

@@ -6,6 +6,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.92.3",
+    date: "21/12/2026",
+    items: [
+      "Pausar com segurança: o trabalho pausa quando a tarefa atual termina, com o progresso salvo.",
+      "Ao sair pela bandeja com trabalho rodando, o TunaBot pergunta antes de fechar.",
+      "Depois de fechar, faltar luz ou cair a internet, o agente retoma de onde parou, sem refazer tudo. Se for a internet, ele volta sozinho.",
+    ],
+  },
+  {
     version: "0.92.2",
     date: "21/12/2026",
     items: [

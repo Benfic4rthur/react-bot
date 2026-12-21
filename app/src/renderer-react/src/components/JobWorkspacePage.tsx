@@ -117,6 +117,7 @@ interface JobWorkspacePageProps {
   onApprovePlan: () => void;
   onDismissPlan: () => void;
   onResume: () => void;
+  onSafePause?: (enabled: boolean) => void;
   onDecideApproval: (input: {
     approved: boolean;
     note?: string;
@@ -187,6 +188,7 @@ export function JobWorkspacePage({
   onApprovePlan,
   onDismissPlan,
   onResume,
+  onSafePause,
   onDecideApproval,
   onChangeMode,
   onOpenProviders,
@@ -680,6 +682,27 @@ export function JobWorkspacePage({
             locked={busy || job.status === "running"}
             onChangeMode={onChangeMode}
           />
+
+          {job.status === "running" && onSafePause && (
+            <button
+              type="button"
+              onClick={() => onSafePause(!detail.safePauseRequested)}
+              disabled={busy}
+              title={
+                detail.safePauseRequested
+                  ? "A pausa acontece quando a tarefa atual terminar. Clique para cancelar a pausa."
+                  : "Pausa quando a tarefa atual terminar, com o progresso salvo. Depois é só retomar."
+              }
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-50 ${
+                detail.safePauseRequested
+                  ? "border-orange-400/40 bg-orange-500/15 text-orange-200 hover:bg-orange-500/25"
+                  : "border-white/[0.12] bg-white/[0.04] text-zinc-200 hover:bg-white/[0.08]"
+              }`}
+            >
+              <PauseCircle className="h-3.5 w-3.5" />
+              {detail.safePauseRequested ? "Pausa pedida · cancelar" : "Pausar com segurança"}
+            </button>
+          )}
 
           {isInterrupted && (
             <button
