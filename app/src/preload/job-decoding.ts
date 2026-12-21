@@ -13,6 +13,8 @@ import {
   type JobSummary,
   type JobWorkspaceOverview,
   type LaunchJobDeliverableResult,
+  type ListGitHubReposResult,
+  type OnboardingSourceInfo,
   type OpenJobLinkResult,
   type PickJobFolderResult,
   parseJobRoleAssignments,
@@ -68,6 +70,30 @@ export function decodeJobDetail(value: unknown): JobDetail {
     throw new Error("Invalid JobDetail payload.");
   }
   return validatedPayload<JobDetail>(value);
+}
+
+export function decodeOptionalJobDetail(value: unknown): JobDetail | null {
+  return value === null ? null : decodeJobDetail(value);
+}
+
+export function decodeOptionalJobString(value: unknown): string | null {
+  if (value === null) return null;
+  if (!isString(value)) throw new Error("Invalid string payload.");
+  return value;
+}
+
+export function decodeOnboardingSourceInfo(value: unknown): OnboardingSourceInfo {
+  const record = requireRecord(value, "OnboardingSourceInfo");
+  if ((record.kind !== "local" && record.kind !== "github") || !Array.isArray(record.branches)) {
+    throw new Error("Invalid OnboardingSourceInfo payload.");
+  }
+  return validatedPayload<OnboardingSourceInfo>(value);
+}
+
+export function decodeListGitHubReposResult(value: unknown): ListGitHubReposResult {
+  const record = requireRecord(value, "ListGitHubReposResult");
+  if (!Array.isArray(record.repos)) throw new Error("Invalid ListGitHubReposResult payload.");
+  return validatedPayload<ListGitHubReposResult>(value);
 }
 
 export function decodePickJobFolderResult(value: unknown): PickJobFolderResult {

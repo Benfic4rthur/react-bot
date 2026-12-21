@@ -5,6 +5,7 @@ import {
   defaultProviderModel,
   isReasoningEffort,
 } from "./ipc-agent-identity";
+import type { JobWorkInfo } from "./ipc-job-work";
 import { type DynamicRecord, isDynamicRecord, isString } from "./runtime-values";
 
 export const JOB_STAGE_ORDER = [
@@ -208,7 +209,7 @@ export function pickLatestProviderModel<
   return best;
 }
 
-export type JobKind = "task" | "maintenance";
+export type JobKind = "task" | "maintenance" | "onboarding";
 
 export const JOB_PROVIDER_DISPLAY_NAMES: Readonly<Partial<Record<AgentProviderId, string>>> = {
   codex: "GPT (Codex)",
@@ -450,6 +451,7 @@ export interface JobDetail {
   liveUsage?: JobLiveUsage | null;
   liveActivity?: JobLiveActivity | null;
   safePauseRequested?: boolean;
+  work?: JobWorkInfo;
 }
 
 export interface CreateJobInput {
@@ -473,6 +475,7 @@ export interface SendJobMessageInput {
   jobId: string;
   text: string;
   attachments?: JobMessageAttachment[] | undefined;
+  newBranch?: boolean;
 }
 
 export const JOB_ATTACHMENT_LIMITS = { files: 20, bytesPerFile: 60 * 1024 * 1024 } as const;
@@ -664,8 +667,8 @@ function optionalExecutionMode(value: unknown): JobExecutionMode | undefined {
 
 function optionalJobKind(value: unknown): JobKind | undefined {
   if (value === undefined) return undefined;
-  if (value === "task" || value === "maintenance") return value;
-  throw new Error("Expected jobKind to be task or maintenance.");
+  if (value === "task" || value === "maintenance" || value === "onboarding") return value;
+  throw new Error("Expected jobKind to be task, maintenance or onboarding.");
 }
 
 function requireProviderId(value: unknown, label: string): AgentProviderId {
@@ -895,6 +898,7 @@ export function parseSendJobMessageInput(value: unknown): SendJobMessageInput {
     jobId: requireNonEmptyString(record.jobId, "jobId"),
     text,
     ...(attachments.length > 0 ? { attachments } : {}),
+    ...(record.newBranch === true ? { newBranch: true } : {}),
   };
 }
 

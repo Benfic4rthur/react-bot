@@ -42,6 +42,7 @@ export interface JobStageContext {
   planSummary: string;
   correctionNotes: string[];
   handoffNote?: string | null;
+  workspaceNote?: string | null;
   changedFiles: JobChangedFile[];
   testResults: JobTestResult[];
   latestReview: JobReviewReport | null;
@@ -117,6 +118,7 @@ export interface JobStageExecutor {
   runAntigravityReview(ctx: JobStageContext): Promise<AntigravityReviewStageOutput>;
   runGptEvaluate(ctx: JobStageContext): Promise<GptEvaluateStageOutput>;
   runGitHubPublish?(ctx: GitHubPublishStageContext): Promise<GitHubPublishStageOutput>;
+  runRoleTurn?(ctx: JobStageContext, prompt: string, sessionScope: string): Promise<string>;
 }
 
 export interface LocalSandboxExecutorOptions {
@@ -264,6 +266,70 @@ export class LocalSandboxStageExecutor implements JobStageExecutor {
         models: [],
       };
     });
+  }
+
+  async runRoleTurn(ctx: JobStageContext, prompt: string): Promise<string> {
+    await waitAbortable(this.#stepDelayMs, ctx.signal);
+    const files = (await scanProjectFiles(ctx.projectPath)).filter((item) => !item.endsWith("/"));
+    const file = files[0] ?? "README.md";
+    ctx.recordAction(
+      ctx.providerId,
+      `${ctx.providerLabel} analisou a pasta (Modo Sandbox Local)`,
+      `Arquivos vistos: ${files.slice(0, 6).join(", ") || "nenhum"}`,
+      {
+        providerId: ctx.providerId,
+      },
+    );
+    const finding = {
+      id: ctx.stageRole === "implement" ? "A1" : "B1",
+      title: `Validação de entrada ausente em ${file}`,
+      severity: "medium",
+      category: ctx.stageRole === "implement" ? "segurança" : "qualidade",
+      files: [{ path: file, line: 1 }],
+      evidence: "Simulação do Modo Sandbox Local.",
+      impact: "Entrada inválida pode chegar ao processamento.",
+      verification: "Ler o arquivo indicado.",
+      recommendation: "Validar a entrada antes de usar.",
+    };
+    if (prompt.includes('"followUps"')) {
+      return `Consolidação simulada.\n\`\`\`json\n${JSON.stringify({
+        summary: `Auditoria simulada de ${ctx.projectName}.`,
+        coverage: `Arquivos vistos: ${files.length}.`,
+        limitations: "Modo Sandbox Local: nenhum agente real analisou o código.",
+        testsRun: [],
+        findings: [{ ...finding, id: "F1", confidence: "confirmed", foundBy: ["A", "B"], contestNote: null }],
+        unresolved: [],
+        followUps: [],
+      })}\n\`\`\``;
+    }
+    if (prompt.includes('"verdicts"')) {
+      return `Validação simulada.\n\`\`\`json\n${JSON.stringify({ verdicts: [{ id: finding.id === "A1" ? "B1" : "A1", verdict: "confirmed", note: "Simulação." }], newFindings: [] })}\n\`\`\``;
+    }
+    if (prompt.includes('"findings"')) {
+      return `Investigação simulada.\n\`\`\`json\n${JSON.stringify({ findings: [finding], coverage: "Simulação.", testsRun: [], limitations: "Modo Sandbox Local." })}\n\`\`\``;
+    }
+    if (prompt.includes('"modules"')) {
+      return [
+        "## Visão geral",
+        `Projeto ${ctx.projectName} analisado no Modo Sandbox Local.`,
+        "## Estrutura do repositório",
+        files
+          .slice(0, 12)
+          .map((item) => `- ${item}`)
+          .join("\n") || "- (pasta vazia)",
+        "## Como executar e validar",
+        "[Inferência] Sem comandos confirmados no Modo Sandbox Local.",
+        "## Limitações desta análise",
+        "Nenhum agente real leu o código.",
+        "```json",
+        JSON.stringify({ modules: files.slice(0, 8) }),
+        "```",
+      ].join("\n");
+    }
+    return `${ctx.providerLabel} (Modo Sandbox Local) estudou ${files.length} arquivo(s) de ${ctx.projectName}.\n${files
+      .slice(0, 10)
+      .map((item) => `- [Confirmado] ${item}`)
+      .join("\n")}`;
   }
 
   async runGptPlan(ctx: JobStageContext): Promise<GptPlanStageOutput> {
@@ -563,9 +629,15 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
     });
   }
 
-  async #invoke(ctx: JobStageContext, basePrompt: string): Promise<string> {
-    const mapKey = `${ctx.stageRole}:${ctx.providerId}`;
-    const prompt = [ctx.handoffNote ?? "", basePrompt, PORTUGUESE_PROGRESS_RULE].filter(Boolean).join("\n\n");
+  runRoleTurn(ctx: JobStageContext, prompt: string, sessionScope: string): Promise<string> {
+    return this.#invoke(ctx, prompt, sessionScope);
+  }
+
+  async #invoke(ctx: JobStageContext, basePrompt: string, sessionScope = ""): Promise<string> {
+    const mapKey = `${sessionScope ? `${sessionScope}:` : ""}${ctx.stageRole}:${ctx.providerId}`;
+    const prompt = [ctx.handoffNote ?? "", ctx.workspaceNote ?? "", basePrompt, PORTUGUESE_PROGRESS_RULE]
+      .filter(Boolean)
+      .join("\n\n");
     const result = await this.#bridge.runIsolatedProviderTurn({
       jobId: ctx.job.id,
       role: ctx.stageRole,

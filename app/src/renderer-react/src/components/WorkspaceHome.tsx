@@ -12,6 +12,7 @@ import {
   ArrowRight,
   ChevronDown,
   ChevronRight,
+  Compass,
   Folder,
   Gauge,
   MoreHorizontal,
@@ -296,12 +297,16 @@ export function WorkspaceHome({
           </span>
         )}
         <span
-          title={isMaintenance ? "Manutenção" : "Criação"}
+          title={job.jobKind === "onboarding" ? "Onboarding" : isMaintenance ? "Manutenção" : "Criação"}
           className={`shrink-0 rounded px-1 py-0.5 text-[9px] font-medium ${
-            isMaintenance ? "bg-amber-500/15 text-amber-300" : "bg-sky-500/15 text-sky-300"
+            job.jobKind === "onboarding"
+              ? "bg-violet-500/15 text-violet-300"
+              : isMaintenance
+                ? "bg-amber-500/15 text-amber-300"
+                : "bg-sky-500/15 text-sky-300"
           }`}
         >
-          {isMaintenance ? "Manut." : "Criação"}
+          {job.jobKind === "onboarding" ? "Onboard." : isMaintenance ? "Manut." : "Criação"}
         </span>
         <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${status.dotClass}`} title={status.label} />
       </button>
@@ -819,12 +824,14 @@ export function WorkspaceHome({
                           >
                             <div className="flex items-center pr-9">
                               <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.08] px-2.5 py-1 text-[11px] font-medium text-zinc-200">
-                                {isMaintenance ? (
+                                {job.jobKind === "onboarding" ? (
+                                  <Compass className="h-3 w-3 text-violet-300" />
+                                ) : isMaintenance ? (
                                   <Wrench className="h-3 w-3 text-amber-300" />
                                 ) : (
                                   <Sparkles className="h-3 w-3 text-sky-300" />
                                 )}
-                                {isMaintenance ? "Manutenção" : "Criação"}
+                                {job.jobKind === "onboarding" ? "Onboarding" : isMaintenance ? "Manutenção" : "Criação"}
                               </span>
                             </div>
 

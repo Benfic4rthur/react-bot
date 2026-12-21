@@ -17,6 +17,8 @@ export interface TrayAlert {
   project: string;
   title: string;
   message: string;
+  jobId?: string;
+  mood?: "disappointed" | "happy" | "celebrate" | "info";
 }
 
 function alertFor(id: string, job: TrayJob): TrayAlert | undefined {
@@ -58,8 +60,8 @@ export class TrayQueue {
     const { file, onError, changed } = this.storage;
     try {
       const entries = Array.from(this.unread.values(), ({ id, status }) => ({ id, status }));
-      writeFileSync(file + ".tmp", JSON.stringify(entries));
-      renameSync(file + ".tmp", file);
+      writeFileSync(`${file}.tmp`, JSON.stringify(entries));
+      renameSync(`${file}.tmp`, file);
     } catch (error) {
       onError(error);
     }

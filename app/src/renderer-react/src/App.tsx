@@ -705,9 +705,28 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
                   },
                 )
               }
-              onSendMessage={(text, onSent, attachments) =>
+              onWorkAction={(work) =>
                 void runAction(
-                  () => api.sendMessage({ jobId: activeJob.job.id, text, ...(attachments ? { attachments } : {}) }),
+                  () => work(api),
+                  (detail) => {
+                    if (detail && detail.job.id !== activeJob.job.id) {
+                      setSection("workspace");
+                      setActiveJobId(detail.job.id);
+                    }
+                    if (detail) setActiveJob(detail);
+                    void loadWorkspace();
+                  },
+                )
+              }
+              onSendMessage={(text, onSent, attachments, options) =>
+                void runAction(
+                  () =>
+                    api.sendMessage({
+                      jobId: activeJob.job.id,
+                      text,
+                      ...(attachments ? { attachments } : {}),
+                      ...(options?.newBranch ? { newBranch: true } : {}),
+                    }),
                   (detail) => {
                     onSent();
                     setActiveJob(detail);

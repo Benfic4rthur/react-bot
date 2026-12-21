@@ -1428,6 +1428,22 @@ function registerIpcHandlers({
       : null;
   const popup = trayPopup;
   if (popup) app.once("before-quit", popup.dispose);
+  jobs.setWorkNoticeListener((notice) => {
+    const job = jobs.db.getJobSummary(notice.jobId);
+    popup?.notify({
+      id: `work:${notice.jobId}:${notice.title}`,
+      jobId: notice.jobId,
+      status: job?.status ?? "completed",
+      project: job?.projectName || "TunaBot",
+      title: notice.title,
+      message: notice.body.split("\n")[0] ?? notice.title,
+      mood: notice.mood,
+    });
+    if (process.platform !== "win32" || !popup) {
+      showRetainedNotification(new Notification({ title: notice.title, body: notice.body.slice(0, 240) }));
+    }
+  });
+  app.once("will-quit", () => jobs.setWorkNoticeListener(null));
   const stopJobsForwarding = jobs.subscribe((event) => {
     for (const window of BrowserWindow.getAllWindows()) {
       sendToRenderer(window, IPC_ENDPOINTS.jobs.event, event);

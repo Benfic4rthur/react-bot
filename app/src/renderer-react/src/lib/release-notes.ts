@@ -6,6 +6,16 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.93.0",
+    date: "21/12/2026",
+    items: [
+      "Onboarding: os agentes estudam um projeto existente (pasta ou GitHub) sem mudar nada e entregam um relatório com o que aprenderam.",
+      "Projetos de empresa ou de outras pessoas: cada tarefa ganha uma branch e um pull request, sem escrita direta na base.",
+      "Botão Auditar: dois agentes procuram problemas no projeto ou nas alterações, e você escolhe o que corrigir.",
+      "O TunaBot acompanha o pull request: avisa quando pedem alterações, resolve o feedback na mesma branch e comemora o merge.",
+    ],
+  },
+  {
     version: "0.92.5",
     date: "21/12/2026",
     items: [

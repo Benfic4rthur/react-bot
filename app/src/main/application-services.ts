@@ -3909,6 +3909,7 @@ export async function createApplicationServices({
     liveExecutor: new OpenBotLiveStageExecutor(createOpenBotLiveBridge(service, agentFolders)),
   });
   jobs.recoverOnBoot();
+  jobs.startPullRequestMonitor();
   teardown.push(TEARDOWN_ORDER.jobs, "the project job orchestrator", () => jobs.dispose());
   const channelFolders = createChannelFolders({
     service,

@@ -13,6 +13,12 @@ const roles = {
   gpt_evaluate: ["Avaliador", "Conferindo a revisão e decidindo o próximo passo", "Avaliação concluída"],
 } as const;
 
+const FLOW_ROLES: Record<string, string> = {
+  onboarding: "Estudo do projeto",
+  audit: "Auditoria",
+  knowledge: "Memória do projeto",
+};
+
 const LONG_RECEIPT_CHARS = 480;
 const LONG_RECEIPT_LINES = 8;
 
@@ -42,7 +48,10 @@ export function JobActivity({ detail }: { detail: JobDetail }) {
   const stage = job.currentStage;
   if (job.status !== "running" || !stage || stage === "user_approval") return null;
   const actor = actorForStage(stage, job.roleAssignments);
-  const [role, fallback] = roles[stage];
+  const flow = detail.work?.flow ?? null;
+  const runningPhase = flow?.phases.find((phase) => phase.state === "running") ?? null;
+  const role = flow ? (FLOW_ROLES[flow.kind] ?? roles[stage][0]) : roles[stage][0];
+  const fallback = runningPhase ? `${runningPhase.label} (somente leitura)` : roles[stage][1];
   const latest = [...timeline]
     .reverse()
     .find((event) => event.kind === "stage_started" || event.kind === "agent_action");
@@ -95,7 +104,10 @@ export function StageReceipt({
   const { stage, metadata, body } = event;
   if (!stage || stage === "intake" || stage === "user_approval") return null;
 
-  const [role, , done] = roles[stage];
+  const flowKind = typeof metadata.flowKind === "string" ? metadata.flowKind : null;
+  const [stageRole, , stageDone] = roles[stage];
+  const role = flowKind ? (FLOW_ROLES[flowKind] ?? stageRole) : stageRole;
+  const done = flowKind ? (event.title.split(":")[0] ?? stageDone) : stageDone;
   const text = body
     .split("\n")
     .map(cleanPreviewLine)

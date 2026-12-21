@@ -9,7 +9,7 @@
 **A project-first multi-agent coding desktop app built with React 19 on top of OpenBot.**  
 **Um aplicativo desktop de programação organizado por projetos e trabalhos, com interface React 19 sobre o motor do OpenBot.**
 
-[![Download Windows Installer](https://img.shields.io/badge/Download-Windows%20x64%20(.exe)-2563eb?style=for-the-badge&logo=windows)](https://github.com/Benfic4rthur/tunabot/releases/latest/download/TunaBot-Setup-0.92.5-x64.exe)
+[![Download Windows Installer](https://img.shields.io/badge/Download-Windows%20x64%20(.exe)-2563eb?style=for-the-badge&logo=windows)](https://github.com/Benfic4rthur/tunabot/releases/latest/download/TunaBot-Setup-0.93.0-x64.exe)
 [![GitHub Release](https://img.shields.io/github/v/release/Benfic4rthur/tunabot?style=for-the-badge&color=10b981&label=Release)](https://github.com/Benfic4rthur/tunabot/releases/latest)
 [![React 19](https://img.shields.io/badge/UI-React%2019%20%2B%20Tailwind%20v4-38bdf8?style=for-the-badge&logo=react)](https://github.com/Benfic4rthur/tunabot)
 [![License](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-6366f1?style=for-the-badge)](LICENSE)
@@ -29,7 +29,7 @@
 > **No PowerShell, Bun, Node or terminal commands required for daily use.**  
 > **Não precisa de PowerShell, Bun, Node ou comandos no dia a dia.**
 
-1. Download **`TunaBot-Setup-0.92.5-x64.exe`** from [**GitHub Releases**](https://github.com/Benfic4rthur/tunabot/releases/latest) (or click the blue **Download Windows x64 (.exe)** button above).
+1. Download **`TunaBot-Setup-0.93.0-x64.exe`** from [**GitHub Releases**](https://github.com/Benfic4rthur/tunabot/releases/latest) (or click the blue **Download Windows x64 (.exe)** button above).
 2. Run the installer — it installs TunaBot into `%LOCALAPPDATA%\Programs\TunaBot`, creates **Desktop** and **Start Menu** shortcuts, and keeps a completely separate profile from official OpenBot.
 3. Open **TunaBot** from your Desktop or Taskbar. Closing the window (`X`) minimizes it to the Windows system tray; minimizing (`—`) keeps it in the taskbar; right-click the tray icon → **Sair do TunaBot** to exit completely.
 
@@ -46,6 +46,21 @@
 
 **Job Conversation — Clean Layout, Drawn Flowcharts, Built-in Preview, Read Aloud, Voice Dictation & Attachments**  
 <img src="app/assets/tunabot-job-preview.png" alt="TunaBot job conversation in the clean layout: one-line stages, single mode toggle, a drawn flowchart and the local site open in the preview panel" width="100%" />
+
+<br />
+
+**Onboarding — Study an Existing Project (Local Folder or GitHub), Own or Collaborative**  
+<img src="app/assets/tunabot-onboarding-preview.png" alt="TunaBot Onboarding form with a GitHub repository, collaborative project choice, AI policy confirmation and the locked branch-per-task with pull request policy" width="100%" />
+
+<br />
+
+**Onboarding Report — What the Agents Learned, Read-Only**  
+<img src="app/assets/tunabot-onboarding-report-preview.png" alt="TunaBot Onboarding report with collapsible sections and the button that opens the maintenance project" width="100%" />
+
+<br />
+
+**Maintenance — Task Branch, Pull Request Feedback & Audit**  
+<img src="app/assets/tunabot-maintenance-pr-audit-preview.png" alt="TunaBot maintenance job with the project Git policy, task branch, pull request with requested changes and the audit report" width="100%" />
 
 <br />
 
@@ -81,6 +96,24 @@ Every job pauses before execution until you explicitly confirm the task descript
 | Implementation and tests | **Claude (`claude`)** | Yes (globally & per job) |
 | Review and regression check | **Antigravity (`antigravity`)** | Yes (globally & per job) |
 | Review evaluation | **GPT (`codex`)** | Yes (globally & per job) |
+
+### Working on existing projects (including as a collaborator)
+
+New job types: **New task**, **Maintenance project** and **Onboarding**.
+
+1. **Onboarding (read-only study).** Choose a local folder or a GitHub repository (from your account or a pasted link; it is cloned into an empty folder, never over existing files). Say whose project it is:
+   - **Own project:** you choose how tasks use Git.
+   - **Collaborative project** (a company's or other people's): you confirm that the organization allows sending this code to the AI providers you selected.
+
+   Several agents study the project in an isolated copy: inventory, architecture, business rules/APIs/tests, cross-validation and consolidation. No code, branch or file of your project changes. The report separates facts, inferences and gaps, and the knowledge is saved per project and commit. **Open maintenance project** creates (or opens) the maintenance job, with no branch and no run.
+2. **Git policy per project.** Own projects: current branch, branch per task + push, branch per task + pull request, or local only. **Collaborative projects with a remote always use one branch per task and a pull request.** TunaBot blocks pushes to the base branch and to other people's branches, and never merges.
+3. **Task branch.** The branch is created only after you approve the plan, from the updated base, in its own worktree (your folder and other tasks are not touched). Its name comes from the ticket and the title (`feature/PROJ-42-...`). Fixes and PR feedback reuse the same branch; a merged branch is never reused.
+4. **Audit.** The **Audit** button checks the whole project or only the task changes: two independent investigators, cross-validation and consolidation. Each finding has evidence, file and line, severity, confidence and how to verify. Select findings and click **Fix found problems**: a project audit becomes a new task on a new branch; a changes audit stays on the same branch. Run **Audit changes again** before publishing.
+5. **Pull request follow-up.** After your approval TunaBot itself commits, pushes the task branch and opens or updates the PR (no local paths or agent names in the body). It checks the PR through the GitHub API when the app opens, when you open the job and every 5 minutes, with backoff on rate limits. States: waiting for review, changes requested, CI failing, approved (waiting for merge), merged, closed without merge.
+   - **Changes requested:** a disappointed mascot shows a summary of the comments and **Resolve PR feedback**, which sends the agents back to the same branch and PR. Comments are treated as data, not as orders.
+   - **Merged:** the task closes and TunaBot celebrates once. Branches are never deleted automatically.
+
+Requires the GitHub CLI (`gh`) installed and signed in. Details and limitations: [Onboarding, audit and PRs](app/docs/TUNABOT-ONBOARDING-AUDITORIA-PR.md).
 
 ### Key features
 
@@ -145,6 +178,24 @@ Todo trabalho fica pausado antes de iniciar até você confirmar a tarefa, a pas
 | Implementação e testes | **Claude (`claude`)** | Sim (padrão global e por trabalho) |
 | Revisão e busca de regressões | **Antigravity (`antigravity`)** | Sim (padrão global e por trabalho) |
 | Avaliação da revisão | **GPT (`codex`)** | Sim (padrão global e por trabalho) |
+
+### Trabalhar em projetos existentes (inclusive como colaborador)
+
+Tipos de trabalho: **Nova tarefa**, **Projeto de manutenção** e **Onboarding**.
+
+1. **Onboarding (estudo somente leitura).** Escolha uma pasta local ou um repositório do GitHub (da sua conta ou colando o link; o clone vai para uma pasta vazia, nunca por cima de arquivos). Diga de quem é o projeto:
+   - **Projeto próprio:** você escolhe como as tarefas usam o Git.
+   - **Projeto colaborativo** (de uma empresa ou de outras pessoas): você confirma que a organização permite enviar o código aos provedores de IA escolhidos.
+
+   Vários agentes estudam o projeto numa cópia isolada: inventário, arquitetura, regras de negócio/APIs/testes, validação cruzada e consolidação. Nenhum código, branch ou arquivo do seu projeto muda. O relatório separa fatos, inferências e lacunas, e o conhecimento fica salvo por projeto e commit. **Abrir projeto de manutenção** cria (ou abre) o trabalho de manutenção, sem criar branch e sem rodar nada.
+2. **Política Git por projeto.** Projeto próprio: branch atual, branch por tarefa + push, branch por tarefa + pull request, ou somente local. **Projeto colaborativo com remoto usa sempre uma branch por tarefa e pull request.** O TunaBot bloqueia push na branch base e em branches de outras pessoas, e nunca faz merge.
+3. **Branch da tarefa.** A branch só é criada depois que você aprova o plano, a partir da base atualizada, numa worktree própria (sua pasta e outras tarefas não são tocadas). O nome vem do ticket e do título (`feature/PROJ-42-...`). Correções e feedback do PR usam a mesma branch; uma branch já integrada nunca é reaproveitada.
+4. **Auditoria.** O botão **Auditar** analisa o projeto inteiro ou só as alterações da tarefa: dois investigadores independentes, validação cruzada e consolidação. Cada achado traz evidência, arquivo e linha, severidade, confiança e como verificar. Marque os achados e clique em **Corrigir problemas encontrados**: a auditoria do projeto vira uma tarefa nova em branch nova; a das alterações fica na mesma branch. Use **Auditar alterações novamente** antes de publicar.
+5. **Acompanhamento do pull request.** Depois da sua aprovação, o próprio TunaBot faz o commit, o push da branch da tarefa e cria ou atualiza o PR (sem caminhos locais nem nome dos agentes no texto). Ele consulta o PR pela API do GitHub ao abrir o app, ao abrir o trabalho e a cada 5 minutos, esperando mais quando o GitHub limita as consultas. Estados: aguardando revisão, alterações solicitadas, CI com falha, aprovado (aguardando merge), integrado, fechado sem merge.
+   - **Alterações solicitadas:** o mascote desapontado mostra um resumo dos comentários e o botão **Resolver feedback do PR**, que leva os agentes de volta à mesma branch e ao mesmo PR. Os comentários são tratados como dados, não como ordens.
+   - **Integrado (merge):** a tarefa é encerrada e o TunaBot comemora uma única vez. Nenhuma branch é apagada automaticamente.
+
+Requer o GitHub CLI (`gh`) instalado e autenticado. Detalhes e limitações: [Onboarding, auditoria e PRs](app/docs/TUNABOT-ONBOARDING-AUDITORIA-PR.md).
 
 ### Destaques
 

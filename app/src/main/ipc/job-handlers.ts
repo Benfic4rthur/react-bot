@@ -3,11 +3,13 @@ import {
   parseConfirmJobStartInput,
   parseCreateJobInput,
   parseDecideJobApprovalInput,
+  parseFixAuditFindingsInput,
   parseGitHubRepoFullName,
   parseJobId,
   parseJobRoleAssignments,
   parseJobRoleModelConfigs,
   parseListJobsInput,
+  parseOnboardingSource,
   parsePickJobFolderInput,
   parseRenameJobInput,
   parseSendJobMessageInput,
@@ -18,6 +20,9 @@ import {
   parseSetJobRoleModelConfigsInput,
   parseSetProjectAgentConfigInput,
   parseSetProjectGitHubRepoInput,
+  parseSetProjectGitPolicyInput,
+  parseStartJobAuditInput,
+  parseStartOnboardingInput,
 } from "@openbot/contracts/ipc";
 import type { TunaBotUpdateState } from "@openbot/contracts/ipc-jobs";
 import {
@@ -60,7 +65,10 @@ export function jobIpcHandlers({
     jobs: {
       getWorkspace: handler(() => jobs.getWorkspace()),
       listJobs: payloadHandler(parseListJobsInput, (input) => jobs.listJobs(input)),
-      markJobViewed: payloadHandler(parseJobId, (id) => markJobViewed?.(id)),
+      markJobViewed: payloadHandler(parseJobId, (id) => {
+        markJobViewed?.(id);
+        void jobs.syncPullRequests(id).catch(() => undefined);
+      }),
       getJob: payloadHandler(parseJobId, (jobId) => jobs.getJob(jobId)),
       createJob: payloadHandler(parseCreateJobInput, (input) => jobs.createJob(input)),
       sendMessage: payloadHandler(parseSendJobMessageInput, (input) => jobs.sendMessage(input)),
@@ -92,6 +100,32 @@ export function jobIpcHandlers({
       resumeJob: payloadHandler(parseJobId, (jobId) => jobs.resumeJob(jobId)),
       requestSafePause: payloadHandler(parseJobId, (jobId) => jobs.requestSafePause(jobId)),
       cancelSafePause: payloadHandler(parseJobId, (jobId) => jobs.cancelSafePause(jobId)),
+      pickOnboardingFolder: payloadHandler(
+        (value) => {
+          if (value !== "source" && value !== "destination") throw new Error("Expected source or destination.");
+          return value;
+        },
+        async (purpose) =>
+          (await pickFolder(getMainWindow(), {
+            title: purpose === "source" ? "Escolher a pasta do projeto existente" : "Escolher onde clonar o projeto",
+            properties: purpose === "source" ? ["openDirectory"] : ["openDirectory", "createDirectory"],
+          })) ?? null,
+      ),
+      inspectOnboardingSource: payloadHandler(parseOnboardingSource, (source) => jobs.inspectOnboardingSource(source)),
+      listGitHubRepos: handler(() => jobs.listGitHubRepos()),
+      startOnboarding: payloadHandler(parseStartOnboardingInput, (input) => jobs.startOnboarding(input)),
+      openMaintenanceFromOnboarding: payloadHandler(parseJobId, (jobId) => jobs.openMaintenanceFromOnboarding(jobId)),
+      setProjectGitPolicy: payloadHandler(parseSetProjectGitPolicyInput, (input) => jobs.setProjectGitPolicy(input)),
+      startAudit: payloadHandler(parseStartJobAuditInput, (input) => jobs.startAudit(input)),
+      cancelAudit: payloadHandler(parseJobId, (jobId) => jobs.cancelAudit(jobId)),
+      fixAuditFindings: payloadHandler(parseFixAuditFindingsInput, (input) => jobs.fixAuditFindings(input)),
+      resolvePullRequestFeedback: payloadHandler(parseJobId, (jobId) => jobs.resolvePullRequestFeedback(jobId)),
+      syncPullRequests: payloadHandler(
+        (value) => (value === undefined ? undefined : parseJobId(value)),
+        (jobId) => jobs.syncPullRequests(jobId, true),
+      ),
+      refreshProjectKnowledge: payloadHandler(parseJobId, (jobId) => jobs.refreshProjectKnowledge(jobId)),
+      retryTaskPublish: payloadHandler(parseJobId, (jobId) => jobs.retryTaskPublish(jobId)),
       decideApproval: payloadHandler(parseDecideJobApprovalInput, (input) => jobs.decideApproval(input)),
       setExecutionMode: payloadHandler(parseSetJobExecutionModeInput, (input) => jobs.setExecutionMode(input)),
       getDefaultRoleAssignments: handler(() => jobs.getDefaultRoleAssignments()),

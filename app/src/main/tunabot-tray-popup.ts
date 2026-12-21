@@ -1,12 +1,20 @@
 import type { JobSummary } from "@openbot/contracts/ipc-jobs";
 import { BrowserWindow, screen } from "electron";
-import { popupBounds, TrayQueue } from "./tunabot-tray";
+import { popupBounds, type TrayAlert, TrayQueue } from "./tunabot-tray";
 
 function escapeText(value: string) {
   return value.slice(0, 180).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
-function markup(item: { project: string; title: string; message: string }, icon: string) {
+const MOOD_STYLE: Record<string, string> = {
+  disappointed:
+    "img{filter:saturate(.55) brightness(.9);animation:rise .46s ease-out both,droop 3.2s .46s infinite ease-in-out}#face:after{content:'😞';position:absolute;right:8px;bottom:14px;font-size:26px}@keyframes droop{50%{transform:translateY(3px) rotate(-7deg)}}",
+  celebrate:
+    "#face:before{content:'🎉';position:absolute;right:64px;bottom:70px;font-size:24px;animation:pop 1s .5s 2 both}#face:after{content:'🎈';position:absolute;right:2px;bottom:84px;font-size:24px;animation:pop 1.2s .3s 2 both}@keyframes pop{from{transform:translateY(20px) scale(.3);opacity:0}60%{opacity:1}to{transform:translateY(-14px) scale(1)}}",
+  happy: "#face:after{content:'😊';position:absolute;right:8px;bottom:14px;font-size:24px}",
+};
+
+function markup(item: { project: string; title: string; message: string; mood?: string }, icon: string) {
   return `<!doctype html><html lang="pt-BR"><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
 <style>
@@ -27,9 +35,11 @@ img{width:74px;border-radius:50%;align-self:end;animation:rise .46s ease-out bot
 @keyframes rise{from{transform:translateY(100px) scale(.4)}70%{transform:translateY(-6px)}to{transform:translateY(0)}}
 @keyframes float{50%{transform:translateY(-5px) rotate(4deg)}}
 @keyframes appear{from{opacity:0;transform:scale(.85)}}
+#face{position:relative;align-self:end}
+${MOOD_STYLE[item.mood ?? ""] ?? ""}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
 </style>
-<a id="open" href="https://tunabot.invalid/open" target="_blank"><article><b>${escapeText(item.project)}</b><span>${escapeText(item.title)}</span><strong>${item.message}</strong><small>Abrir conversa →</small></article><img alt="TunaBot" src="${icon}"></a>
+<a id="open" href="https://tunabot.invalid/open" target="_blank"><article><b>${escapeText(item.project)}</b><span>${escapeText(item.title)}</span><strong>${escapeText(item.message)}</strong><small>Abrir conversa →</small></article><div id="face"><img alt="TunaBot" src="${icon}"></div></a>
 <a id="close" aria-label="Fechar" href="https://tunabot.invalid/close" target="_blank">×</a></html>`;
 }
 
@@ -95,7 +105,7 @@ export function createTrayPopup(options: {
         queue.pending.delete(id);
         if (open) {
           clear();
-          options.open(id);
+          options.open(item.jobId ?? id);
         } else next();
       }
       win.webContents.setWindowOpenHandler(({ url }) => {
@@ -104,7 +114,7 @@ export function createTrayPopup(options: {
       });
       win.webContents.on("will-navigate", (event) => event.preventDefault());
       void win
-        .loadURL("data:text/html;charset=utf-8," + encodeURIComponent(markup(item, options.icon())))
+        .loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(markup(item, options.icon()))}`)
         .then(() => {
           if (current?.win !== win) return;
           if (!hidden()) return clear();
@@ -125,6 +135,12 @@ export function createTrayPopup(options: {
     alerts: () => Array.from(queue.unread.values()),
     viewed(id: string) {
       queue.viewed(id);
+      next();
+    },
+    notify(alert: TrayAlert) {
+      queue.pending.set(alert.id, alert);
+      queue.unread.set(alert.id, alert);
+      options.changed();
       next();
     },
     update(id: string, job: JobSummary | null) {

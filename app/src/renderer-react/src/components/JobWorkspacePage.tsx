@@ -25,6 +25,7 @@ import {
   CheckCircle2,
   ChevronDown,
   Clock,
+  Compass,
   FileCode2,
   FolderOpen,
   Loader2,
@@ -80,7 +81,9 @@ import {
 } from "./JobAttachments";
 import { JobDeliverableCard } from "./JobDeliverableCard";
 import { JobModeToggle } from "./JobModeToggle";
+import { JobOnboardingForm, type JobWorkRunner } from "./JobOnboardingForm";
 import { JobUsageSummaryCard, usageTaskScopes } from "./JobUsageSummaryCard";
+import { JobWorkPanel } from "./JobWorkPanel";
 import { MarkdownMessage } from "./MarkdownMessage";
 import { PreviewPanel } from "./PreviewPanel";
 import { RenameJobDialog } from "./RenameJobDialog";
@@ -99,7 +102,13 @@ interface JobWorkspacePageProps {
   busy: boolean;
   onBack: () => void;
   onPickFolder: () => void;
-  onSendMessage: (text: string, onSent: () => void, attachments?: JobMessageAttachment[]) => void;
+  onSendMessage: (
+    text: string,
+    onSent: () => void,
+    attachments?: JobMessageAttachment[],
+    options?: { newBranch?: boolean },
+  ) => void;
+  onWorkAction?: JobWorkRunner;
   onChangeRoles: (roleAssignments: JobRoleAssignments) => void;
   onChangeRoleModelConfigs: (roleModelConfigs: JobRoleModelConfigs) => void;
   onSaveProjectAgentConfig: () => void;
@@ -201,6 +210,7 @@ export function JobWorkspacePage({
   onOpenGitHubRepo,
   existingMaintenanceJob = null,
   onOpenMaintenanceJob,
+  onWorkAction,
 }: JobWorkspacePageProps) {
   const reader = useReaderPlayer();
   useEffect(() => {
@@ -306,6 +316,7 @@ export function JobWorkspacePage({
   const [draftTaskInput, setDraftTaskInput] = useState(job.draftTask || job.taskDescription);
   const [jobKind, setJobKind] = useState<JobKind>(job.jobKind);
   const [maintenanceTitle, setMaintenanceTitle] = useState("");
+  const [nextInNewBranch, setNextInNewBranch] = useState(false);
   const [maintenanceTitleEdited, setMaintenanceTitleEdited] = useState(false);
   const [approvalNote, setApprovalNote] = useState("");
   const [filter, setFilter] = useState<TimelineFilter>("conversation");
@@ -490,11 +501,38 @@ export function JobWorkspacePage({
 
   const unavailableRoles = findUnavailableAssignedRoles(job.roleAssignments, providerStatus);
   const isMaintenanceDraft = jobKind === "maintenance";
+  const isOnboardingDraft = jobKind === "onboarding";
+  const offerNewBranch =
+    job.jobKind === "maintenance" &&
+    Boolean(detail.work?.branch) &&
+    detail.work?.branch?.state === "active" &&
+    (job.status === "approved" || job.status === "completed");
   const canConfirm =
     isPreStart &&
     selectedFolder.trim().length > 0 &&
     (isMaintenanceDraft ? true : draftTaskInput.trim().length > 0 && unavailableRoles.length === 0) &&
     !busy;
+
+  const agentConfigPanel = (
+    <AgentRoleConfig
+      title={`${isOnboardingDraft ? "5" : "4"}. Agentes, modelo e esforço para este trabalho`}
+      subtitle="Esta escolha fica salva neste trabalho. Você também pode salvar como padrão deste projeto."
+      assignments={job.roleAssignments}
+      modelConfigs={job.roleModelConfigs}
+      providers={providerStatus}
+      disabled={busy}
+      compact
+      idPrefix="job-role-select"
+      hasProjectDefault={Boolean(detail.project?.roleAssignments || detail.project?.roleModelConfigs)}
+      projectDefaultLabel={
+        detail.project?.roleAssignments || detail.project?.roleModelConfigs ? "Padrão do projeto ativo" : undefined
+      }
+      onChange={onChangeRoles}
+      onChangeModelConfigs={onChangeRoleModelConfigs}
+      onSaveAsProjectDefault={job.projectId ? onSaveProjectAgentConfig : undefined}
+      onResetProjectDefault={job.projectId ? onResetProjectAgentConfig : undefined}
+    />
+  );
 
   const sandbox = job.executionMode === "local_sandbox";
   const conversation = filter === "conversation";
@@ -606,7 +644,9 @@ export function JobWorkspacePage({
         attachmentDraft.clear();
       },
       attachments.length > 0 ? attachments.map(({ name, dataBase64 }) => ({ name, dataBase64 })) : undefined,
+      offerNewBranch && nextInNewBranch ? { newBranch: true } : undefined,
     );
+    setNextInNewBranch(false);
   }
 
   return (
@@ -746,7 +786,32 @@ export function JobWorkspacePage({
         aria-label="Etapas do trabalho"
         className="flex items-center gap-3 border-b border-white/[0.07] bg-[#121316] px-5 py-1.5 text-[11px]"
       >
-        {detailed ? (
+        {detail.work?.flow || job.jobKind === "onboarding" || (isPreStart && isOnboardingDraft) ? (
+          <span className="flex min-w-0 items-center gap-1.5 text-zinc-300">
+            {detail.work?.flow ? (
+              <>
+                <span className="font-medium text-violet-200">
+                  {detail.work.flow.kind === "audit"
+                    ? "Auditoria"
+                    : detail.work.flow.kind === "knowledge"
+                      ? "Atualizando a memória"
+                      : "Estudo do projeto"}
+                </span>
+                <span className="text-zinc-500">
+                  · fase {Math.max(1, detail.work.flow.phases.filter((phase) => phase.state !== "pending").length)} de{" "}
+                  {detail.work.flow.phases.length}:{" "}
+                  {detail.work.flow.phases.find((phase) => phase.state === "running")?.label ??
+                    detail.work.flow.phases.find((phase) => phase.state === "pending")?.label ??
+                    "finalizando"}
+                </span>
+              </>
+            ) : (
+              <span className="text-zinc-400">
+                {isPreStart ? "Onboarding · somente leitura" : "Onboarding · estudo do projeto, somente leitura"}
+              </span>
+            )}
+          </span>
+        ) : detailed ? (
           <ol className="flex flex-wrap items-center gap-x-1 gap-y-1.5 text-[11px]">
             {PIPELINE_STAGES.map((stage, index) => {
               const botStage = isPreStart
@@ -918,7 +983,9 @@ export function JobWorkspacePage({
                     <AgentAvatar agent={job.roleAssignments.plan} size={32} />
                     <div>
                       <h2 className="text-sm font-medium text-zinc-100">
-                        Confirme tarefa, pasta e agentes antes de iniciar
+                        {isOnboardingDraft
+                          ? "Escolha o projeto e os agentes do estudo"
+                          : "Confirme tarefa, pasta e agentes antes de iniciar"}
                       </h2>
                       <p className="text-xs text-zinc-400">
                         Coordenação atual: {coordinatorLabel}. O fluxo permanece pausado até sua confirmação explícita.
@@ -932,10 +999,10 @@ export function JobWorkspacePage({
                       <button
                         type="button"
                         disabled={busy}
-                        aria-pressed={!isMaintenanceDraft}
+                        aria-pressed={jobKind === "task"}
                         onClick={() => setJobKind("task")}
                         className={`rounded-md px-3 py-1 font-medium transition ${
-                          !isMaintenanceDraft ? "bg-white/[0.12] text-white" : "text-zinc-400 hover:text-zinc-200"
+                          jobKind === "task" ? "bg-white/[0.12] text-white" : "text-zinc-400 hover:text-zinc-200"
                         }`}
                       >
                         Nova tarefa
@@ -952,175 +1019,183 @@ export function JobWorkspacePage({
                         <Wrench className="h-3 w-3" />
                         Projeto de manutenção
                       </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        aria-pressed={isOnboardingDraft}
+                        onClick={() => setJobKind("onboarding")}
+                        className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-medium transition ${
+                          isOnboardingDraft ? "bg-violet-500/20 text-violet-200" : "text-zinc-400 hover:text-zinc-200"
+                        }`}
+                      >
+                        <Compass className="h-3 w-3" />
+                        Onboarding
+                      </button>
                     </div>
                   </div>
 
-                  <div className="mt-4 space-y-4">
-                    {isMaintenanceDraft ? (
-                      <div>
-                        <label htmlFor="job-maintenance-title" className="block text-xs font-medium text-zinc-300">
-                          1. Nome do projeto de manutenção
-                        </label>
-                        <input
-                          id="job-maintenance-title"
-                          type="text"
-                          value={maintenanceTitle}
-                          onChange={(event) => {
-                            const nextValue = event.target.value;
-                            setMaintenanceTitle(nextValue);
-                            setMaintenanceTitleEdited(nextValue.trim().length > 0 && nextValue !== autoMaintenanceName);
-                          }}
-                          placeholder="Será preenchido como Manutenção [Nome do Projeto]"
-                          className="mt-1.5 h-10 w-full rounded-xl border border-white/[0.09] bg-[#111214] px-3.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-white/25 focus:outline-none"
-                        />
-                        <p className="mt-1.5 text-[11px] text-zinc-400">
-                          Preenchido automaticamente com base na pasta escolhida (você pode alterar se quiser). Nenhuma
-                          tarefa será iniciada agora.
-                        </p>
-                      </div>
-                    ) : (
-                      <div>
-                        <label htmlFor="job-task-input" className="block text-xs font-medium text-zinc-300">
-                          1. O que você precisa fazer neste trabalho
-                        </label>
-                        <textarea
-                          id="job-task-input"
-                          rows={3}
-                          value={draftTaskInput}
-                          onChange={(event) => setDraftTaskInput(event.target.value)}
-                          placeholder="Descreva a tarefa (ou responda no chat abaixo)"
-                          className="mt-1.5 w-full rounded-xl border border-white/[0.09] bg-[#111214] px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-white/25 focus:outline-none"
-                        />
-                      </div>
-                    )}
-
-                    <div>
-                      <span className="block text-xs font-medium text-zinc-300">2. Pasta local do projeto</span>
-                      <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={onPickFolder}
-                          disabled={busy}
-                          className="inline-flex items-center gap-2 rounded-xl border border-white/[0.12] bg-[#202228] px-3.5 py-2 text-xs font-medium text-zinc-100 transition hover:bg-[#282b33]"
-                        >
-                          <FolderOpen className="h-4 w-4 text-blue-300" />
-                          {selectedFolder ? "Trocar pasta do sistema" : "Escolher pasta do sistema"}
-                        </button>
-                        <span className="min-w-0 flex-1 truncate rounded-xl border border-white/[0.07] bg-[#111214] px-3 py-2 font-mono text-xs text-zinc-300">
-                          {selectedFolder || "Nenhuma pasta selecionada"}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div>
-                      <span className="block text-xs font-medium text-zinc-300">
-                        3. Repositório GitHub (opcional — público ou privado)
-                      </span>
-                      <p className="mt-0.5 text-[11px] text-zinc-400">
-                        Se você escolher um repositório, ao final do trabalho o agente perguntará se deve subir as
-                        atualizações com autonomia para escolher a estratégia mais segura.
-                      </p>
-                      <div className="mt-1.5">
-                        <GitHubRepoPicker
-                          value={job.githubRepoFullName}
-                          valuePrivate={job.githubRepoPrivate}
-                          githubStatus={githubStatus}
-                          repositories={githubRepositories}
-                          loadingRepos={githubBusy}
-                          disabled={busy}
-                          onSelect={onChangeGitHubRepo}
-                          onRefreshRepos={onRefreshGitHubRepos}
-                          onOpenGitHubSettings={onOpenProviders}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="border-t border-white/[0.07] pt-3">
-                      <AgentRoleConfig
-                        title="4. Agentes, modelo e esforço para este trabalho"
-                        subtitle="Esta escolha fica salva neste trabalho. Você também pode salvar como padrão deste projeto."
-                        assignments={job.roleAssignments}
-                        modelConfigs={job.roleModelConfigs}
-                        providers={providerStatus}
-                        disabled={busy}
-                        compact
-                        idPrefix="job-role-select"
-                        hasProjectDefault={Boolean(detail.project?.roleAssignments || detail.project?.roleModelConfigs)}
-                        projectDefaultLabel={
-                          detail.project?.roleAssignments || detail.project?.roleModelConfigs
-                            ? "Padrão do projeto ativo"
-                            : undefined
-                        }
-                        onChange={onChangeRoles}
-                        onChangeModelConfigs={onChangeRoleModelConfigs}
-                        onSaveAsProjectDefault={job.projectId ? onSaveProjectAgentConfig : undefined}
-                        onResetProjectDefault={job.projectId ? onResetProjectAgentConfig : undefined}
-                      />
-                    </div>
-
-                    {!isMaintenanceDraft && unavailableRoles.length > 0 && (
-                      <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-rose-500/35 bg-rose-950/30 p-3.5 text-xs text-rose-200">
-                        <div className="flex items-start gap-2">
-                          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" />
+                  {isOnboardingDraft && onWorkAction ? (
+                    <JobOnboardingForm
+                      detail={detail}
+                      busy={busy}
+                      agentConfig={agentConfigPanel}
+                      onRun={onWorkAction}
+                    />
+                  ) : (
+                    <>
+                      <div className="mt-4 space-y-4">
+                        {isMaintenanceDraft ? (
                           <div>
-                            <div className="font-medium">
-                              Início bloqueado: há provedor(es) escolhido(s) indisponível(is)
-                            </div>
-                            <ul className="mt-1 list-disc space-y-0.5 pl-4 text-rose-200/90">
-                              {unavailableRoles.map((problem) => (
-                                <li key={problem.role}>
-                                  {problem.roleTitle}: {problem.providerLabel} ({problem.reason})
-                                </li>
-                              ))}
-                            </ul>
+                            <label htmlFor="job-maintenance-title" className="block text-xs font-medium text-zinc-300">
+                              1. Nome do projeto de manutenção
+                            </label>
+                            <input
+                              id="job-maintenance-title"
+                              type="text"
+                              value={maintenanceTitle}
+                              onChange={(event) => {
+                                const nextValue = event.target.value;
+                                setMaintenanceTitle(nextValue);
+                                setMaintenanceTitleEdited(
+                                  nextValue.trim().length > 0 && nextValue !== autoMaintenanceName,
+                                );
+                              }}
+                              placeholder="Será preenchido como Manutenção [Nome do Projeto]"
+                              className="mt-1.5 h-10 w-full rounded-xl border border-white/[0.09] bg-[#111214] px-3.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-white/25 focus:outline-none"
+                            />
+                            <p className="mt-1.5 text-[11px] text-zinc-400">
+                              Preenchido automaticamente com base na pasta escolhida (você pode alterar se quiser).
+                              Nenhuma tarefa será iniciada agora.
+                            </p>
+                          </div>
+                        ) : (
+                          <div>
+                            <label htmlFor="job-task-input" className="block text-xs font-medium text-zinc-300">
+                              1. O que você precisa fazer neste trabalho
+                            </label>
+                            <textarea
+                              id="job-task-input"
+                              rows={3}
+                              value={draftTaskInput}
+                              onChange={(event) => setDraftTaskInput(event.target.value)}
+                              placeholder="Descreva a tarefa (ou responda no chat abaixo)"
+                              className="mt-1.5 w-full rounded-xl border border-white/[0.09] bg-[#111214] px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-white/25 focus:outline-none"
+                            />
+                          </div>
+                        )}
+
+                        <div>
+                          <span className="block text-xs font-medium text-zinc-300">2. Pasta local do projeto</span>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={onPickFolder}
+                              disabled={busy}
+                              className="inline-flex items-center gap-2 rounded-xl border border-white/[0.12] bg-[#202228] px-3.5 py-2 text-xs font-medium text-zinc-100 transition hover:bg-[#282b33]"
+                            >
+                              <FolderOpen className="h-4 w-4 text-blue-300" />
+                              {selectedFolder ? "Trocar pasta do sistema" : "Escolher pasta do sistema"}
+                            </button>
+                            <span className="min-w-0 flex-1 truncate rounded-xl border border-white/[0.07] bg-[#111214] px-3 py-2 font-mono text-xs text-zinc-300">
+                              {selectedFolder || "Nenhuma pasta selecionada"}
+                            </span>
                           </div>
                         </div>
+
+                        <div>
+                          <span className="block text-xs font-medium text-zinc-300">
+                            3. Repositório GitHub (opcional — público ou privado)
+                          </span>
+                          <p className="mt-0.5 text-[11px] text-zinc-400">
+                            Se você escolher um repositório, ao final do trabalho o agente perguntará se deve subir as
+                            atualizações com autonomia para escolher a estratégia mais segura.
+                          </p>
+                          <div className="mt-1.5">
+                            <GitHubRepoPicker
+                              value={job.githubRepoFullName}
+                              valuePrivate={job.githubRepoPrivate}
+                              githubStatus={githubStatus}
+                              repositories={githubRepositories}
+                              loadingRepos={githubBusy}
+                              disabled={busy}
+                              onSelect={onChangeGitHubRepo}
+                              onRefreshRepos={onRefreshGitHubRepos}
+                              onOpenGitHubSettings={onOpenProviders}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="border-t border-white/[0.07] pt-3">{agentConfigPanel}</div>
+
+                        {!isMaintenanceDraft && unavailableRoles.length > 0 && (
+                          <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-rose-500/35 bg-rose-950/30 p-3.5 text-xs text-rose-200">
+                            <div className="flex items-start gap-2">
+                              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" />
+                              <div>
+                                <div className="font-medium">
+                                  Início bloqueado: há provedor(es) escolhido(s) indisponível(is)
+                                </div>
+                                <ul className="mt-1 list-disc space-y-0.5 pl-4 text-rose-200/90">
+                                  {unavailableRoles.map((problem) => (
+                                    <li key={problem.role}>
+                                      {problem.roleTitle}: {problem.providerLabel} ({problem.reason})
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={onOpenProviders}
+                              className="rounded-lg border border-rose-400/35 bg-rose-500/15 px-3 py-1.5 text-xs font-medium text-rose-100 hover:bg-rose-500/25"
+                            >
+                              Resolver provedores
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.07] pt-4">
+                        <p className="text-xs text-zinc-400">
+                          {!isMaintenanceDraft && unavailableRoles.length > 0
+                            ? "Troque o provedor indisponível ou conecte a conta para liberar o início."
+                            : canConfirm
+                              ? isMaintenanceDraft
+                                ? "Pasta selecionada. Abra o espaço de manutenção para conversar quando precisar."
+                                : "Tudo conferido. Confirme para iniciar o alinhamento com o Orquestrador."
+                              : isMaintenanceDraft
+                                ? "Escolha a pasta local para abrir o projeto de manutenção."
+                                : "Informe a tarefa e escolha a pasta para liberar o botão de início."}
+                        </p>
                         <button
                           type="button"
-                          onClick={onOpenProviders}
-                          className="rounded-lg border border-rose-400/35 bg-rose-500/15 px-3 py-1.5 text-xs font-medium text-rose-100 hover:bg-rose-500/25"
+                          disabled={!canConfirm}
+                          onClick={() =>
+                            onConfirmStart({
+                              jobKind,
+                              title: isMaintenanceDraft ? maintenanceTitle.trim() || undefined : undefined,
+                              taskDescription: isMaintenanceDraft ? "" : draftTaskInput.trim(),
+                              folderPath: selectedFolder,
+                              executionMode: job.executionMode,
+                              roleAssignments: job.roleAssignments,
+                              roleModelConfigs: job.roleModelConfigs,
+                              githubRepoFullName: job.githubRepoFullName,
+                              githubRepoPrivate: job.githubRepoPrivate,
+                            })
+                          }
+                          className="inline-flex items-center gap-2 rounded-xl bg-[#f3f4f6] px-4 py-2 text-xs font-semibold text-[#111214] transition hover:bg-white disabled:cursor-not-allowed disabled:bg-white/[0.08] disabled:text-zinc-500"
                         >
-                          Resolver provedores
+                          <Play className="h-3.5 w-3.5" />
+                          {isMaintenanceDraft ? "Abrir projeto de manutenção" : "Confirmar tarefa e pasta para iniciar"}
                         </button>
                       </div>
-                    )}
-                  </div>
-
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.07] pt-4">
-                    <p className="text-xs text-zinc-400">
-                      {!isMaintenanceDraft && unavailableRoles.length > 0
-                        ? "Troque o provedor indisponível ou conecte a conta para liberar o início."
-                        : canConfirm
-                          ? isMaintenanceDraft
-                            ? "Pasta selecionada. Abra o espaço de manutenção para conversar quando precisar."
-                            : "Tudo conferido. Confirme para iniciar o alinhamento com o Orquestrador."
-                          : isMaintenanceDraft
-                            ? "Escolha a pasta local para abrir o projeto de manutenção."
-                            : "Informe a tarefa e escolha a pasta para liberar o botão de início."}
-                    </p>
-                    <button
-                      type="button"
-                      disabled={!canConfirm}
-                      onClick={() =>
-                        onConfirmStart({
-                          jobKind,
-                          title: isMaintenanceDraft ? maintenanceTitle.trim() || undefined : undefined,
-                          taskDescription: isMaintenanceDraft ? "" : draftTaskInput.trim(),
-                          folderPath: selectedFolder,
-                          executionMode: job.executionMode,
-                          roleAssignments: job.roleAssignments,
-                          roleModelConfigs: job.roleModelConfigs,
-                          githubRepoFullName: job.githubRepoFullName,
-                          githubRepoPrivate: job.githubRepoPrivate,
-                        })
-                      }
-                      className="inline-flex items-center gap-2 rounded-xl bg-[#f3f4f6] px-4 py-2 text-xs font-semibold text-[#111214] transition hover:bg-white disabled:cursor-not-allowed disabled:bg-white/[0.08] disabled:text-zinc-500"
-                    >
-                      <Play className="h-3.5 w-3.5" />
-                      {isMaintenanceDraft ? "Abrir projeto de manutenção" : "Confirmar tarefa e pasta para iniciar"}
-                    </button>
-                  </div>
+                    </>
+                  )}
                 </section>
+              )}
+
+              {!isPreStart && job.jobKind !== "task" && detail.work && onWorkAction && (
+                <JobWorkPanel detail={detail} busy={busy} onRun={onWorkAction} onOpenLink={openLink} />
               )}
 
               {conversation ? (
@@ -1498,7 +1573,11 @@ export function JobWorkspacePage({
                     assignments={job.roleAssignments}
                     activeActor={job.status === "running" ? actorForStage(job.currentStage, job.roleAssignments) : null}
                     activeStage={job.status === "running" ? job.currentStage : null}
-                    activeStageLabel={stageLabel(job.currentStage)}
+                    activeStageLabel={
+                      detail.work?.flow?.phases.find((phase) => phase.state === "running")?.label ??
+                      stageLabel(job.currentStage)
+                    }
+                    flow={detail.work?.flow ?? null}
                     stageStartedAt={
                       job.status === "running"
                         ? (stageRuns.findLast((run) => run.status === "running")?.startedAt ?? null)
@@ -1523,7 +1602,9 @@ export function JobWorkspacePage({
                               : isFinished
                                 ? "Continuar a conversa"
                                 : isPreStart
-                                  ? "Descreva o que você precisa"
+                                  ? isOnboardingDraft
+                                    ? "Onboarding"
+                                    : "Descreva o que você precisa"
                                   : "Trabalho em andamento"}
                     </span>
                     {lastAction && !isPreStart && job.status !== "running" && (
@@ -1538,157 +1619,176 @@ export function JobWorkspacePage({
                     )}
                   </div>
                 )}
-                <form
-                  ref={composerForm}
-                  onSubmit={handleSend}
-                  onDragOver={(event) => {
-                    event.preventDefault();
-                  }}
-                  onDrop={(event) => {
-                    if (event.dataTransfer.files.length === 0) return;
-                    event.preventDefault();
-                    void attachmentDraft.addFiles(filesFromClipboard(event.dataTransfer));
-                  }}
-                  className="mx-auto flex max-w-3xl flex-col rounded-2xl border border-white/20 bg-[#1c1e22] p-3 shadow-sm focus-within:border-teal-400/70"
-                >
-                  <DraftAttachmentList
-                    attachments={attachmentDraft.attachments}
-                    reading={attachmentDraft.reading}
-                    onRemove={attachmentDraft.remove}
-                    preview={filePreviewApi}
-                  />
-                  {sendingAttachments && (
-                    <div className="px-1 pb-2">
-                      <ProgressChip
-                        name={sendingAttachments.name}
-                        loaded={null}
-                        size={sendingAttachments.size}
-                        label="Enviando"
-                      />
-                    </div>
-                  )}
-                  <div className="flex items-end gap-2">
-                    {isPreStart && (
-                      <button
-                        type="button"
-                        onClick={onPickFolder}
-                        disabled={busy}
-                        title="Escolher pasta local do sistema"
-                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-zinc-300 transition hover:bg-white/[0.08] hover:text-white"
-                      >
-                        <Plus className="h-4 w-4" />
-                      </button>
-                    )}
-                    <textarea
-                      ref={composerTextareaRef}
-                      rows={2}
-                      aria-label="Mensagem"
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                          event.preventDefault();
-                          event.currentTarget.form?.requestSubmit();
-                        }
-                      }}
-                      disabled={publishing}
-                      value={composerText}
-                      onChange={(event) => setComposerText(event.target.value)}
-                      onPaste={(event) => {
-                        if (event.clipboardData.files.length === 0) return;
-                        event.preventDefault();
-                        void attachmentDraft.addFiles(filesFromClipboard(event.clipboardData));
-                      }}
-                      placeholder={
-                        isPreStart
-                          ? `Escreva para ${coordinatorLabel} (Coordenação)...`
-                          : isAwaitingPlanApproval
-                            ? `Responder a ${coordinatorLabel} para ajustar o plano ou tirar dúvidas...`
-                            : isFinished
-                              ? job.jobKind === "maintenance"
-                                ? "Converse com o Orquestrador, tire uma dúvida ou peça uma alteração..."
-                                : "Pedir mais alguma coisa neste trabalho..."
-                              : "Registrar uma observação no histórico..."
-                      }
-                      className="max-h-60 min-h-12 min-w-0 flex-1 resize-y overflow-y-auto bg-transparent px-1 text-sm leading-6 text-zinc-100 placeholder:text-zinc-400 focus:outline-none"
+                {offerNewBranch && (
+                  <label className="mx-auto mb-1.5 flex max-w-3xl items-center gap-2 text-[11px] text-zinc-400">
+                    <input
+                      type="checkbox"
+                      checked={nextInNewBranch}
+                      onChange={(event) => setNextInNewBranch(event.target.checked)}
                     />
-                    {dictation.available && (
+                    Próxima mensagem é uma tarefa nova, em uma branch nova (sem marcar, continua na branch{" "}
+                    {detail.work?.branch?.branch})
+                  </label>
+                )}
+                {job.jobKind === "onboarding" || isOnboardingDraft ? (
+                  <p className="mx-auto max-w-3xl rounded-xl border border-white/[0.08] bg-[#17181c] px-4 py-3 text-xs text-zinc-400">
+                    {isPreStart
+                      ? "O Onboarding não usa o chat: ele só estuda o projeto. Depois, as tarefas são pedidas no projeto de manutenção."
+                      : "O Onboarding só estuda o projeto. Para pedir tarefas, abra o projeto de manutenção pelo botão do relatório."}
+                  </p>
+                ) : (
+                  <form
+                    ref={composerForm}
+                    onSubmit={handleSend}
+                    onDragOver={(event) => {
+                      event.preventDefault();
+                    }}
+                    onDrop={(event) => {
+                      if (event.dataTransfer.files.length === 0) return;
+                      event.preventDefault();
+                      void attachmentDraft.addFiles(filesFromClipboard(event.dataTransfer));
+                    }}
+                    className="mx-auto flex max-w-3xl flex-col rounded-2xl border border-white/20 bg-[#1c1e22] p-3 shadow-sm focus-within:border-teal-400/70"
+                  >
+                    <DraftAttachmentList
+                      attachments={attachmentDraft.attachments}
+                      reading={attachmentDraft.reading}
+                      onRemove={attachmentDraft.remove}
+                      preview={filePreviewApi}
+                    />
+                    {sendingAttachments && (
+                      <div className="px-1 pb-2">
+                        <ProgressChip
+                          name={sendingAttachments.name}
+                          loaded={null}
+                          size={sendingAttachments.size}
+                          label="Enviando"
+                        />
+                      </div>
+                    )}
+                    <div className="flex items-end gap-2">
+                      {isPreStart && (
+                        <button
+                          type="button"
+                          onClick={onPickFolder}
+                          disabled={busy}
+                          title="Escolher pasta local do sistema"
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-zinc-300 transition hover:bg-white/[0.08] hover:text-white"
+                        >
+                          <Plus className="h-4 w-4" />
+                        </button>
+                      )}
+                      <textarea
+                        ref={composerTextareaRef}
+                        rows={2}
+                        aria-label="Mensagem"
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                            event.preventDefault();
+                            event.currentTarget.form?.requestSubmit();
+                          }
+                        }}
+                        disabled={publishing}
+                        value={composerText}
+                        onChange={(event) => setComposerText(event.target.value)}
+                        onPaste={(event) => {
+                          if (event.clipboardData.files.length === 0) return;
+                          event.preventDefault();
+                          void attachmentDraft.addFiles(filesFromClipboard(event.clipboardData));
+                        }}
+                        placeholder={
+                          isPreStart
+                            ? `Escreva para ${coordinatorLabel} (Coordenação)...`
+                            : isAwaitingPlanApproval
+                              ? `Responder a ${coordinatorLabel} para ajustar o plano ou tirar dúvidas...`
+                              : isFinished
+                                ? job.jobKind === "maintenance"
+                                  ? "Converse com o Orquestrador, tire uma dúvida ou peça uma alteração..."
+                                  : "Pedir mais alguma coisa neste trabalho..."
+                                : "Registrar uma observação no histórico..."
+                        }
+                        className="max-h-60 min-h-12 min-w-0 flex-1 resize-y overflow-y-auto bg-transparent px-1 text-sm leading-6 text-zinc-100 placeholder:text-zinc-400 focus:outline-none"
+                      />
+                      {dictation.available && (
+                        <button
+                          type="button"
+                          onClick={toggleDictation}
+                          disabled={
+                            busy || publishing || dictation.phase === "preparing" || dictation.phase === "finishing"
+                          }
+                          aria-label={dictation.phase === "recording" ? "Parar ditado" : "Ditar por voz"}
+                          title={
+                            dictation.phase === "recording"
+                              ? "Parar o ditado"
+                              : "Ditar por voz: fale e o texto aparece aqui. Roda no seu computador, sem internet."
+                          }
+                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition disabled:opacity-50 ${dictation.phase === "recording" ? "bg-red-500/20 text-red-300 hover:bg-red-500/30" : "text-zinc-300 hover:bg-white/[0.08] hover:text-white"}`}
+                        >
+                          {dictation.phase === "preparing" || dictation.phase === "finishing" ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : dictation.phase === "recording" ? (
+                            <Square className="h-3.5 w-3.5 fill-current" />
+                          ) : (
+                            <Mic className="h-4 w-4" />
+                          )}
+                        </button>
+                      )}
+                      <input
+                        ref={attachmentInputRef}
+                        type="file"
+                        multiple
+                        accept={JOB_ATTACHMENT_ACCEPT}
+                        className="hidden"
+                        aria-label="Escolher arquivos para anexar"
+                        onChange={(event) => {
+                          const files = Array.from(event.currentTarget.files ?? []);
+                          event.currentTarget.value = "";
+                          void attachmentDraft.addFiles(files);
+                        }}
+                      />
                       <button
                         type="button"
-                        onClick={toggleDictation}
-                        disabled={
-                          busy || publishing || dictation.phase === "preparing" || dictation.phase === "finishing"
-                        }
-                        aria-label={dictation.phase === "recording" ? "Parar ditado" : "Ditar por voz"}
-                        title={
-                          dictation.phase === "recording"
-                            ? "Parar o ditado"
-                            : "Ditar por voz: fale e o texto aparece aqui. Roda no seu computador, sem internet."
-                        }
-                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition disabled:opacity-50 ${dictation.phase === "recording" ? "bg-red-500/20 text-red-300 hover:bg-red-500/30" : "text-zinc-300 hover:bg-white/[0.08] hover:text-white"}`}
+                        onClick={() => attachmentInputRef.current?.click()}
+                        disabled={busy || publishing}
+                        aria-label="Anexar arquivos"
+                        title="Anexar arquivos (PDF, Word, imagens…). Também dá para arrastar ou colar com Ctrl+V"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-zinc-300 transition hover:bg-white/[0.08] hover:text-white disabled:opacity-50"
                       >
-                        {dictation.phase === "preparing" || dictation.phase === "finishing" ? (
+                        <Paperclip className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={
+                          busy ||
+                          publishing ||
+                          dictation.phase === "preparing" ||
+                          dictation.phase === "finishing" ||
+                          attachmentDraft.reading.length > 0 ||
+                          (dictation.phase !== "recording" &&
+                            composerText.trim().length === 0 &&
+                            attachmentDraft.attachments.length === 0)
+                        }
+                        aria-label="Enviar mensagem"
+                        className="flex h-9 shrink-0 items-center gap-1 rounded-xl bg-teal-300 px-3 text-xs font-semibold text-zinc-950 hover:bg-teal-200 disabled:bg-white/10 disabled:text-zinc-400"
+                      >
+                        {dictation.phase === "finishing"
+                          ? "Transcrevendo…"
+                          : isAwaitingPlanApproval
+                            ? "Responder"
+                            : isFinished
+                              ? "Enviar pedido"
+                              : isPreStart
+                                ? "Enviar"
+                                : "Registrar nota"}
+                        {dictation.phase === "finishing" ? (
                           <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : dictation.phase === "recording" ? (
-                          <Square className="h-3.5 w-3.5 fill-current" />
                         ) : (
-                          <Mic className="h-4 w-4" />
+                          <ArrowUp className="h-4 w-4" />
                         )}
                       </button>
-                    )}
-                    <input
-                      ref={attachmentInputRef}
-                      type="file"
-                      multiple
-                      accept={JOB_ATTACHMENT_ACCEPT}
-                      className="hidden"
-                      aria-label="Escolher arquivos para anexar"
-                      onChange={(event) => {
-                        const files = Array.from(event.currentTarget.files ?? []);
-                        event.currentTarget.value = "";
-                        void attachmentDraft.addFiles(files);
-                      }}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => attachmentInputRef.current?.click()}
-                      disabled={busy || publishing}
-                      aria-label="Anexar arquivos"
-                      title="Anexar arquivos (PDF, Word, imagens…). Também dá para arrastar ou colar com Ctrl+V"
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-zinc-300 transition hover:bg-white/[0.08] hover:text-white disabled:opacity-50"
-                    >
-                      <Paperclip className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={
-                        busy ||
-                        publishing ||
-                        dictation.phase === "preparing" ||
-                        dictation.phase === "finishing" ||
-                        attachmentDraft.reading.length > 0 ||
-                        (dictation.phase !== "recording" &&
-                          composerText.trim().length === 0 &&
-                          attachmentDraft.attachments.length === 0)
-                      }
-                      aria-label="Enviar mensagem"
-                      className="flex h-9 shrink-0 items-center gap-1 rounded-xl bg-teal-300 px-3 text-xs font-semibold text-zinc-950 hover:bg-teal-200 disabled:bg-white/10 disabled:text-zinc-400"
-                    >
-                      {dictation.phase === "finishing"
-                        ? "Transcrevendo…"
-                        : isAwaitingPlanApproval
-                          ? "Responder"
-                          : isFinished
-                            ? "Enviar pedido"
-                            : isPreStart
-                              ? "Enviar"
-                              : "Registrar nota"}
-                      {dictation.phase === "finishing" ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <ArrowUp className="h-4 w-4" />
-                      )}
-                    </button>
-                  </div>
-                </form>
+                    </div>
+                  </form>
+                )}
                 {dictation.phase === "finishing" && (
                   <p
                     role="status"
@@ -1737,7 +1837,9 @@ export function JobWorkspacePage({
                             ? "Enviar inicia outra simulação. Para trabalhar nos arquivos, selecione Agentes reais."
                             : "Enviar inicia um novo pedido nesta conversa. Use Shift + Enter para quebrar a linha."
                           : isPreStart
-                            ? "Confirme a tarefa e a pasta acima para iniciar."
+                            ? isOnboardingDraft
+                              ? "Preencha o formulário acima e clique em Iniciar Onboarding."
+                              : "Confirme a tarefa e a pasta acima para iniciar."
                             : isAwaitingApproval
                               ? "Para mudar o resultado, descreva o ajuste acima e clique em Solicitar ajustes."
                               : "A nota fica no histórico e não inicia outro pedido."}
@@ -2269,7 +2371,9 @@ function AgentCrewStatus({
   waitingFor,
   progress,
   liveActivity,
+  flow = null,
 }: {
+  flow?: NonNullable<JobDetail["work"]>["flow"];
   jobId: string;
   assignments: JobDetail["job"]["roleAssignments"];
   activeActor: ReturnType<typeof actorForStage> | null;
@@ -2318,6 +2422,17 @@ function AgentCrewStatus({
       stageNumber: stageIndex + 1,
       stageCount,
     };
+    if (flow && flow.phases.length > 0) {
+      const done = flow.phases.filter((phase) => phase.state === "done").length;
+      jobEstimate = {
+        percent: keepPeak(
+          `${jobId}:flow`,
+          Math.min(99, Math.round(((done + stagePercent / 100) / flow.phases.length) * 100)),
+        ),
+        stageNumber: Math.min(flow.phases.length, done + 1),
+        stageCount: flow.phases.length,
+      };
+    }
   }
 
   return (
@@ -2356,12 +2471,12 @@ function AgentCrewStatus({
           <ProgressMeter
             label="Trabalho inteiro"
             percent={jobEstimate.percent}
-            note={`Etapa ${jobEstimate.stageNumber} de ${jobEstimate.stageCount} · só avança, nunca volta`}
+            note={`${flow ? "Fase" : "Etapa"} ${jobEstimate.stageNumber} de ${jobEstimate.stageCount} · só avança, nunca volta`}
             barClass="bg-teal-400"
             valueClass="text-teal-200"
           />
           <ProgressMeter
-            label={`Esta etapa (${activeStageLabel.toLowerCase()})`}
+            label={`${flow ? "Esta fase" : "Esta etapa"} (${activeStageLabel.toLowerCase()})`}
             percent={stageEstimate.percent}
             note={stageEstimate.hint}
             barClass="bg-sky-400"

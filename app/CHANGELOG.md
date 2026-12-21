@@ -6,6 +6,16 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.93.0] - 2026-12-21
+
+### Added
+
+- Novo tipo de trabalho **Onboarding**: estuda um projeto existente (pasta local ou repositório do GitHub, com clone seguro) em modo somente leitura, com vários agentes, validação cruzada e relatório com fatos, inferências e lacunas. A memória fica salva por projeto e commit. "Abrir projeto de manutenção" cria a manutenção sem branch e sem execução.
+- Política Git por projeto: branch atual, branch por tarefa com push, branch por tarefa com PR ou somente local. Projeto colaborativo com remoto usa sempre branch por tarefa e PR, com push na base bloqueado e sem merge automático.
+- A branch da tarefa é criada depois da aprovação do plano, numa worktree própria, com nome pelo ticket e pelo título.
+- Botão **Auditar** (projeto inteiro ou alterações da tarefa): dois investigadores independentes, validação cruzada, consolidação, achados estruturados, "Corrigir problemas encontrados" e "Auditar alterações novamente".
+- Publicação pelo próprio TunaBot (commit, push e PR) e acompanhamento do PR pela API do GitHub a cada 5 minutos, com espera quando a API limita. Feedback do PR mostra o mascote desapontado e "Resolver feedback do PR" na mesma branch; aprovado aparece diferente de integrado; o merge encerra a tarefa com uma comemoração única. Nenhuma branch é apagada.
+
 ## [0.92.5] - 2026-12-21
 
 ### Changed

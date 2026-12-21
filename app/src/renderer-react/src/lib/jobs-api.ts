@@ -1,4 +1,13 @@
 import type {
+  FixAuditFindingsInput,
+  ListGitHubReposResult,
+  OnboardingSource,
+  OnboardingSourceInfo,
+  SetProjectGitPolicyInput,
+  StartJobAuditInput,
+  StartOnboardingInput,
+} from "@openbot/contracts/ipc-job-work";
+import type {
   ApproveJobPlanInput,
   ConfirmJobStartInput,
   CreateJobInput,
@@ -78,6 +87,19 @@ export interface JobsApi {
   openJobLink?(input: OpenJobLinkInput): Promise<OpenJobLinkResult>;
   readJobImage?(input: OpenJobLinkInput): Promise<JobImagePreview>;
   previewJobFile?(source: JobFileSource): Promise<JobFilePreview>;
+  pickOnboardingFolder?(purpose: "source" | "destination"): Promise<string | null>;
+  inspectOnboardingSource?(source: OnboardingSource): Promise<OnboardingSourceInfo>;
+  listGitHubRepos?(): Promise<ListGitHubReposResult>;
+  startOnboarding?(input: StartOnboardingInput): Promise<JobDetail>;
+  openMaintenanceFromOnboarding?(jobId: string): Promise<JobDetail>;
+  setProjectGitPolicy?(input: SetProjectGitPolicyInput): Promise<JobDetail>;
+  startAudit?(input: StartJobAuditInput): Promise<JobDetail>;
+  cancelAudit?(jobId: string): Promise<JobDetail>;
+  fixAuditFindings?(input: FixAuditFindingsInput): Promise<JobDetail>;
+  resolvePullRequestFeedback?(jobId: string): Promise<JobDetail>;
+  syncPullRequests?(jobId?: string): Promise<JobDetail | null>;
+  refreshProjectKnowledge?(jobId: string): Promise<JobDetail>;
+  retryTaskPublish?(jobId: string): Promise<JobDetail>;
   openJobFileExternally?(source: JobFileSource): Promise<OpenJobLinkResult>;
   releaseJobFilePreview?(pageUrl: string): Promise<void>;
   getUpdateState?(): Promise<TunaBotUpdateState>;
