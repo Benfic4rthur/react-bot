@@ -6,7 +6,9 @@ import { dirname, join, win32 } from "node:path";
 import type { ReactBotUpdateState } from "@openbot/contracts/ipc-jobs";
 import { isDynamicRecord, isNumber, isString, isValueArray } from "@openbot/contracts/runtime-values";
 
-const DEFAULT_GITHUB_REPO = "Benfic4rthur/react-bot";
+const DEFAULT_GITHUB_REPO = "Benfic4rthur/tunabot";
+const TRUSTED_GITHUB_REPOS = ["Benfic4rthur/react-bot", "Benfic4rthur/tunabot"];
+const TUNABOT_FIRST_VERSION = "0.92.0";
 const STARTUP_CHECK_DELAY_MS = 10_000;
 const PERIODIC_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1_000;
 
@@ -99,7 +101,10 @@ export function isTrustedGitHubDownloadUrl(rawUrl: string, repo: string): boolea
     if (parsed.protocol !== "https:") return false;
     const host = parsed.hostname.toLowerCase();
     if (host === "github.com") {
-      return parsed.pathname.toLowerCase().startsWith(`/${repo.toLowerCase()}/releases/`);
+      const path = parsed.pathname.toLowerCase();
+      return [repo, ...TRUSTED_GITHUB_REPOS].some((candidate) =>
+        path.startsWith(`/${candidate.toLowerCase()}/releases/`),
+      );
     }
     return host === "objects.githubusercontent.com" || host === "release-assets.githubusercontent.com";
   } catch {
@@ -123,9 +128,9 @@ export function pickWindowsReleaseAsset(
   exePath = "",
 ): { asset: GitHubReleaseAsset; kind: "zip" | "installer" } | null {
   const safeAssets = assets.filter((item) => isTrustedGitHubDownloadUrl(item.browser_download_url, repo));
-  const zip = safeAssets.find((item) => /reactbot.*x64.*\.zip$/iu.test(item.name));
+  const zip = safeAssets.find((item) => /(?:reactbot|tunabot).*x64.*\.zip$/iu.test(item.name));
   if (zip && !machineInstallation(exePath)) return { asset: zip, kind: "zip" };
-  const installer = safeAssets.find((item) => /reactbot-setup.*x64.*\.exe$/iu.test(item.name));
+  const installer = safeAssets.find((item) => /(?:reactbot|tunabot)-setup.*x64.*\.exe$/iu.test(item.name));
   if (installer) return { asset: installer, kind: "installer" };
   return null;
 }
@@ -265,18 +270,19 @@ export class ReactBotUpdater {
     }
     const version = normalizeVersion(decodeURIComponent(tag));
     const base = `https://github.com/${this.#repo}/releases/download/${tag}`;
+    const product = compareVersions(version, TUNABOT_FIRST_VERSION) >= 0 ? "TunaBot" : "ReactBot";
     return {
       tag_name: tag,
       name: `ReactBot v${version}`,
       html_url: `https://github.com/${this.#repo}/releases/tag/${tag}`,
       assets: [
         {
-          name: `ReactBot-Update-${version}-x64.zip`,
-          browser_download_url: `${base}/ReactBot-Update-${version}-x64.zip`,
+          name: `${product}-Update-${version}-x64.zip`,
+          browser_download_url: `${base}/${product}-Update-${version}-x64.zip`,
         },
         {
-          name: `ReactBot-Setup-${version}-x64.exe`,
-          browser_download_url: `${base}/ReactBot-Setup-${version}-x64.exe`,
+          name: `${product}-Setup-${version}-x64.exe`,
+          browser_download_url: `${base}/${product}-Setup-${version}-x64.exe`,
         },
       ],
     };

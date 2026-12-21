@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.91.53] - 2026-12-20
+
+### Changed
+
+- O atualizador passa a aceitar a nova identidade do app (TunaBot) e o repositório renomeado, para que esta instalação consiga atualizar para o TunaBot sem perder dados.
+
 ## [0.91.52] - 2026-12-20
 
 ### Added

@@ -658,6 +658,27 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
     expect(pickWindowsReleaseAsset(assets, repo, "C:/Users/test/ReactBot.exe")?.kind).toBe("zip");
   });
 
+  it("aceita a versão TunaBot publicada no repositório renomeado", () => {
+    const base = "https://github.com/Benfic4rthur/tunabot/releases/download/v0.92.0";
+    const assets = [
+      { name: "TunaBot-Update-0.92.0-x64.zip", browser_download_url: `${base}/TunaBot-Update-0.92.0-x64.zip` },
+      { name: "TunaBot-Setup-0.92.0-x64.exe", browser_download_url: `${base}/TunaBot-Setup-0.92.0-x64.exe` },
+    ];
+    expect(
+      pickWindowsReleaseAsset(assets, "Benfic4rthur/react-bot", "C:/Program Files/ReactBot/ReactBot.exe")?.asset.name,
+    ).toBe("TunaBot-Setup-0.92.0-x64.exe");
+    expect(pickWindowsReleaseAsset(assets, "Benfic4rthur/react-bot", "C:/Users/test/ReactBot.exe")?.asset.name).toBe(
+      "TunaBot-Update-0.92.0-x64.zip",
+    );
+    expect(isTrustedGitHubDownloadUrl(`${base}/x.zip`, "Benfic4rthur/react-bot")).toBe(true);
+    expect(
+      isTrustedGitHubDownloadUrl(
+        "https://github.com/outro/tunabot/releases/download/v1/x.zip",
+        "Benfic4rthur/react-bot",
+      ),
+    ).toBe(false);
+  });
+
   it("detecta nova versão no GitHub Releases, prioriza pacote .zip seguro e recusa URLs externas", async () => {
     expect(isVersionNewer("v0.91.2", "0.91.1")).toBe(true);
     expect(isVersionNewer("0.91.1", "0.91.1")).toBe(false);

@@ -34,6 +34,12 @@ internal static class ReactBotUpdate
         }
     }
 
+    static string AppExe(string directory)
+    {
+        string current = Path.Combine(directory, "TunaBot.exe");
+        return File.Exists(current) ? current : Path.Combine(directory, "ReactBot.exe");
+    }
+
     static void CheckVersion(string exe, Version expected)
     {
         var info = FileVersionInfo.GetVersionInfo(exe);
@@ -100,7 +106,7 @@ internal static class ReactBotUpdate
             string extracted = Path.Combine(Path.GetDirectoryName(package), "extracted");
             if (Directory.Exists(extracted)) Directory.Delete(extracted, true);
             ZipFile.ExtractToDirectory(package, extracted);
-            CheckVersion(Path.Combine(extracted, "ReactBot.exe"), expected);
+            CheckVersion(AppExe(extracted), expected);
             var copy = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "robocopy.exe"),
                 Quote(extracted) + " " + Quote(Path.GetDirectoryName(exe)) + " /E /R:4 /W:1 /NFL /NDL /NJH /NJS /NC /NS");
             copy.CreateNoWindow = true;
@@ -108,7 +114,7 @@ internal static class ReactBotUpdate
             Run(copy, 7);
             try { Directory.Delete(extracted, true); } catch (IOException) { }
         }
-        CheckVersion(exe, expected);
+        CheckVersion(AppExe(Path.GetDirectoryName(exe)), expected);
     }
 
     sealed class StatusWindow : IDisposable
@@ -279,7 +285,7 @@ internal static class ReactBotUpdate
             if (restart)
             {
                 if (window != null) window.UpdateText("Reabrindo o ReactBot…");
-                RelaunchIfNeeded(args[2], log, isInstaller && succeeded);
+                RelaunchIfNeeded(AppExe(Path.GetDirectoryName(args[2])), log, isInstaller && succeeded);
             }
             if (window != null) window.Dispose();
         }
