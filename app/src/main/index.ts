@@ -45,6 +45,7 @@ import { replaceInvalidLinuxSystemLanguages } from "../backend/browser-policy";
 import { isDamagedDatabaseFailure } from "../backend/database/database-check-worker";
 import { setDiskRestoreProbe } from "../backend/disk-restore";
 import { runCauseEffect } from "../backend/effect-boundary";
+import { adoptLegacyStateFile } from "../backend/jobs/job-data-files";
 import { LATEST_SCHEMA_VERSION, NewerDatabaseError } from "../backend/openbot-database-schema";
 import { perfTime } from "../backend/perf-probe-hooks";
 import { OWNER_NOTIFICATION_KEY } from "./agent-notification-level-store";
@@ -1374,7 +1375,7 @@ function registerIpcHandlers({
   trayPopup =
     process.platform === "win32" && isTunaBotApp()
       ? createTrayPopup({
-          file: join(app.getPath("userData"), "reactbot-tray-unread.json"),
+          file: adoptLegacyStateFile(app.getPath("userData"), "reactbot-tray-unread.json", "tunabot-tray-unread.json"),
           lookup: (id) => jobs.db.getJobSummary(id),
           changed: () => backgroundTray?.setAlerts(trayPopup?.alerts() ?? []),
           main: () => windowHolder.current,

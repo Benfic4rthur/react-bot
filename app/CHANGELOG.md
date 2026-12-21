@@ -6,6 +6,13 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.92.1] - 2026-12-21
+
+### Changed
+
+- Os trabalhos agora ficam em `tunabot-jobs.db`. Na primeira abertura, o TunaBot copia o `reactbot-jobs.db` antigo, confere a cópia (integridade e número de linhas de cada tabela) e só então apaga o arquivo antigo; se algo falhar, continua usando o arquivo antigo.
+- A pasta de anexos dos trabalhos e o arquivo de avisos da bandeja também passam a usar o nome TunaBot.
+
 ## [0.92.0] - 2026-12-20
 
 ### Changed

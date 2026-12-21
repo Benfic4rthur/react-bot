@@ -122,6 +122,7 @@ import { DashboardRefresher, dashboardCommandEnvironment } from "../backend/dash
 import { DASHBOARD_FILE, DashboardStore } from "../backend/dashboard-store";
 import { diskRestoreEnded, diskRestoring } from "../backend/disk-restore";
 import { runCauseEffect } from "../backend/effect-boundary";
+import { resolveJobsDatabase } from "../backend/jobs/job-data-files";
 import { OpenBotLiveStageExecutor } from "../backend/jobs/job-executor";
 import { JobService } from "../backend/jobs/job-service";
 import { LIBRARY_FOLDERS_FILE, LibraryFoldersStore } from "../backend/library-folders-store";
@@ -3901,7 +3902,8 @@ export async function createApplicationServices({
   const agentDefaultsSettings = createAgentDefaultsSettings({ agents: service, agentDefaults, busyMessageMode });
   const agentFolders = createAgentFolders({ service, userDataPath: app.getPath("userData") });
   const jobs = new JobService({
-    dbPath: join(app.getPath("userData"), "reactbot-jobs.db"),
+    dbPath: resolveJobsDatabase(app.getPath("userData"), (message, error) => logger.warn(message, toLogValue(error)))
+      .databasePath,
     protectedRoots: [app.getPath("userData"), dirname(service.sharedRoot)],
     defaultExecutionMode: "openbot_live",
     liveExecutor: new OpenBotLiveStageExecutor(createOpenBotLiveBridge(service, agentFolders)),

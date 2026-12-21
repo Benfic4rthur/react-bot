@@ -6,6 +6,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.92.1",
+    date: "21/12/2026",
+    items: [
+      "Os seus trabalhos agora ficam num arquivo com o nome TunaBot. A troca é automática e o arquivo antigo só é apagado depois de conferido.",
+    ],
+  },
+  {
     version: "0.92.0",
     date: "20/12/2026",
     items: [

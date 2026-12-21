@@ -52,6 +52,7 @@ import {
   saveJobAttachments,
   withAttachmentList,
 } from "./job-attachments";
+import { resolveJobAttachmentsFolder } from "./job-data-files";
 import { JobDatabase } from "./job-database";
 import { type JobStageContext, type JobStageExecutor, LocalSandboxStageExecutor } from "./job-executor";
 import { JobUsageStore } from "./job-usage-store";
@@ -95,7 +96,7 @@ export class JobService {
 
   constructor(options: JobServiceOptions) {
     this.db = new JobDatabase(options.dbPath);
-    this.#attachmentRoot = join(dirname(resolve(options.dbPath)), "reactbot-anexos");
+    this.#attachmentRoot = resolveJobAttachmentsFolder(dirname(resolve(options.dbPath)));
     this.#usage = new JobUsageStore(this.db.db);
     this.#protectedRoots = (options.protectedRoots ?? []).map((entry) => resolve(entry));
     this.#defaultExecutionMode = options.defaultExecutionMode ?? "local_sandbox";

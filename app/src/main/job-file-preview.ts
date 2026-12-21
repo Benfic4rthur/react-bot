@@ -74,7 +74,7 @@ export async function openJobFileExternally(
   }
   const loaded = loadFile(source, deps);
   if ("failed" in loaded) return loaded.failed;
-  const folder = join(tmpdir(), "reactbot-anexos", randomUUID());
+  const folder = join(tmpdir(), "tunabot-anexos", randomUUID());
   mkdirSync(folder, { recursive: true });
   const path = join(folder, loaded.name);
   writeFileSync(path, loaded.bytes);

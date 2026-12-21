@@ -240,7 +240,7 @@ function buildAvatarSeed(jobId: string, role: string, providerId: string): strin
     .replace(/[^a-z0-9:-]+/gu, "-")
     .replace(/^-+|-+$/gu, "")
     .slice(0, 128);
-  return sanitized.length > 0 ? sanitized : "reactbot-agent";
+  return sanitized.length > 0 ? sanitized : "tunabot-agent";
 }
 
 const EFFORT_RANK: Record<AgentReasoningEffort, number> = {
