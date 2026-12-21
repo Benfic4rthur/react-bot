@@ -232,6 +232,7 @@ import {
   tunaBotDataFolder,
   windowsAppUserModelId,
 } from "./tunabot-identity";
+import { adoptLegacyShortcuts } from "./tunabot-legacy-shortcuts";
 import { createTrayPopup } from "./tunabot-tray-popup";
 import { TunaBotUpdater } from "./tunabot-updater";
 import { macShipItDirectory, shipItInstallInProgress } from "./update-install-guard";
@@ -1495,6 +1496,15 @@ async function presentApplication(): Promise<void> {
     if (!app.setAsDefaultProtocolClient(scheme)) {
       logger.warn(`Unable to register the ${scheme}:// scheme. Invitation links will not open ${appDisplayName()}.`);
     }
+  }
+  if (process.platform === "win32" && app.isPackaged && isTunaBotApp()) {
+    adoptLegacyShortcuts({
+      appDataPath: app.getPath("appData"),
+      desktopPath: app.getPath("desktop"),
+      executablePath: process.execPath,
+      appId: windowsAppUserModelId(true),
+      shortcutName: appDisplayName(),
+    });
   }
 }
 

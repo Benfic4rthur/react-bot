@@ -94,3 +94,4 @@ nsis:
   menuCategory: false
   runAfterFinish: true
   deleteAppDataOnUninstall: false
+  include: build-tunabot/installer.nsh
