@@ -82,10 +82,11 @@ export function JobOnboardingForm({
       const next = await api.inspectOnboardingSource(source);
       setInfo(next);
       if (!nameEdited) setName(next.suggestedName);
-      setOwnership(next.suggestedOwnership);
+      setOwnership(null);
+      setAiPolicyConfirmed(false);
       setBaseBranch(next.defaultBranch ?? next.currentBranch ?? "");
-      if (!next.isGitRepo && next.kind === "local") setStrategy("local_only");
-      else setStrategy(next.suggestedOwnership === "own" ? "branch_pr" : "branch_pr");
+      if (next.kind === "local" && (!next.isGitRepo || !next.remoteUrl)) setStrategy("local_only");
+      else setStrategy("branch_pr");
     } catch (error) {
       setInfo(null);
       setInspectError(error instanceof Error ? error.message : String(error));
@@ -355,11 +356,13 @@ export function JobOnboardingForm({
             }}
             className={fieldClass}
           >
-            {OWN_STRATEGIES.map((item) => (
-              <option key={item} value={item}>
-                {PROJECT_GIT_STRATEGY_LABELS[item]}
-              </option>
-            ))}
+            {OWN_STRATEGIES.filter((item) => hasRemote || item === "local_only" || item === "current_branch").map(
+              (item) => (
+                <option key={item} value={item}>
+                  {PROJECT_GIT_STRATEGY_LABELS[item]}
+                </option>
+              ),
+            )}
           </select>
         )}
         {!noGit && branchOptions.length > 0 && (

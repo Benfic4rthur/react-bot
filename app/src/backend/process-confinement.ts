@@ -5,6 +5,11 @@ import { basename, dirname, join, resolve } from "node:path";
 import { sourceText } from "@openbot/i18n/source";
 import { workspaceTemporaryPaths } from "./agent/workspace-sandbox";
 import { isPathInside } from "./path-containment";
+import {
+  buildWindowsConfineSpawnTarget,
+  canConfineWindowsProcesses,
+  isForbiddenWindowsWritableRoot,
+} from "./windows-process-confinement";
 
 export interface ProcessConfinement {
   readonly writableRoots: readonly string[];
@@ -24,6 +29,8 @@ export interface SpawnTarget {
   command: string;
   args: string[];
   windowsVerbatimArguments: boolean;
+  extraEnv?: Readonly<Record<string, string>> | undefined;
+  cleanup?: (() => void) | undefined;
 }
 
 class ProcessConfinementUnavailableError extends Error {
@@ -460,26 +467,71 @@ const PROJECT_SETTINGS = [
   ".github/agents",
 ];
 
+const WINDOWS_GIT_PROTECTED = [".git/hooks", ".git/config"];
+
 export function confineSpawnTarget(
   target: SpawnTarget,
   confinement: ProcessConfinement,
   state: ProviderStatePaths,
   platform: NodeJS.Platform = process.platform,
 ): SpawnTarget {
-  const writable = [...confinement.writableRoots, ...state.writable, ...workspaceTemporaryPaths(platform)];
   const excluded = confinement.excludedFolders ?? [];
   const protectedPaths = [
     ...state.protected,
     ...excluded,
     ...confinement.writableRoots.flatMap((root) => PROJECT_SETTINGS.map((name) => join(root, name))),
   ];
+  if (platform === "win32") {
+    if (!canConfineWindowsProcesses(platform)) {
+      throw new ProcessConfinementUnavailableError(unavailable("TunaBotConfine.exe"));
+    }
+    const windowsProtected = [
+      ...state.protected,
+      ...confinement.writableRoots.flatMap((root) =>
+        [...PROJECT_SETTINGS, ...WINDOWS_GIT_PROTECTED].map((name) => join(root, name)),
+      ),
+    ];
+    const forbiddenWorkspace = confinement.writableRoots.find((root) => isForbiddenWindowsWritableRoot(root));
+    if (forbiddenWorkspace) {
+      throw new ProcessConfinementUnavailableError(
+        `Isolamento bloqueado: não é permitido liberar escrita em pasta pessoal ou do sistema (${forbiddenWorkspace}).`,
+      );
+    }
+    const forbiddenState = state.writable.find((root) => isForbiddenWindowsWritableRoot(root));
+    if (forbiddenState) {
+      throw new ProcessConfinementUnavailableError(
+        `Isolamento bloqueado: estado do provedor aponta para pasta pessoal ou do sistema (${forbiddenState}).`,
+      );
+    }
+    const writableRoots = unique([...confinement.writableRoots, ...state.writable]);
+    if (writableRoots.length === 0) {
+      throw new ProcessConfinementUnavailableError(
+        "Nenhuma pasta autorizada válida para isolamento no Windows (pastas pessoais e do sistema são protegidas).",
+      );
+    }
+    try {
+      const confined = buildWindowsConfineSpawnTarget(target, {
+        writableRoots,
+        protectedPaths: windowsProtected,
+        denyAllPaths: excluded,
+      });
+      return {
+        ...confined,
+        ...(target.extraEnv ? { extraEnv: target.extraEnv } : {}),
+        ...(target.cleanup ? { cleanup: target.cleanup } : {}),
+      };
+    } catch (error) {
+      throw new ProcessConfinementUnavailableError(error instanceof Error ? error.message : String(error));
+    }
+  }
+  const writable = [...confinement.writableRoots, ...state.writable, ...workspaceTemporaryPaths(platform)];
   const held = [
     ...excluded,
     ...confinement.writableRoots.flatMap((root) =>
       PROJECT_SETTINGS.filter((name) => name.includes("/")).map((name) => join(root, name)),
     ),
   ];
-  if (canConfineProcesses(platform)) {
+  if (platform === "darwin") {
     if (!existsSync(SANDBOX_EXEC)) throw new ProcessConfinementUnavailableError(unavailable("macOS sandbox-exec"));
     return {
       command: SANDBOX_EXEC,
@@ -504,7 +556,9 @@ export function confineSpawnTarget(
 }
 
 export function canConfineProcesses(platform: NodeJS.Platform = process.platform): boolean {
-  return platform === "darwin";
+  if (platform === "darwin") return true;
+  if (platform === "win32") return canConfineWindowsProcesses(platform);
+  return false;
 }
 
 function unavailable(tool: string): string {

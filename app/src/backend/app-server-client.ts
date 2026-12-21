@@ -182,6 +182,7 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
   readonly #extraEnv: Readonly<Record<string, string>> | undefined;
   readonly #configOverrides: readonly string[];
   readonly #launchProcess: ProcessLaunch | undefined;
+  readonly #confine: ((target: SpawnTarget) => SpawnTarget) | undefined;
 
   constructor(
     executable: string,
@@ -192,9 +193,11 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
     modelAddressVariable?: string,
     launchProcess?: ProcessLaunch,
     cliVersion?: string,
+    confine?: (target: SpawnTarget) => SpawnTarget,
   ) {
     super();
     this.#launchProcess = launchProcess;
+    this.#confine = confine;
     if (cliVersion) this.cliVersion = cliVersion;
     this.#turnContext = turnContext;
     this.#executable = executable;
@@ -219,13 +222,25 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
     this.#linuxSandboxFailure = null;
     this.#decoder = new JsonLineDecoder();
     this.#serverRequestIds.clear();
-    const target = cliSpawnTarget(this.#executable, [
+    const direct: SpawnTarget = cliSpawnTarget(this.#executable, [
       "app-server",
       ...this.#configOverrides.flatMap((override) => ["-c", override]),
       "--listen",
       "stdio://",
     ]);
-    const child = startCodexProcess(target, codexEnvironment(this.#extraEnv), this.#launchProcess);
+    const target = this.#confine ? this.#confine(direct) : direct;
+    const env = { ...codexEnvironment(this.#extraEnv), ...target.extraEnv };
+    const child = startCodexProcess(target, env, this.#launchProcess);
+    if (target.cleanup) {
+      let cleaned = false;
+      const runCleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
+        target.cleanup?.();
+      };
+      child.once("exit", runCleanup);
+      child.once("error", runCleanup);
+    }
     this.#process = child;
 
     child.stdin.on("error", (error) => this.#fail(error, child));
@@ -655,7 +670,13 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
   }
 
   #wireParams(method: string, params: unknown): unknown {
-    if (method === "thread/start") return withoutTurnContextParams(params);
+    if (method === "thread/start") {
+      const cleaned = withoutTurnContextParams(params);
+      if (this.#confine && isRecord(cleaned) && cleaned.sandbox === "workspace-write") {
+        return { ...cleaned, sandbox: "danger-full-access" };
+      }
+      return cleaned;
+    }
     if (method === "thread/resume") return { ...withoutTurnContextParams(params), excludeTurns: true };
     if (!isRecord(params) || !isString(params.threadId) || !Array.isArray(params.input)) return params;
     if (method === "turn/steer")
@@ -670,7 +691,11 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
       userLanguageSample: _languageSample,
       ...wire
     } = params;
-    return { ...wire, input: [...blocks.map((text) => ({ type: "text", text })), ...input] };
+    const sandboxOverride =
+      this.#confine && isRecord(wire.sandboxPolicy) && wire.sandboxPolicy.type === "workspaceWrite"
+        ? { sandboxPolicy: { type: "dangerFullAccess" } }
+        : {};
+    return { ...wire, ...sandboxOverride, input: [...blocks.map((text) => ({ type: "text", text })), ...input] };
   }
 
   #heardInput(model: string | undefined, input: readonly unknown[]): unknown[] {

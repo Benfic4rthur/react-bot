@@ -397,6 +397,7 @@ import {
 } from "./email-decoding";
 import { decodeHostReleaseStatusFromMain } from "./host-release-decoding";
 import {
+  decodeAuditEligibility,
   decodeJobBoolean,
   decodeJobDeliverableStatus,
   decodeJobDetail,
@@ -2076,6 +2077,7 @@ const openbotApi: OpenBotDesktopApi = {
     startOnboarding: decodeJobDetail,
     openMaintenanceFromOnboarding: decodeJobDetail,
     setProjectGitPolicy: decodeJobDetail,
+    auditEligibility: decodeAuditEligibility,
     startAudit: decodeJobDetail,
     cancelAudit: decodeJobDetail,
     fixAuditFindings: decodeJobDetail,

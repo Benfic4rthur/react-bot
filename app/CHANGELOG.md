@@ -6,6 +6,18 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.93.1] - 2026-12-21
+
+### Added
+
+- Isolamento nativo no Windows com **Windows AppContainer** (`TunaBotConfine.exe`, SID exclusivo por execução + Win32 Job Object) para **Antigravity**, **Claude Code** e **GPT Codex** em etapas protegidas (Onboarding, planejamento, auditoria, memória e worktrees de tarefa). Bloqueia leitura e escrita fora da pasta autorizada (inclusive pastas pessoais, credenciais, outros repositórios, NTFS junctions e processos filhos), sem alterar ACLs das pastas pessoais e com restauração completa das permissões temporárias ao encerrar. Falha fechada com mensagem clara caso o isolador não esteja disponível.
+
+### Fixed
+
+- **Integridade de Onboarding, política Git, branches e PRs (P0):** persistência correta do tipo Onboarding pela interface; confirmação explícita de propriedade em manutenções antigas sem política Git; identidade independente entre tarefas, branches, worktrees e PRs (uma tarefa nova não reaproveita branch já publicada e o merge de um PR antigo não encerra tarefa posterior); correções de feedback permanecem na branch e no PR originais; validação rígida de repositório, destino do push, base remota e alterações pós-revisão; bloqueio absoluto de publicação em `local_only`; recuperação idempotente de publicações interrompidas; snapshots isolados em planejamento, Onboarding e auditoria sem alterar a pasta original.
+- **Auditoria, Onboarding e continuidade (P1):** botão **Auditar** permanentemente acessível no cabeçalho da manutenção; auditoria completa mesmo sem tarefa ou branch ativa; auditoria por diff real diferenciando commits, alterações locais e arquivos não rastreados; progresso, cancelamento, histórico, correções seletivas e reauditoria com comparação de achados; cancelamento, reinício e retomada do Onboarding e da atualização de memória preservando planos e aprovações pendentes.
+- **Memória técnica e sincronização GitHub (P2):** persistência da memória após arquivamento do Onboarding; atualização incremental por módulos e detecção de alterações locais sem commit; paginação completa de comentários, reviews, checks e status de CI com tratamento de respostas parciais e rate limits; deduplicação persistente de feedback, notificações e celebrações; visualização das associações entre tarefas, branches e PRs.
+
 ## [0.93.0] - 2026-12-21
 
 ### Added

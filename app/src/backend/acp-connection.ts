@@ -37,7 +37,7 @@ export interface AcpConnectionOptions {
   argv: readonly string[];
   env: Record<string, string>;
   extraEnv?: (() => Record<string, string>) | undefined;
-  confine?: ((target: SpawnTarget) => SpawnTarget) | undefined;
+  confine?: ((target: SpawnTarget, tempEnv?: Readonly<Record<string, string>>) => SpawnTarget) | undefined;
   causeLine?: ((message: string) => boolean) | undefined;
   privateTemp?: Omit<ProviderTempOptions, "provider"> | undefined;
   launchProcess?: ProcessLaunch | undefined;
@@ -80,35 +80,49 @@ export class AcpConnection {
   start(): void {
     if (this.running) return;
     this.#stopping = false;
-    const direct = cliSpawnTarget(this.options.cli.executable, this.options.argv);
-    const target = this.options.confine ? this.options.confine(direct) : direct;
+    const direct: SpawnTarget = cliSpawnTarget(this.options.cli.executable, this.options.argv);
     const privateTemp = this.options.privateTemp;
     const launchProcess = this.options.launchProcess;
     const child = spawnWithProviderTemp(
       privateTemp && { ...privateTemp, provider: this.options.label() },
       (tempEnv): StreamedProcess => {
+        const target = this.options.confine ? this.options.confine(direct, tempEnv) : direct;
         const env = {
           ...process.env,
           ...cliPathEnvironment(this.options.cli),
           ...this.options.env,
           ...this.options.extraEnv?.(),
           ...tempEnv,
+          ...target.extraEnv,
         };
-        if (launchProcess)
-          return launchProcess({
-            command: target.command,
-            args: target.args,
-            env,
-            windowsVerbatimArguments: target.windowsVerbatimArguments,
-          });
-        const spawned = spawn(target.command, target.args, {
-          stdio: ["pipe", "pipe", "pipe"],
-          env,
-          windowsVerbatimArguments: target.windowsVerbatimArguments,
-          windowsHide: true,
-          detached: PROVIDER_PROCESS_GROUP,
-        });
-        endProcessGroupOnExit(spawned);
+        const spawned = launchProcess
+          ? launchProcess({
+              command: target.command,
+              args: target.args,
+              env,
+              windowsVerbatimArguments: target.windowsVerbatimArguments,
+            })
+          : (() => {
+              const proc = spawn(target.command, target.args, {
+                stdio: ["pipe", "pipe", "pipe"],
+                env,
+                windowsVerbatimArguments: target.windowsVerbatimArguments,
+                windowsHide: true,
+                detached: PROVIDER_PROCESS_GROUP,
+              });
+              endProcessGroupOnExit(proc);
+              return proc;
+            })();
+        if (target.cleanup) {
+          let cleaned = false;
+          const runCleanup = () => {
+            if (cleaned) return;
+            cleaned = true;
+            target.cleanup?.();
+          };
+          spawned.once("exit", runCleanup);
+          spawned.once("error", runCleanup);
+        }
         return spawned;
       },
     );
@@ -216,22 +230,27 @@ export class AcpConnection {
     timeoutMs: number,
   ): Effect.fn.Return<void, ProviderClientOperationError> {
     yield* Effect.tryPromise({
-      try: (signal) => {
-        const direct = cliSpawnTarget(this.options.cli.executable, argv);
+      try: async (signal) => {
+        const direct: SpawnTarget = cliSpawnTarget(this.options.cli.executable, argv);
         const target = this.options.confine ? this.options.confine(direct) : direct;
-        return execFileAsync(target.command, target.args, {
-          signal,
-          timeout: timeoutMs,
-          maxBuffer: 64 * 1024,
-          env: {
-            ...process.env,
-            ...cliPathEnvironment(this.options.cli),
-            ...this.options.env,
-            ...this.options.extraEnv?.(),
-          },
-          windowsVerbatimArguments: target.windowsVerbatimArguments,
-          windowsHide: true,
-        });
+        try {
+          await execFileAsync(target.command, target.args, {
+            signal,
+            timeout: timeoutMs,
+            maxBuffer: 64 * 1024,
+            env: {
+              ...process.env,
+              ...cliPathEnvironment(this.options.cli),
+              ...this.options.env,
+              ...this.options.extraEnv?.(),
+              ...target.extraEnv,
+            },
+            windowsVerbatimArguments: target.windowsVerbatimArguments,
+            windowsHide: true,
+          });
+        } finally {
+          target.cleanup?.();
+        }
       },
       catch: providerFailure,
     });

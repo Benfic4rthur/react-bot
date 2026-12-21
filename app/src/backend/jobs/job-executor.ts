@@ -28,6 +28,7 @@ const PORTUGUESE_PROGRESS_RULE =
   "Idioma: escreva em português do Brasil todas as mensagens de andamento, comentários intermediários, itens da sua lista de tarefas e a resposta final. Nomes de arquivos, comandos, código e termos técnicos ficam como estão.\n\nLista de tarefas: antes de ler ou editar qualquer arquivo, crie sua lista de tarefas (todo list) com todos os passos desta etapa, cada um curto e concreto, e mantenha a lista atualizada: marque cada tarefa como em andamento ao começar e como concluída ao terminar. Se descobrir um passo novo, acrescente à lista. O TunaBot usa essa lista para mostrar o progresso real ao usuário.";
 
 export interface JobStageContext {
+  protectedWorkspace?: boolean;
   job: JobSummary;
   projectName: string;
   projectPath: string;
@@ -570,6 +571,7 @@ export interface OpenBotLiveBridge {
     reasoningEffort?: AgentReasoningEffort | null;
     projectName: string;
     projectPath: string;
+    protectedWorkspace?: boolean;
     existingAgentId?: string;
     prompt: string;
     signal: AbortSignal;
@@ -634,7 +636,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
   }
 
   async #invoke(ctx: JobStageContext, basePrompt: string, sessionScope = ""): Promise<string> {
-    const mapKey = `${sessionScope ? `${sessionScope}:` : ""}${ctx.stageRole}:${ctx.providerId}`;
+    const mapKey = `${ctx.protectedWorkspace ? ctx.projectPath + ":" : ""}${sessionScope ? `${sessionScope}:` : ""}${ctx.stageRole}:${ctx.providerId}`;
     const prompt = [ctx.handoffNote ?? "", ctx.workspaceNote ?? "", basePrompt, PORTUGUESE_PROGRESS_RULE]
       .filter(Boolean)
       .join("\n\n");
@@ -646,6 +648,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
       reasoningEffort: ctx.reasoningEffort,
       projectName: ctx.projectName,
       projectPath: ctx.projectPath,
+      protectedWorkspace: ctx.protectedWorkspace ?? false,
       existingAgentId: ctx.sessionMap[mapKey],
       prompt,
       signal: ctx.signal,

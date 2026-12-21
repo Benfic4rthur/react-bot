@@ -43,6 +43,9 @@ export interface JobFlowRecord {
 }
 
 const SCHEMA = `
+CREATE TABLE IF NOT EXISTS job_reviewed_trees(approval_id TEXT PRIMARY KEY REFERENCES job_approvals(id) ON DELETE CASCADE, branch_id TEXT NOT NULL, tree_sha TEXT NOT NULL, parent_sha TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS job_publish_grants (job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE, branch_id TEXT NOT NULL, approval_id TEXT NOT NULL, strategy TEXT NOT NULL, revision TEXT);
+CREATE TABLE IF NOT EXISTS project_memory_state(project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE, fingerprint TEXT NOT NULL, paths TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS project_git_policies (
   project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
   ownership TEXT NOT NULL,

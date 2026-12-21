@@ -1,3 +1,4 @@
+import { agentProviderDescriptor } from "@openbot/contracts/agent-providers";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import {
   type AccountUsage,
@@ -35,6 +36,7 @@ import { isUsageLimitDiagnostic } from "../backend/agent/provider-diagnostics";
 import type { AgentService } from "../backend/agent-service";
 import { runCauseEffect } from "../backend/effect-boundary";
 import type { OpenBotLiveBridge, OpenBotTurnResult } from "../backend/jobs/job-executor";
+import { canConfineProcesses } from "../backend/process-confinement";
 import type { AgentFolders } from "./agent-folders";
 
 export interface LiveBridgeAgentService
@@ -666,6 +668,15 @@ export function createOpenBotLiveBridge(
       }
 
       const availableModels = service.listModels();
+      const requiresWindowsConfinement =
+        agentProviderDescriptor(input.providerId).workspaceEnforcement === "confined-process" ||
+        (process.platform === "win32" && (input.providerId === "claude" || input.providerId === "codex"));
+      if (input.protectedWorkspace && requiresWindowsConfinement && !canConfineProcesses())
+        throw new Error(
+          process.platform === "win32"
+            ? `O agente ${label} (${input.providerId}) exige o isolador nativo do Windows (TunaBotConfine.exe), que não foi encontrado. Recompile ou reinstale o TunaBot para executar etapas protegidas com segurança.`
+            : `O agente ${label} (${input.providerId}) exige isolamento de processo (sandbox-exec), que não está disponível neste sistema.`,
+        );
       const existingAgent = input.existingAgentId
         ? service.listAgents().find((agent) => agent.id === input.existingAgentId)
         : undefined;
@@ -726,6 +737,16 @@ export function createOpenBotLiveBridge(
         agentAccountId = created.providerAccountId ?? undefined;
         createdInThisCall = true;
         try {
+          if (input.protectedWorkspace)
+            await runCauseEffect(
+              service.updateAgent({
+                agentId,
+                access: "workspace",
+                computerUse: false,
+                allowAutomation: false,
+                allowNewChat: false,
+              }),
+            );
           const folderChange = await folders.add(agentId, input.projectPath);
           if (folderChange.outcome === "refused") {
             throw new Error(
@@ -754,6 +775,16 @@ export function createOpenBotLiveBridge(
         }
       }
 
+      if (input.protectedWorkspace) {
+        const actual = service.listAgents().find((agent) => agent.id === agentId);
+        if (
+          actual?.access !== "workspace" ||
+          actual.provider !== input.providerId ||
+          actual.additionalFolders?.length !== 1 ||
+          actual.additionalFolders[0] !== input.projectPath
+        )
+          throw new Error("Não foi possível garantir o isolamento do agente na pasta da tarefa.");
+      }
       const previousSnapshot = await runCauseEffect(service.readConversation(agentId));
       const seenMessageIds = new Set(previousSnapshot.messages.map((message) => message.id));
       const usageSince = new Date(Date.now() - 5_000).toISOString();

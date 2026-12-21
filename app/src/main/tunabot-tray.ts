@@ -47,7 +47,17 @@ export class TrayQueue {
         if (!entry || typeof entry.id !== "string") continue;
         const job = storage.lookup(entry.id);
         if (!job || job.status !== entry.status) continue;
-        const alert = alertFor(entry.id, job);
+        const alert: TrayAlert | undefined =
+          entry.work === true
+            ? {
+                id: entry.id,
+                status: job.status,
+                project: job.projectName || "TunaBot",
+                title: job.title,
+                message: "Há novidades no pull request.",
+                jobId: entry.id,
+              }
+            : alertFor(entry.id, job);
         if (alert) this.unread.set(entry.id, alert);
       }
       if (this.unread.size !== saved.length) this.save();
@@ -59,13 +69,24 @@ export class TrayQueue {
     if (!this.storage) return;
     const { file, onError, changed } = this.storage;
     try {
-      const entries = Array.from(this.unread.values(), ({ id, status }) => ({ id, status }));
+      const entries = Array.from(this.unread.values(), ({ id, status, jobId }) => ({
+        id,
+        status,
+        ...(jobId ? { work: true } : {}),
+      }));
       writeFileSync(`${file}.tmp`, JSON.stringify(entries));
       renameSync(`${file}.tmp`, file);
     } catch (error) {
       onError(error);
     }
     changed();
+  }
+  notify(alert: TrayAlert) {
+    const id = alert.jobId ?? alert.id;
+    const notice = { ...alert, id };
+    this.pending.set(id, notice);
+    this.unread.set(id, notice);
+    this.save();
   }
   viewed(id: string) {
     this.pending.delete(id);

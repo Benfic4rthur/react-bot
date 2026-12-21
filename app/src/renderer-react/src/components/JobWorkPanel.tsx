@@ -20,8 +20,9 @@ import {
   Wrench,
   XCircle,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import tunabotMascotUrl from "../assets/tunabot-icon.png";
+import { resolveDesktopJobsApi } from "../lib/jobs-api";
 import type { JobWorkRunner } from "./JobOnboardingForm";
 import { type LinkOpener, MarkdownMessage } from "./MarkdownMessage";
 
@@ -177,7 +178,12 @@ function PullRequestCard({
             <button
               type="button"
               disabled={busy}
-              onClick={() => onRun((api) => api.resolvePullRequestFeedback?.(pull.jobId) ?? Promise.resolve(null))}
+              onClick={() =>
+                onRun(
+                  (api) =>
+                    api.resolvePullRequestFeedback?.({ jobId: pull.jobId, pullId: pull.id }) ?? Promise.resolve(null),
+                )
+              }
               className={`${buttonClass} mt-2`}
             >
               <Wrench className="h-3 w-3" />
@@ -313,6 +319,8 @@ export function JobWorkPanel({
   onOpenLink: LinkOpener;
 }) {
   const { job, work } = detail;
+  const [owner, setOwner] = useState<"own" | "collaborative" | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
   const [celebrate, setCelebrate] = useState(false);
   const [policyDraft, setPolicyDraft] = useState<{ strategy: ProjectGitStrategy; base: string } | null>(null);
   const mergedIds = (work?.pullRequests ?? [])
@@ -332,17 +340,21 @@ export function JobWorkPanel({
   const isOnboarding = job.jobKind === "onboarding";
   const isMaintenance = job.jobKind === "maintenance";
   const flow = work.flow;
-  const latestAudit = work.audits.at(-1) ?? null;
+
   const running = job.status === "running" || Boolean(flow);
   const canAudit = isMaintenance && AUDITABLE.has(job.status) && !flow && Boolean(job.projectPath);
   const usesBranches =
     work.policy !== null && work.policy.strategy !== "current_branch" && work.policy.strategy !== "local_only";
-  const collaborative = work.policy?.ownership === "collaborative";
+  const collaborative = (work.policy?.ownership ?? owner) === "collaborative";
   const activePulls = work.pullRequests.filter((pull) => pull.status !== "merged" && pull.status !== "closed");
   const pastPulls = work.pullRequests.filter((pull) => pull.status === "merged" || pull.status === "closed").slice(-3);
 
   return (
-    <section aria-label="Projeto e Git" className="space-y-3 rounded-2xl border border-white/[0.1] bg-[#17181c] p-4">
+    <section
+      id="job-work"
+      aria-label="Projeto e Git"
+      className="space-y-3 rounded-2xl border border-white/[0.1] bg-[#17181c] p-4"
+    >
       {celebrate && <Confetti onDone={() => setCelebrate(false)} />}
 
       {flow && (
@@ -352,16 +364,20 @@ export function JobWorkPanel({
               <Loader2 className="h-3.5 w-3.5 animate-spin text-violet-300" />
               {FLOW_LABELS[flow.kind]}
             </h3>
-            {flow.kind === "audit" && (
+            {
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => onRun((api) => api.cancelAudit?.(job.id) ?? Promise.resolve(null))}
                 className={buttonClass}
               >
-                Cancelar auditoria
+                {flow.kind === "audit"
+                  ? "Cancelar auditoria"
+                  : flow.kind === "onboarding"
+                    ? "Cancelar Onboarding"
+                    : "Cancelar atualização"}
               </button>
-            )}
+            }
           </div>
           <ol className="mt-2 space-y-1 text-[11px]">
             {flow.phases.map((phase) => (
@@ -419,20 +435,20 @@ export function JobWorkPanel({
         </div>
       )}
 
-      {isMaintenance && work.policy && (
+      {isMaintenance && (
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="flex items-center gap-1.5 text-xs font-medium text-zinc-100">
               <GitBranch className="h-3.5 w-3.5 text-teal-300" />
               Git do projeto
             </h3>
-            {!collaborative && !policyDraft && (
+            {!policyDraft && (
               <button
                 type="button"
                 disabled={busy || running}
                 onClick={() =>
                   setPolicyDraft({
-                    strategy: work.policy?.strategy ?? "branch_pr",
+                    strategy: work.policy?.strategy ?? "local_only",
                     base: work.policy?.baseBranch ?? "",
                   })
                 }
@@ -443,10 +459,13 @@ export function JobWorkPanel({
             )}
           </div>
           <p className="text-[11px] text-zinc-300">
-            {collaborative ? "Projeto colaborativo" : "Projeto próprio"} ·{" "}
-            {PROJECT_GIT_STRATEGY_LABELS[work.policy.strategy]}
-            {work.policy.baseBranch && ` · base ${work.policy.baseBranch}`}
-            {work.policy.repoFullName && ` · ${work.policy.repoFullName}`}
+            {!work.policy ? "Política ainda não definida" : collaborative ? "Projeto colaborativo" : "Projeto próprio"}{" "}
+            ·{" "}
+            {work.policy
+              ? PROJECT_GIT_STRATEGY_LABELS[work.policy.strategy]
+              : "Confirme a propriedade e configure o Git antes de iniciar uma tarefa."}
+            {work.policy?.baseBranch && ` · base ${work.policy?.baseBranch}`}
+            {work.policy?.repoFullName && ` · ${work.policy?.repoFullName}`}
           </p>
           {collaborative && (
             <p className="text-[11px] text-zinc-500">
@@ -455,7 +474,34 @@ export function JobWorkPanel({
           )}
           {policyDraft && (
             <div className="flex flex-wrap items-end gap-2">
+              {!work.policy && (
+                <select
+                  aria-label="Propriedade do projeto"
+                  className={buttonClass}
+                  value={owner ?? ""}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setOwner(value === "own" || value === "collaborative" ? value : null);
+                    setConfirmed(false);
+                    setPolicyDraft({
+                      ...policyDraft,
+                      strategy: value === "collaborative" ? "branch_pr" : "local_only",
+                    });
+                  }}
+                >
+                  <option value="">Escolha a propriedade</option>
+                  <option value="own">Próprio</option>
+                  <option value="collaborative">Colaborativo / externo</option>
+                </select>
+              )}
+              {!work.policy && collaborative && (
+                <label>
+                  <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} /> Uso de
+                  IA autorizado pela equipe
+                </label>
+              )}
               <select
+                disabled={collaborative}
                 aria-label="Estratégia de branches"
                 value={policyDraft.strategy}
                 onChange={(event) => {
@@ -479,7 +525,7 @@ export function JobWorkPanel({
               />
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || (!work.policy && (!owner || (collaborative && !confirmed)))}
                 onClick={() => {
                   const draft = policyDraft;
                   setPolicyDraft(null);
@@ -487,6 +533,7 @@ export function JobWorkPanel({
                     (api) =>
                       api.setProjectGitPolicy?.({
                         jobId: job.id,
+                        ...(owner ? { ownership: owner, aiPolicyConfirmed: confirmed } : {}),
                         strategy: draft.strategy,
                         baseBranch: draft.base.trim() || null,
                       }) ?? Promise.resolve(null),
@@ -550,54 +597,20 @@ export function JobWorkPanel({
         </div>
       )}
 
-      {isMaintenance && (
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="flex items-center gap-1.5 text-xs font-medium text-zinc-100">
-              <ScanSearch className="h-3.5 w-3.5 text-amber-300" />
-              Auditar
-            </h3>
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                disabled={busy || !canAudit}
-                onClick={() =>
-                  onRun((api) => api.startAudit?.({ jobId: job.id, scope: "project" }) ?? Promise.resolve(null))
-                }
-                className={buttonClass}
-              >
-                Projeto inteiro
-              </button>
-              <button
-                type="button"
-                disabled={busy || !canAudit || !work.branch}
-                title={work.branch ? undefined : "Disponível quando há uma tarefa com branch própria"}
-                onClick={() =>
-                  onRun((api) => api.startAudit?.({ jobId: job.id, scope: "changes" }) ?? Promise.resolve(null))
-                }
-                className={buttonClass}
-              >
-                {job.status === "awaiting_approval" && latestAudit?.scope === "changes"
-                  ? "Auditar alterações novamente"
-                  : "Alterações da tarefa"}
-              </button>
-            </div>
-          </div>
-          <p className="text-[11px] text-zinc-500">
-            Dois investigadores independentes, validação cruzada e consolidação. Somente análise: nada é alterado.
-          </p>
-          {latestAudit && !flow && (
-            <AuditReport
-              key={latestAudit.id}
-              audit={latestAudit}
-              busy={busy || running}
-              canFix={latestAudit.status === "completed" && AUDITABLE.has(job.status)}
-              onRun={onRun}
-            />
-          )}
-        </div>
+      {isMaintenance && work.branches.length > 0 && (
+        <details>
+          <summary>Tarefas, branches e PRs</summary>
+          {work.branches.map((branch) => (
+            <p key={branch.id} className="break-all text-xs">
+              {branch.taskTitle} · {branch.branch} → {branch.baseBranch} · {branch.state}{" "}
+              {work.pullRequests
+                .filter((pr) => pr.branchId === branch.id)
+                .map((pr) => "PR #" + pr.number)
+                .join(", ")}
+            </p>
+          ))}
+        </details>
       )}
-
       {isMaintenance && work.knowledge && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.07] pt-3 text-[11px]">
           <span className="flex items-center gap-1.5 text-zinc-400">
@@ -622,5 +635,228 @@ export function JobWorkPanel({
         </div>
       )}
     </section>
+  );
+}
+
+function compareFindings(previous: JobAudit, current: JobAudit) {
+  function index(audit: JobAudit) {
+    return new Map(
+      (audit.report?.findings ?? []).map((item) => [
+        JSON.stringify([item.category, item.title.trim().toLowerCase(), item.files.map((file) => file.path).sort()]),
+        item.title,
+      ]),
+    );
+  }
+  const before = index(previous),
+    after = index(current);
+  return [
+    ["Novos", [...after].filter(([key]) => !before.has(key)).map(([, title]) => title)],
+    ["Persistentes", [...after].filter(([key]) => before.has(key)).map(([, title]) => title)],
+    [
+      "Possivelmente resolvidos (não reencontrados)",
+      [...before].filter(([key]) => !after.has(key)).map(([, title]) => title),
+    ],
+  ] as const;
+}
+
+export function AuditMenu({
+  detail,
+  busy,
+  onRun,
+}: {
+  detail: JobDetail;
+  busy: boolean;
+  onRun: JobWorkRunner | undefined;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const { job, work } = detail;
+  const [eligibility, setEligibility] = useState<import("@openbot/contracts/ipc-job-work").AuditEligibility | null>(
+    null,
+  );
+  const [selected, setSelected] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const audits = work?.audits ?? [];
+  const audit = audits.find((item) => item.id === selected) ?? audits.at(-1);
+  const comparable = audit
+    ? audits.filter(
+        (item) =>
+          item.report &&
+          item.scope === audit.scope &&
+          item.baseRef === audit.baseRef &&
+          item.branchId === audit.branchId,
+      )
+    : [];
+  const previous = audit ? comparable[comparable.indexOf(audit) - 1] : undefined;
+  const ready =
+    !!onRun &&
+    !!job.confirmedAt &&
+    !!job.projectPath &&
+    !!job.projectId &&
+    !busy &&
+    !work?.flow &&
+    job.githubPublishStatus !== "publishing" &&
+    AUDITABLE.has(job.status);
+  const query = open && ready ? [job.id, job.updatedAt, refresh].join(":") : null;
+  useEffect(() => {
+    if (!query) return;
+    let active = true;
+    const api = resolveDesktopJobsApi();
+    setEligibility(null);
+    void api
+      ?.auditEligibility?.(job.id)
+      .then((result) => {
+        if (active) setEligibility(result);
+      })
+      .catch(() => {
+        if (active)
+          setEligibility({
+            project: true,
+            available: false,
+            local: 0,
+            commits: 0,
+            untracked: 0,
+            reason: "Falha na consulta Git. Atualize para tentar novamente.",
+          });
+      });
+    return () => {
+      active = false;
+    };
+  }, [query, job.id]);
+  function run(scope: "project" | "changes") {
+    setSelected(null);
+    onRun?.((api) => api.startAudit?.({ jobId: job.id, scope }) ?? Promise.resolve(null));
+  }
+  return (
+    <>
+      <button
+        type="button"
+        className={buttonClass}
+        onClick={() => {
+          setEligibility(null);
+          setOpen(true);
+          dialog.current?.showModal();
+        }}
+      >
+        <ScanSearch className="h-4 w-4" />
+        Auditar
+      </button>
+      <dialog
+        ref={dialog}
+        onClose={() => setOpen(false)}
+        aria-label="Auditar projeto"
+        className="m-auto max-h-[85vh] w-[min(680px,92vw)] overflow-auto rounded-xl border border-white/15 bg-[#17181c] p-5 text-sm text-zinc-100 backdrop:bg-black/60"
+      >
+        <header className="mb-4 flex items-center justify-between">
+          <strong>Auditar · {job.projectName}</strong>
+          <button type="button" className={buttonClass} onClick={() => dialog.current?.close()}>
+            Fechar
+          </button>
+        </header>
+        {work?.flow ? (
+          <div>
+            {FLOW_LABELS[work.flow.kind]}
+            <ol>
+              {work.flow.phases.map((p) => (
+                <li key={p.id}>
+                  {p.state === "done" ? "✓" : p.state === "running" ? "→" : "·"} {p.label}
+                </li>
+              ))}
+            </ol>
+            <button
+              type="button"
+              className={buttonClass}
+              disabled={busy}
+              onClick={() => onRun?.((api) => api.cancelAudit?.(job.id) ?? Promise.resolve(null))}
+            >
+              Cancelar análise
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={buttonClass} disabled={!ready} onClick={() => run("project")}>
+                Projeto completo
+              </button>
+              <button
+                type="button"
+                className={buttonClass}
+                disabled={!ready || !eligibility?.available}
+                onClick={() => run("changes")}
+              >
+                Alterações da tarefa/branch
+              </button>
+              <button type="button" className={buttonClass} onClick={() => setRefresh((n) => n + 1)}>
+                Atualizar diff
+              </button>
+            </div>
+            <p className="mt-3 text-xs text-zinc-400">
+              Projeto completo analisa uma cópia da pasta do projeto com as mudanças locais. Alterações compara a pasta
+              da tarefa ou a branch atual com a base e inclui arquivos novos.
+            </p>
+            <p className="my-3 text-xs text-zinc-400">
+              {!ready
+                ? "Aguarde o término da etapa ou publicação."
+                : eligibility
+                  ? [
+                      eligibility.commits + " commits",
+                      eligibility.local + " alterações locais",
+                      eligibility.untracked + " não rastreados",
+                      eligibility.reason,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : "Consultando Git…"}
+            </p>
+          </>
+        )}
+        <h3 className="mt-4">Histórico de relatórios</h3>
+        {!audit ? (
+          <p>Nenhuma auditoria.</p>
+        ) : (
+          <>
+            <select
+              className="my-3 w-full bg-zinc-900 p-2"
+              aria-label="Relatório"
+              value={audit.id}
+              onChange={(e) => setSelected(e.target.value)}
+            >
+              {[...audits].reverse().map((a) => (
+                <option key={a.id} value={a.id}>
+                  {new Date(a.createdAt).toLocaleString("pt-BR")} ·{" "}
+                  {a.scope === "project" ? "Projeto completo" : "Alterações"} · {a.headSha?.slice(0, 8)} · {a.status}
+                </option>
+              ))}
+            </select>
+            {previous &&
+              compareFindings(previous, audit).map(([label, names]) => (
+                <details key={label}>
+                  <summary>
+                    {label} ({names.length})
+                  </summary>
+                  {names.join(" · ")}
+                </details>
+              ))}
+            {onRun && (
+              <AuditReport
+                key={audit.id}
+                audit={audit}
+                busy={busy}
+                onRun={onRun}
+                canFix={
+                  ready &&
+                  audit.status === "completed" &&
+                  comparable.at(-1)?.id === audit.id &&
+                  (audit.scope === "project" || audit.branchId === (work?.branch?.id ?? null)) &&
+                  (job.status === "approved" ||
+                    job.status === "completed" ||
+                    (job.status === "awaiting_approval" && audit.scope === "changes"))
+                }
+              />
+            )}
+          </>
+        )}
+      </dialog>
+    </>
   );
 }

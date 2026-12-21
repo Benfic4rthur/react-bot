@@ -198,6 +198,25 @@ import {
 } from "./provider-client-effects";
 import type { ReadProviderHistory } from "./provider-history";
 import { endProcessGroupOnExit, PROVIDER_PROCESS_GROUP } from "./provider-process-group";
+import {
+  buildWindowsConfineSpawnTarget,
+  canConfineWindowsProcesses,
+  prepareWindowsConfinedClaudeConfig,
+  prepareWindowsConfinedTempDir,
+} from "./windows-process-confinement";
+
+const CLAUDE_WINDOWS_PROTECTED_SUBPATHS = [
+  ".claude",
+  ".codex",
+  ".gemini",
+  ".cursor",
+  ".agents",
+  ".opencode",
+  ".vscode",
+  ".idea",
+  ".git/hooks",
+  ".git/config",
+] as const;
 
 const execFileAsync = promisify(execFile);
 const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
@@ -525,6 +544,7 @@ interface ThreadRuntime {
   mcpConfigFile: string | null;
   settingsFile: string | null;
   closeMcpRelays: Effect.Effect<void>;
+  cleanupConfinement: Effect.Effect<void>;
   stderr: ClaudeStderrTail;
   refusedTurn: { turnId: string; promptUuid: string } | null;
   lastCompletedTurnId: string | null;
@@ -1077,6 +1097,10 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
       (runtime) => (runtime.consume ? Fiber.join(runtime.consume).pipe(Effect.ignore) : Effect.void),
       { concurrency: "unbounded", discard: true },
     );
+    yield* Effect.forEach(runtimes, (runtime) => runtime.cleanupConfinement, {
+      concurrency: "unbounded",
+      discard: true,
+    });
     yield* Scope.close(this.#scope, Exit.void);
     yield* Effect.forEach(prepared, (preparation) => this.#deleteCopy(preparation), { discard: true });
     this.#serverRequests.rejectAll("Claude session stopped.");
@@ -1241,6 +1265,7 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
       this.#emitBackgroundWork(runtime, true);
     }
     if (runtime.consume) yield* Fiber.await(runtime.consume);
+    yield* runtime.cleanupConfinement;
     if (turn && runtime.activeTurn === turn) {
       for (const [toolCallId, { name }] of turn.toolCalls) this.#emitToolCall(runtime, toolCallId, name, true);
       turn.toolCalls.clear();
@@ -2095,9 +2120,34 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
         ? { env: { ...openBotSettings.env, ...nodeOptionsSettings.env } }
         : {}),
     };
-    const sandbox = config.workspaceOnly
-      ? yield* claudeWorkspaceSandbox(config.additionalDirectories, config.excludedFolders, config.writeAreas)
+    const windowsConfined = process.platform === "win32" && config.workspaceOnly;
+    if (windowsConfined && !canConfineWindowsProcesses("win32")) {
+      return yield* providerFailure(
+        new Error(
+          "O isolador nativo do Windows (TunaBotConfine.exe) não foi encontrado. Recompile ou reinstale o TunaBot para executar Claude Code com isolamento seguro.",
+        ),
+      );
+    }
+    const windowsConfinedState = windowsConfined
+      ? {
+          config: prepareWindowsConfinedClaudeConfig(
+            configDirectory,
+            stateDirectory ? join(stateDirectory, "claude-confined-state") : undefined,
+            config.persistSession ? threadId : undefined,
+          ),
+          temp: prepareWindowsConfinedTempDir(),
+        }
       : null;
+    const cleanupConfinement: Effect.Effect<void> = windowsConfinedState
+      ? Effect.sync(() => {
+          windowsConfinedState.temp.cleanup();
+          if (!config.persistSession) windowsConfinedState.config.cleanup();
+        })
+      : Effect.void;
+    const sandbox =
+      config.workspaceOnly && !windowsConfined
+        ? yield* claudeWorkspaceSandbox(config.additionalDirectories, config.excludedFolders, config.writeAreas)
+        : null;
     const homeHooks = homeSetup?.hooks ?? null;
     const settingsFile =
       Object.keys(signInSettings).length > 0 || homeHooks
@@ -2154,6 +2204,7 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
       removeClaudeQueryFile(mcpConfigFile),
       removeClaudeQueryFile(settingsFile),
       closeMcpRelays,
+      cleanupConfinement,
     ]);
     if (!this.#running) {
       yield* removeQueryFiles;
@@ -2166,10 +2217,46 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
       ...(mcpConfigFile ? { "mcp-config": mcpConfigFile } : {}),
     };
     const stderr = new ClaudeStderrTail();
+    const windowsWorkspaceRoots = windowsConfinedState
+      ? [...new Set([config.cwd, ...config.additionalDirectories, ...config.writeAreas].filter(Boolean))]
+      : [];
+    const windowsReadOnlyRoots = windowsConfinedState
+      ? [
+          ...(settingsFile ? [settingsFile] : []),
+          ...(mcpConfigFile ? [mcpConfigFile] : []),
+          ...plugins.map((plugin) => plugin.path).filter((value): value is string => typeof value === "string"),
+        ]
+      : [];
+    const windowsConfineSpawner: Pick<ClaudeSdkLaunch, "spawnClaudeCodeProcess"> = windowsConfinedState
+      ? {
+          spawnClaudeCodeProcess: (options: SpawnOptions) =>
+            spawnClaudeWindowsConfined(
+              options,
+              stderr,
+              {
+                writableRoots: [
+                  ...windowsWorkspaceRoots,
+                  ...windowsConfinedState.config.statePaths.writable,
+                  windowsConfinedState.temp.path,
+                ],
+                readOnlyRoots: windowsReadOnlyRoots,
+                protectedPaths: [
+                  ...windowsConfinedState.config.statePaths.protected,
+                  ...windowsWorkspaceRoots.flatMap((root) =>
+                    CLAUDE_WINDOWS_PROTECTED_SUBPATHS.map((entry) => join(root, entry)),
+                  ),
+                ],
+                denyAllPaths: config.excludedFolders,
+              },
+              this.#launchProcess,
+            ),
+        }
+      : {};
     const queryOptions: Options = {
       cwd: config.cwd,
       ...this.#sdkLaunch,
       ...this.#claudeProcessSpawner(stderr),
+      ...windowsConfineSpawner,
       ...(config.model ? { model: this.#sdkModel(config.model) } : {}),
       ...(appliedEffort ? { effort: appliedEffort } : {}),
       ...(resume ? { resume: threadId, ...drop } : { sessionId: threadId, title: CLAUDE_SESSION_TITLE }),
@@ -2210,6 +2297,14 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
         CLAUDE_CODE_ENABLE_TODO_TOOLS: "1",
         CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
         ...(handoff ? { CLAUDE_CODE_TERMINAL_MCP_TOOLS: claudeTerminalTools(config.channelTools).join(",") } : {}),
+        ...(windowsConfinedState
+          ? {
+              CLAUDE_CONFIG_DIR: windowsConfinedState.config.root,
+              TEMP: windowsConfinedState.temp.path,
+              TMP: windowsConfinedState.temp.path,
+              TMPDIR: windowsConfinedState.temp.path,
+            }
+          : {}),
       },
     };
     const claudeQuery = yield* providerSync(() => this.#createQuery({ prompt: input, options: queryOptions })).pipe(
@@ -2259,6 +2354,7 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
       mcpConfigFile,
       settingsFile,
       closeMcpRelays,
+      cleanupConfinement,
       stderr,
       refusedTurn: null,
       lastCompletedTurnId: null,
@@ -4724,6 +4820,50 @@ function spawnClaudeThroughLauncher(
 ): SpawnedProcess {
   const child = launchProcess({ command, args, cwd, env });
   child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk));
+  const abort = () => child.kill();
+  const release = () => signal.removeEventListener("abort", abort);
+  signal.addEventListener("abort", abort, { once: true });
+  child.once("exit", release);
+  child.once("error", release);
+  if (signal.aborted) abort();
+  return child;
+}
+
+function spawnClaudeWindowsConfined(
+  { command, args, cwd, env, signal }: SpawnOptions,
+  stderr: ClaudeStderrTail,
+  confinement: {
+    readonly writableRoots: readonly string[];
+    readonly readOnlyRoots: readonly string[];
+    readonly protectedPaths: readonly string[];
+    readonly denyAllPaths: readonly string[];
+  },
+  launchProcess: ProcessLaunch | undefined,
+): SpawnedProcess {
+  const direct = cliSpawnTarget(command, args);
+  const confined = buildWindowsConfineSpawnTarget(direct, {
+    writableRoots: confinement.writableRoots,
+    readOnlyRoots: confinement.readOnlyRoots,
+    protectedPaths: confinement.protectedPaths,
+    denyAllPaths: confinement.denyAllPaths,
+    cwd,
+  });
+  if (launchProcess) {
+    return spawnClaudeThroughLauncher(
+      { command: confined.command, args: confined.args, cwd, env, signal },
+      stderr,
+      launchProcess,
+    );
+  }
+  const child = spawn(confined.command, confined.args, {
+    cwd,
+    env,
+    stdio: ["pipe", "pipe", "pipe"],
+    windowsHide: true,
+    windowsVerbatimArguments: confined.windowsVerbatimArguments,
+  });
+  child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk));
+  child.stderr.on("error", () => {});
   const abort = () => child.kill();
   const release = () => signal.removeEventListener("abort", abort);
   signal.addEventListener("abort", abort, { once: true });

@@ -24,6 +24,7 @@ import {
   parseStartJobAuditInput,
   parseStartOnboardingInput,
 } from "@openbot/contracts/ipc";
+import { parseResolvePullInput } from "@openbot/contracts/ipc-job-work";
 import type { TunaBotUpdateState } from "@openbot/contracts/ipc-jobs";
 import {
   parseJobFileSource,
@@ -97,7 +98,7 @@ export function jobIpcHandlers({
       confirmJobStart: payloadHandler(parseConfirmJobStartInput, (input) => jobs.confirmJobStart(input)),
       approveJobPlan: payloadHandler(parseApproveJobPlanInput, (input) => jobs.approveJobPlan(input)),
       dismissJobPlan: payloadHandler(parseJobId, (jobId) => jobs.dismissJobPlan(jobId)),
-      resumeJob: payloadHandler(parseJobId, (jobId) => jobs.resumeJob(jobId)),
+      resumeJob: payloadHandler(parseJobId, (jobId) => jobs.resumeAnalysisOrJob(jobId)),
       requestSafePause: payloadHandler(parseJobId, (jobId) => jobs.requestSafePause(jobId)),
       cancelSafePause: payloadHandler(parseJobId, (jobId) => jobs.cancelSafePause(jobId)),
       pickOnboardingFolder: payloadHandler(
@@ -116,10 +117,13 @@ export function jobIpcHandlers({
       startOnboarding: payloadHandler(parseStartOnboardingInput, (input) => jobs.startOnboarding(input)),
       openMaintenanceFromOnboarding: payloadHandler(parseJobId, (jobId) => jobs.openMaintenanceFromOnboarding(jobId)),
       setProjectGitPolicy: payloadHandler(parseSetProjectGitPolicyInput, (input) => jobs.setProjectGitPolicy(input)),
+      auditEligibility: payloadHandler(parseJobId, (id) => jobs.auditEligibility(id)),
       startAudit: payloadHandler(parseStartJobAuditInput, (input) => jobs.startAudit(input)),
       cancelAudit: payloadHandler(parseJobId, (jobId) => jobs.cancelAudit(jobId)),
       fixAuditFindings: payloadHandler(parseFixAuditFindingsInput, (input) => jobs.fixAuditFindings(input)),
-      resolvePullRequestFeedback: payloadHandler(parseJobId, (jobId) => jobs.resolvePullRequestFeedback(jobId)),
+      resolvePullRequestFeedback: payloadHandler(parseResolvePullInput, (input) =>
+        jobs.resolvePullRequestFeedback(input),
+      ),
       syncPullRequests: payloadHandler(
         (value) => (value === undefined ? undefined : parseJobId(value)),
         (jobId) => jobs.syncPullRequests(jobId, true),

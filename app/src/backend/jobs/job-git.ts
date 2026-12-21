@@ -1,6 +1,8 @@
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
-import { readdir, stat } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { createReadStream, existsSync } from "node:fs";
+import { lstat, mkdtemp, readdir, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { DynamicRecord } from "@openbot/contracts/runtime-values";
 
@@ -61,13 +63,20 @@ export function redactCredentials(text: string): string {
 export function runProcess(
   command: string,
   args: readonly string[],
-  options: { cwd?: string; input?: string; timeoutMs?: number; signal?: AbortSignal } = {},
+  options: { indexFile?: string; cwd?: string; input?: string; timeoutMs?: number; signal?: AbortSignal } = {},
 ): Promise<ProcessResult> {
   return new Promise((resolve) => {
     const child = spawn(command, args, {
       cwd: options.cwd,
       windowsHide: true,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GH_PROMPT_DISABLED: "1", GCM_INTERACTIVE: "never" },
+      env: {
+        ...process.env,
+        ...(options.indexFile ? { GIT_INDEX_FILE: options.indexFile } : {}),
+        GIT_TERMINAL_PROMPT: "0",
+        GIT_OPTIONAL_LOCKS: "0",
+        GH_PROMPT_DISABLED: "1",
+        GCM_INTERACTIVE: "never",
+      },
       signal: options.signal,
     });
     let stdout = "";
@@ -201,10 +210,43 @@ export async function headSha(cwd: string): Promise<string | null> {
 }
 
 export async function statusPorcelain(cwd: string): Promise<string[]> {
-  const output = (await gitText(cwd, ["status", "--porcelain", "-uall"])) ?? "";
+  const result = await git(cwd, ["status", "--porcelain", "-uall"]);
+  if (result.code !== 0 || result.stdout.length >= OUTPUT_LIMIT)
+    throw new Error("Não foi possível confirmar o estado completo dos arquivos.");
+  const output = result.stdout;
   return output.split(/\r?\n/u).filter(Boolean);
 }
 
+// Fingerprint only changed paths. Never write Git objects or the source index here.
+export async function memoryState(folder: string) {
+  const entries = await git(folder, ["status", "--porcelain", "--no-renames", "-z", "-uall"]);
+  if (entries.code !== 0 || entries.stdout.length >= OUTPUT_LIMIT)
+    throw new Error("Não foi possível identificar alterações na pasta.");
+  const paths = entries.stdout
+    .split("\0")
+    .filter(Boolean)
+    .map((entry) => entry.slice(3))
+    .filter((path) => !isSecretFile(path))
+    .sort();
+  if (!paths.length) return { fingerprint: "", paths };
+  const hash = createHash("sha256");
+  for (const path of paths) {
+    hash.update(JSON.stringify(path));
+    const filename = join(folder, path);
+    const info = await lstat(filename).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+    if (!info?.isFile()) {
+      hash.update("missing");
+      continue;
+    }
+    const contents = createHash("sha256");
+    for await (const chunk of createReadStream(filename)) contents.update(chunk);
+    hash.update(contents.digest());
+  }
+  return { fingerprint: hash.digest("hex"), paths };
+}
 export async function hasRemote(cwd: string): Promise<boolean> {
   return (await gitText(cwd, ["config", "--get", "remote.origin.url"])) !== null;
 }
@@ -270,18 +312,18 @@ export async function addDetachedWorktree(repo: string, path: string, sha: strin
 }
 
 export async function removeWorktree(repo: string, path: string): Promise<void> {
-  await git(repo, ["worktree", "remove", "--force", path]);
-  await git(repo, ["worktree", "prune"]);
+  await gitOrThrow(repo, ["worktree", "remove", path], "Não foi possível remover a pasta de trabalho.");
 }
 
 export async function changesAgainstBase(
   cwd: string,
   baseRef: string,
 ): Promise<{ stat: string; log: string; status: string[]; diff: string }> {
-  const mergeBase = (await gitText(cwd, ["merge-base", baseRef, "HEAD"])) ?? baseRef;
-  const statText = (await gitText(cwd, ["diff", "--stat", mergeBase])) ?? "";
+  const mergeBase = await gitText(cwd, ["merge-base", baseRef, "HEAD"]);
+  if (!mergeBase) throw new Error("Histórico sem base comum.");
+  const statText = (await gitText(cwd, ["diff", "--no-ext-diff", "--no-textconv", "--stat", mergeBase])) ?? "";
   const log = (await gitText(cwd, ["log", "--oneline", `${mergeBase}..HEAD`])) ?? "";
-  const diff = (await gitText(cwd, ["diff", mergeBase])) ?? "";
+  const diff = (await gitText(cwd, ["diff", "--no-ext-diff", "--no-textconv", mergeBase])) ?? "";
   return { stat: statText, log, status: await statusPorcelain(cwd), diff: diff.slice(0, 200_000) };
 }
 
@@ -308,7 +350,12 @@ export async function commitAll(cwd: string, message: string): Promise<CommitOut
   };
 }
 
-export async function pushTaskBranch(cwd: string, branch: string, protectedBranches: readonly string[]): Promise<void> {
+export async function pushTaskBranch(
+  cwd: string,
+  branch: string,
+  protectedBranches: readonly string[],
+  approvedSha?: string,
+): Promise<void> {
   const current = await gitText(cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
   if (current !== branch) {
     throw new Error(
@@ -320,7 +367,7 @@ export async function pushTaskBranch(cwd: string, branch: string, protectedBranc
   }
   await gitOrThrow(
     cwd,
-    ["push", "-u", "origin", `refs/heads/${branch}:refs/heads/${branch}`],
+    ["push", "origin", `${approvedSha ?? "refs/heads/" + branch}:refs/heads/${branch}`],
     "Falha ao enviar a branch para o GitHub",
     10 * 60_000,
   );
@@ -388,4 +435,31 @@ export function ghErrorMessage(result: ProcessResult): string {
 
 export function isSecretFile(path: string): boolean {
   return SECRET_FILE_PATTERN.test(path.replaceAll("\\", "/"));
+}
+
+// Freeze the exact proposed tree without changing the user's staging area.
+export async function publicationTree(cwd: string) {
+  const dir = await mkdtemp(join(tmpdir(), "tunabot-index-"));
+  const indexFile = join(dir, "index");
+  try {
+    const paths = await git(cwd, ["ls-files", "--others", "--exclude-standard", "--modified", "--deleted", "-z"]);
+    const staged = await git(cwd, ["diff", "--cached", "--name-only", "-z"]);
+    if (
+      [paths, staged].some(
+        (result) =>
+          result.code !== 0 || result.stdout.length >= OUTPUT_LIMIT || result.stdout.split("\0").some(isSecretFile),
+      )
+    )
+      throw new Error("Verifique os arquivos sensíveis ou o volume das alterações antes de publicar.");
+    let tree = "";
+    for (const args of [["read-tree", "HEAD"], ["add", "-A", "--", "."], ["write-tree"]]) {
+      const result = await runProcess("git", args, { cwd, indexFile });
+      if (result.code !== 0) throw new Error("Não foi possível validar o conteúdo para aprovação.");
+      tree = result.stdout.trim();
+    }
+    if (!tree) throw new Error("Árvore de publicação inválida.");
+    return tree;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 }

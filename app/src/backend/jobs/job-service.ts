@@ -1,9 +1,10 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { existsSync } from "node:fs";
 import { mkdir, realpath, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, parse, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import type { AgentProviderId } from "@openbot/contracts/agent-providers";
 import { type AgentReasoningEffort, folderInside } from "@openbot/contracts/ipc";
@@ -85,7 +86,6 @@ import { resolveJobAttachmentsFolder } from "./job-data-files";
 import type { JobDatabase } from "./job-database";
 import { type JobStageContext, type JobStageExecutor, LocalSandboxStageExecutor } from "./job-executor";
 import {
-  addDetachedWorktree,
   addTaskWorktree,
   branchExists,
   changesAgainstBase,
@@ -95,8 +95,10 @@ import {
   git,
   headSha,
   inspectRepository,
+  memoryState,
   parseGitHubRepo,
   projectFolderName,
+  publicationTree,
   pushTaskBranch,
   reattachTaskWorktree,
   removeWorktree,
@@ -115,10 +117,12 @@ import {
   pullRequestSnapshot,
   repoBranches,
   repoDetails,
+  verifyPull,
   viewerLogin,
 } from "./job-github";
 import { JobKindDatabase } from "./job-kind-database";
 import { JobProgressStore, type SavedJobProgress } from "./job-progress-store";
+import { discardSnapshot, snapshot } from "./job-snapshot";
 import {
   auditReportFrom,
   branchNameFor,
@@ -194,6 +198,8 @@ export class JobService {
   readonly #github: JobGitHubApi;
   readonly #clone: (fullName: string, destination: string) => Promise<void>;
   #onNotice: ((notice: JobWorkNotice) => void) | null;
+  readonly #readingHead = new Set<string>();
+  readonly #dirtyProjects = new Set<string>();
   readonly #headCache = new Map<string, string | null>();
   readonly #lastPrSync = new Map<string, number>();
   #viewer: string | null | undefined;
@@ -357,6 +363,11 @@ export class JobService {
   }
 
   recoverOnBoot(): JobSummary[] {
+    this.db.db
+      .prepare(
+        "UPDATE jobs SET github_publish_status='failed', github_publish_summary=? WHERE github_publish_status='publishing'",
+      )
+      .run("Publicação interrompida. Confira a tarefa e tente novamente para reconciliar o envio.");
     const running = this.db.listRunningJobs();
     const recovered: JobSummary[] = [];
     const now = this.#now();
@@ -818,7 +829,7 @@ export class JobService {
     }
     const now = this.#now();
     const attachments = input.attachments ?? [];
-    const attachmentFolder = job.projectPath ?? job.draftFolderPath;
+    const attachmentFolder = job.jobKind === "task" && job.confirmedAt ? job.projectPath : null;
     const attachmentPaths =
       attachments.length === 0
         ? []
@@ -833,7 +844,10 @@ export class JobService {
     let reopened = false;
     let refiningPlan = false;
     this.db.transaction(() => {
-      if (input.newBranch && (job.status === "approved" || job.status === "completed")) {
+      if (
+        (input.newBranch || this.#work.currentBranch(job.id)?.state === "published") &&
+        (job.status === "approved" || job.status === "completed")
+      ) {
         this.#work.releaseCurrentBranch(job.id);
       }
       reopened = this.#reopenWithFollowUp(job, text, now);
@@ -1182,6 +1196,45 @@ export class JobService {
     return this.getJob(job.id);
   }
 
+  async resumeAnalysisOrJob(jobId: string): Promise<JobDetail> {
+    const job = this.#requireJob(jobId);
+    if (job.jobKind !== "onboarding" || job.status !== "cancelled") return this.resumeJob(jobId);
+    if (!job.confirmedAt || !job.projectPath || !job.projectId || !this.#work.getPolicy(job.projectId))
+      throw new Error("Configuração de Onboarding incompleta.");
+    const sha = await headSha(job.projectPath);
+    const workdir = await this.#analysisCopy(job.id, job.projectPath, sha);
+    const now = this.#now();
+    if (this.#requireJob(jobId).status !== "cancelled" || this.#work.getFlow(job.id)) {
+      await discardSnapshot(this.#worktreeRoot, workdir);
+      throw new Error("Onboarding já retomado.");
+    }
+    this.db.transaction(() => {
+      this.#work.saveFlow({
+        jobId,
+        kind: "onboarding",
+        auditId: null,
+        phaseIndex: 0,
+        outputs: { __sha: sha ?? "" },
+        previousStatus: null,
+        previousStage: null,
+        workdir,
+        worktreeToRemove: workdir,
+        repoPath: job.projectPath,
+        startedAt: now,
+        updatedAt: now,
+      });
+      this.db.updateJob(jobId, {
+        status: "running",
+        currentStage: "gpt_plan",
+        interruptedStage: null,
+        completedAt: null,
+        updatedAt: now,
+      });
+    });
+    this.#emit({ type: "workspace-updated", jobId });
+    this.#launchPipeline(jobId, "gpt_plan");
+    return this.getJob(jobId);
+  }
   resumeJob(jobId: string): JobDetail {
     const job = this.#requireJob(jobId);
     this.#exhaustedProviders.delete(jobId);
@@ -1255,6 +1308,12 @@ export class JobService {
         input.githubRepoFullName !== undefined ? (input.githubRepoPrivate ?? null) : job.githubRepoPrivate;
       const policy = job.projectId ? this.#work.getPolicy(job.projectId) : null;
       const taskBranch = this.#work.currentBranch(job.id);
+      if (input.publishToGitHub && job.jobKind === "maintenance" && !policy)
+        throw new Error("Confirme a política Git antes de publicar.");
+      if (input.publishToGitHub && policy && (targetRepo !== policy.repoFullName || !targetRepo))
+        throw new Error("O destino não corresponde à política Git aprovada.");
+      if (input.publishToGitHub && policy?.strategy === "local_only")
+        throw new Error("A política somente local não permite publicação.");
       const managed = Boolean(
         policy &&
           usesTaskBranch(policy.strategy) &&
@@ -1262,10 +1321,17 @@ export class JobService {
           taskBranch.state !== "merged" &&
           taskBranch.state !== "closed",
       );
+      if (input.publishToGitHub && policy && usesTaskBranch(policy.strategy) && !managed)
+        throw new Error("Não há branch de tarefa autorizada.");
       const shouldPublish = managed ? Boolean(input.publishToGitHub) : Boolean(input.publishToGitHub && targetRepo);
 
       this.db.transaction(() => {
         this.db.resolveApproval(pending.id, "approved", note, now);
+        this.db.db.prepare("DELETE FROM job_publish_grants WHERE job_id=?").run(job.id);
+        if (shouldPublish && managed && taskBranch && policy)
+          this.db.db
+            .prepare("INSERT INTO job_publish_grants(job_id,branch_id,approval_id,strategy) VALUES(?,?,?,?)")
+            .run(job.id, taskBranch.id, pending.id, policy.strategy);
         this.db.updateJob(job.id, {
           status: "approved",
           currentStage: "user_approval",
@@ -1575,6 +1641,19 @@ export class JobService {
     const publisherLabel = jobProviderDisplayName(publisherId);
 
     try {
+      const lastApproval = this.db.listApprovals(jobId)[0];
+      const policy = job.projectId ? this.#work.getPolicy(job.projectId) : null;
+      if (
+        !lastApproval ||
+        lastApproval.status !== "approved" ||
+        job.githubPublishStatus !== "publishing" ||
+        job.githubRepoFullName !== repoFullName ||
+        (job.jobKind === "maintenance" && !policy) ||
+        (policy &&
+          (policy.strategy !== "current_branch" || policy.ownership !== "own" || policy.repoFullName !== repoFullName))
+      )
+        throw new Error("Publicação sem autorização válida para este projeto.");
+      if (policy) await this.#checkDestination(job.projectPath, policy);
       if (!executor.runGitHubPublish) {
         throw new Error("Executor atual não oferece suporte à publicação no GitHub.");
       }
@@ -1713,6 +1792,7 @@ export class JobService {
             projectName,
             projectPath: workspace.path,
             workspaceNote: workspace.note,
+            protectedWorkspace: workspace.path !== job.projectPath || job.jobKind === "maintenance",
             round: job.revisionRound,
             stageRole,
             providerId,
@@ -1774,7 +1854,19 @@ export class JobService {
           });
           this.#emit({ type: "job-updated", jobId });
 
-          const result = await executor.runGptPlan(ctx);
+          const isolated =
+            job.executionMode === "openbot_live"
+              ? await snapshot(this.#worktreeRoot, ctx.projectPath, await headSha(ctx.projectPath))
+              : null;
+          const result = await (async () => {
+            try {
+              return await executor.runGptPlan(
+                isolated ? { ...ctx, projectPath: isolated, protectedWorkspace: true } : ctx,
+              );
+            } finally {
+              if (isolated) await discardSnapshot(this.#worktreeRoot, isolated);
+            }
+          })();
           if (signal.aborted || this.#disposed) return;
 
           const doneAt = this.#now();
@@ -2096,6 +2188,11 @@ export class JobService {
             continue;
           }
 
+          const reviewed = this.#work.currentBranch(jobId);
+          const tree =
+            reviewed && reviewed.worktreePath === workspace.path ? await publicationTree(workspace.path) : null;
+          const parent = tree ? await headSha(workspace.path) : null;
+          if (signal.aborted || this.#disposed) return;
           this.db.transaction(() => {
             this.db.finishStageRun(run.id, "completed", result.summary, doneAt);
             const approval = this.db.createApproval({
@@ -2105,6 +2202,10 @@ export class JobService {
               requestedBy: ctx.providerId,
               createdAt: doneAt,
             });
+            if (tree && parent && reviewed)
+              this.db.db
+                .prepare("INSERT INTO job_reviewed_trees VALUES(?,?,?,?)")
+                .run(approval.id, reviewed.id, tree, parent);
             this.db.updateJob(jobId, {
               status: "awaiting_approval",
               currentStage: "user_approval",
@@ -2193,8 +2294,11 @@ export class JobService {
     const knowledge = job.projectId ? this.#work.latestKnowledge(job.projectId) : null;
     const flow = this.#work.getFlow(job.id);
     const currentSha = job.projectId ? (this.#headCache.get(job.projectId) ?? null) : null;
-    if (knowledge && job.projectId && job.projectPath && !this.#work.getFlow(job.id))
-      void this.#refreshHead(job.id, job.projectId, job.projectPath);
+    if (knowledge && job.projectId && job.projectPath && !flow && !this.#readingHead.has(job.projectId)) {
+      const key = job.projectId;
+      this.#readingHead.add(key);
+      void this.#refreshHead(job.id, key, job.projectPath).finally(() => this.#readingHead.delete(key));
+    }
     return {
       policy: job.projectId ? this.#work.getPolicy(job.projectId) : null,
       branch: this.#work.currentBranch(job.id),
@@ -2205,7 +2309,9 @@ export class JobService {
         ? {
             commitSha: knowledge.commitSha,
             currentSha,
-            stale: Boolean(knowledge.commitSha && currentSha && knowledge.commitSha !== currentSha),
+            stale:
+              this.#dirtyProjects.has(job.projectId ?? "") ||
+              Boolean(knowledge.commitSha && currentSha && knowledge.commitSha !== currentSha),
             updatedAt: knowledge.updatedAt,
             sourceJobId: knowledge.sourceJobId,
             sections: knowledge.sections,
@@ -2233,7 +2339,15 @@ export class JobService {
 
   async #refreshHead(jobId: string, projectId: string, folder: string): Promise<void> {
     const sha = await headSha(folder).catch(() => null);
-    if (this.#headCache.get(projectId) === sha || this.#disposed) return;
+    if (this.#disposed) return;
+    const saved = this.db.db.prepare("SELECT fingerprint FROM project_memory_state WHERE project_id=?").get(projectId);
+    const state = sha ? await memoryState(folder).catch(() => null) : null;
+    if (this.#disposed) return;
+    const dirty = !state || state.fingerprint !== (saved?.fingerprint ?? "");
+    if ((this.#headCache.get(projectId) === sha && this.#dirtyProjects.has(projectId) === dirty) || this.#disposed)
+      return;
+    if (dirty) this.#dirtyProjects.add(projectId);
+    else this.#dirtyProjects.delete(projectId);
     this.#headCache.set(projectId, sha);
     this.#emit({ type: "job-updated", jobId });
   }
@@ -2370,7 +2484,7 @@ export class JobService {
 
   async startOnboarding(input: StartOnboardingInput): Promise<JobDetail> {
     const job = this.#requireJob(input.jobId);
-    if (job.jobKind !== "onboarding") throw new Error("Este trabalho não é um Onboarding.");
+    if (job.confirmedAt) throw new Error("Escolha um novo trabalho para iniciar o Onboarding.");
     if (job.status !== "awaiting_intake" && job.status !== "awaiting_confirmation") {
       throw new Error("Este Onboarding já foi iniciado.");
     }
@@ -2428,95 +2542,115 @@ export class JobService {
       : null;
     const now = this.#now();
     const name = input.name.trim() || basename(canonical);
-    const project = this.db.transaction(() => {
-      let saved = this.db.upsertProjectByFolder(canonical, now);
-      this.#work.renameProject(saved.id, name, now);
-      if (inspection.repoFullName && !saved.githubRepoFullName) {
-        saved = this.db.setProjectGitHubRepo(saved.id, inspection.repoFullName, details?.private ?? null, now) ?? saved;
-      }
-      saved = this.db.setProjectAgentConfig(saved.id, job.roleAssignments, job.roleModelConfigs, now) ?? saved;
-      this.#work.savePolicy({
-        projectId: saved.id,
-        ownership: input.ownership,
-        strategy,
-        baseBranch,
-        defaultBranch: details?.defaultBranch ?? inspection.defaultBranch,
-        remoteUrl: inspection.remoteUrl,
-        repoFullName: inspection.repoFullName,
-        developmentBranches: inspection.developmentBranches,
-        contributionNotes:
-          [...inspection.contributionFiles, ...inspection.aiPolicyFiles].length > 0
-            ? `Arquivos de regras encontrados: ${[...inspection.contributionFiles, ...inspection.aiPolicyFiles].join(", ")}`
-            : null,
-        updatedAt: now,
-      });
-      this.db.updateJob(job.id, {
-        projectId: saved.id,
-        title: `Onboarding ${name}`,
-        taskDescription: `Onboarding técnico do projeto ${name}: estudar o projeto a fundo para trabalhar nele depois, sem alterar nada.`,
-        draftTask: "",
-        draftFolderPath: canonical,
-        githubRepoFullName: inspection.repoFullName,
-        githubRepoPrivate: inspection.repoFullName ? (details?.private ?? null) : null,
-        status: "running",
-        currentStage: "gpt_plan",
-        interruptedStage: null,
-        confirmedAt: now,
-        completedAt: null,
-        updatedAt: now,
-      });
-      this.db.appendTimelineEvent({
-        jobId: job.id,
-        kind: "decision",
-        actor: "user",
-        stage: "intake",
-        title: `Onboarding confirmado: ${name}`,
-        body: [
-          clonedFrom ? `Origem: ${clonedFrom} (clonado em ${canonical})` : `Origem: pasta local ${canonical}`,
-          `Projeto ${input.ownership === "own" ? "próprio" : "colaborativo/externo"}.`,
-          `Política Git: ${PROJECT_GIT_STRATEGY_LABELS[strategy]}${baseBranch ? ` · branch-base ${baseBranch}` : ""}.`,
-          inspection.headSha
-            ? `Revisão analisada: ${inspection.headSha.slice(0, 12)} (cópia isolada; a sua pasta não é alterada).`
-            : "A pasta não usa Git: os agentes recebem a regra de somente leitura.",
-          inspection.contributionFiles.length > 0
-            ? `Regras de contribuição: ${inspection.contributionFiles.join(", ")}`
-            : null,
-          `Agentes: ${formatRoleAssignmentsSummary(job.roleAssignments, job.roleModelConfigs)}`,
-        ]
-          .filter(Boolean)
-          .join("\n"),
-        metadata: { onboardingStarted: true, projectId: saved.id, strategy, ownership: input.ownership, baseBranch },
-        createdAt: now,
-      });
-      return saved;
-    });
     const workdir = await this.#analysisCopy(job.id, canonical, inspection.headSha);
-    this.#work.saveFlow({
-      jobId: job.id,
-      kind: "onboarding",
-      auditId: null,
-      phaseIndex: 0,
-      outputs: { __sha: inspection.headSha ?? "" },
-      previousStatus: null,
-      previousStage: null,
-      workdir,
-      worktreeToRemove: workdir === canonical ? null : workdir,
-      repoPath: canonical,
-      startedAt: now,
-      updatedAt: now,
-    });
+    let project: JobProjectSummary;
+    try {
+      project = this.db.transaction(() => {
+        if (this.#requireJob(job.id).confirmedAt || this.#work.getFlow(job.id))
+          throw new Error("Onboarding já iniciado.");
+        let saved = this.db.upsertProjectByFolder(canonical, now);
+        const prior = this.#work.getPolicy(saved.id);
+        if (
+          prior &&
+          (prior.ownership !== input.ownership ||
+            this.db
+              .listJobs(saved.id)
+              .some(
+                (other) =>
+                  other.status === "running" ||
+                  other.githubPublishStatus === "publishing" ||
+                  this.#work.currentBranch(other.id)?.state === "active",
+              ))
+        )
+          throw new Error("A propriedade ou tarefa ativa do projeto impede substituir a política pelo Onboarding.");
+        this.#work.renameProject(saved.id, name, now);
+        if (inspection.repoFullName && !saved.githubRepoFullName) {
+          saved =
+            this.db.setProjectGitHubRepo(saved.id, inspection.repoFullName, details?.private ?? null, now) ?? saved;
+        }
+        saved = this.db.setProjectAgentConfig(saved.id, job.roleAssignments, job.roleModelConfigs, now) ?? saved;
+        this.#work.savePolicy({
+          projectId: saved.id,
+          ownership: input.ownership,
+          strategy,
+          baseBranch,
+          defaultBranch: details?.defaultBranch ?? inspection.defaultBranch,
+          remoteUrl: inspection.remoteUrl,
+          repoFullName: inspection.repoFullName,
+          developmentBranches: inspection.developmentBranches,
+          contributionNotes:
+            [...inspection.contributionFiles, ...inspection.aiPolicyFiles].length > 0
+              ? `Arquivos de regras encontrados: ${[...inspection.contributionFiles, ...inspection.aiPolicyFiles].join(", ")}`
+              : null,
+          updatedAt: now,
+        });
+        this.db.updateJob(job.id, {
+          projectId: saved.id,
+          jobKind: "onboarding",
+          title: `Onboarding ${name}`,
+          taskDescription: `Onboarding técnico do projeto ${name}: estudar o projeto a fundo para trabalhar nele depois, sem alterar nada.`,
+          draftTask: "",
+          draftFolderPath: canonical,
+          githubRepoFullName: inspection.repoFullName,
+          githubRepoPrivate: inspection.repoFullName ? (details?.private ?? null) : null,
+          status: "running",
+          currentStage: "gpt_plan",
+          interruptedStage: null,
+          confirmedAt: now,
+          completedAt: null,
+          updatedAt: now,
+        });
+        this.#work.saveFlow({
+          jobId: job.id,
+          kind: "onboarding",
+          auditId: null,
+          phaseIndex: 0,
+          outputs: { __sha: inspection.headSha ?? "" },
+          previousStatus: null,
+          previousStage: null,
+          workdir,
+          worktreeToRemove: workdir === canonical ? null : workdir,
+          repoPath: canonical,
+          startedAt: now,
+          updatedAt: now,
+        });
+        this.db.appendTimelineEvent({
+          jobId: job.id,
+          kind: "decision",
+          actor: "user",
+          stage: "intake",
+          title: `Onboarding confirmado: ${name}`,
+          body: [
+            clonedFrom ? `Origem: ${clonedFrom} (clonado em ${canonical})` : `Origem: pasta local ${canonical}`,
+            `Projeto ${input.ownership === "own" ? "próprio" : "colaborativo/externo"}.`,
+            `Política Git: ${PROJECT_GIT_STRATEGY_LABELS[strategy]}${baseBranch ? ` · branch-base ${baseBranch}` : ""}.`,
+            inspection.headSha
+              ? `Revisão analisada: ${inspection.headSha.slice(0, 12)} (cópia isolada; a sua pasta não é alterada).`
+              : "A pasta não usa Git: os agentes recebem a regra de somente leitura.",
+            inspection.contributionFiles.length > 0
+              ? `Regras de contribuição: ${inspection.contributionFiles.join(", ")}`
+              : null,
+            `Agentes: ${formatRoleAssignmentsSummary(job.roleAssignments, job.roleModelConfigs)}`,
+          ]
+            .filter(Boolean)
+            .join("\n"),
+          metadata: { onboardingStarted: true, projectId: saved.id, strategy, ownership: input.ownership, baseBranch },
+          createdAt: now,
+        });
+        return saved;
+      });
+    } catch (error) {
+      await discardSnapshot(this.#worktreeRoot, workdir).catch(() => undefined);
+      throw error;
+    }
     this.#emit({ type: "workspace-updated", jobId: job.id });
     this.#launchPipeline(job.id, "gpt_plan");
     void project;
     return this.getJob(job.id);
   }
 
-  async #analysisCopy(jobId: string, repo: string, sha: string | null): Promise<string> {
-    if (!sha) return repo;
-    const path = join(this.#worktreeRoot, "analise", `${jobId.slice(0, 12)}-${Date.now().toString(36)}`);
-    await mkdir(dirname(path), { recursive: true });
-    await addDetachedWorktree(repo, path, sha);
-    return path;
+  async #analysisCopy(_jobId: string, repo: string, sha: string | null) {
+    return snapshot(this.#worktreeRoot, repo, sha);
   }
 
   async openMaintenanceFromOnboarding(jobId: string): Promise<JobDetail> {
@@ -2588,7 +2722,32 @@ export class JobService {
       throw new Error("Vincule a pasta do projeto antes de escolher a política Git.");
     const existing = this.#work.getPolicy(job.projectId);
     const inspection = await inspectRepository(job.projectPath);
-    const ownership = existing?.ownership ?? "own";
+    if (
+      job.jobKind !== "maintenance" ||
+      job.status === "running" ||
+      job.githubPublishStatus === "publishing" ||
+      this.#work.getFlow(job.id)
+    )
+      throw new Error("Configure a política em uma manutenção parada.");
+    const current = this.#requireJob(job.id);
+    if (
+      current.updatedAt !== job.updatedAt ||
+      this.#work.getPolicy(job.projectId)?.updatedAt !== existing?.updatedAt ||
+      this.db
+        .listJobs(job.projectId)
+        .some(
+          (j) =>
+            j.githubPublishStatus === "publishing" ||
+            j.status === "running" ||
+            Boolean(this.#work.getFlow(j.id)) ||
+            this.#work.currentBranch(j.id)?.state === "active",
+        )
+    )
+      throw new Error("Termine a tarefa ativa do projeto antes de mudar a política.");
+    const ownership = existing?.ownership ?? input.ownership;
+    if (!ownership) throw new Error("Confirme se o projeto é próprio ou colaborativo.");
+    if (!existing && ownership === "collaborative" && !input.aiPolicyConfirmed)
+      throw new Error("Confirme a política de uso de IA da equipe.");
     if (ownership === "collaborative" && inspection.remoteUrl && input.strategy !== "branch_pr") {
       throw new Error(
         "Em projeto colaborativo com repositório remoto, a política é sempre uma branch por tarefa com pull request.",
@@ -2605,6 +2764,13 @@ export class JobService {
       throw new Error(`A branch-base "${baseBranch}" não existe neste repositório.`);
     }
     const now = this.#now();
+    if (usesTaskBranch(input.strategy) && inspection.repoFullName) {
+      if (job.githubRepoFullName && job.githubRepoFullName.toLowerCase() !== inspection.repoFullName.toLowerCase())
+        throw new Error("O projeto está associado a outro repositório. Confira a configuração do GitHub.");
+      this.db.updateJob(job.id, { githubRepoFullName: inspection.repoFullName, updatedAt: now });
+      if (!this.db.getProjectById(job.projectId)?.githubRepoFullName)
+        this.db.setProjectGitHubRepo(job.projectId, inspection.repoFullName, null, now);
+    }
     this.#work.savePolicy({
       projectId: job.projectId,
       ownership,
@@ -2630,8 +2796,12 @@ export class JobService {
 
   async #taskWorkspace(job: JobSummary, stage: JobStageId): Promise<{ path: string; note: string | null }> {
     const basePath = job.projectPath ?? "";
-    const knowledge = stage === "gpt_plan" ? this.#knowledgeNote(job) : null;
+    const knowledge = this.#knowledgeNote(job);
     const policy = job.projectId ? this.#work.getPolicy(job.projectId) : null;
+    if (job.jobKind === "maintenance" && job.executionMode === "openbot_live" && !policy && stage !== "gpt_plan")
+      throw new Error("Configure a propriedade e a política Git antes de implementar.");
+    if (policy?.ownership === "collaborative" && policy.strategy !== "branch_pr" && stage !== "gpt_plan")
+      throw new Error("A implementação colaborativa requer uma branch isolada e um remoto GitHub.");
     if (!policy || !usesTaskBranch(policy.strategy) || !job.projectPath) return { path: basePath, note: knowledge };
     let branch = this.#work.currentBranch(job.id);
     if (branch && (branch.state === "merged" || branch.state === "closed")) {
@@ -2662,7 +2832,9 @@ export class JobService {
     const knowledge = job.projectId ? this.#work.latestKnowledge(job.projectId) : null;
     if (!knowledge) return null;
     const current = job.projectId ? this.#headCache.get(job.projectId) : null;
-    const stale = Boolean(knowledge.commitSha && current && knowledge.commitSha !== current);
+    const stale =
+      this.#dirtyProjects.has(job.projectId ?? "") ||
+      Boolean(knowledge.commitSha && current && knowledge.commitSha !== current);
     return `Memória técnica do projeto (Onboarding${knowledge.commitSha ? `, revisão ${knowledge.commitSha.slice(0, 12)}` : ""}${stale ? "; o código mudou depois dela, confira no código" : ""}). Use para se orientar sem reler o projeto inteiro, e confirme no código antes de agir:\n${knowledgeDigest(knowledge.sections, 12_000)}`;
   }
 
@@ -2682,14 +2854,14 @@ export class JobService {
         "Elas ficam intactas: a tarefa trabalha numa pasta isolada (worktree) e não mistura essas alterações.",
       );
     }
+    if (inspection.remoteUrl !== policy.remoteUrl || inspection.repoFullName !== policy.repoFullName)
+      throw new Error("O remoto do projeto mudou. Revise a política Git.");
     const synced = await syncBase(repo, baseBranch);
-    if (synced.note)
-      this.#notice(
-        job.id,
-        "claude_implement",
-        "Base não atualizada pelo remoto",
-        `${synced.note}\nA branch será criada a partir da cópia local de ${synced.baseRef}.`,
-      );
+    if (!synced.fetched || !synced.baseRef.startsWith("origin/"))
+      throw new Error(synced.note ?? "Não foi possível validar a base remota.");
+    const remoteBase = await git(repo, ["ls-remote", "--heads", "origin", "refs/heads/" + baseBranch]);
+    if (remoteBase.code !== 0 || remoteBase.stdout.trim().split(/\s+/)[0] !== synced.baseSha)
+      throw new Error("A base remota mudou. Atualize e tente novamente.");
     const ticket = ticketReference(job.taskDescription) ?? ticketReference(job.title);
     const taskTitle = taskHeadline(job);
     const proposed = branchNameFor(taskTitle, ticket, inspection.branches);
@@ -2715,8 +2887,8 @@ export class JobService {
       `${slugify(job.projectName ?? "projeto")}-${projectId.slice(-6)}`,
       slugify(candidate.replaceAll("/", "-")),
     );
-    await mkdir(dirname(path), { recursive: true });
-    await addTaskWorktree(repo, path, candidate, synced.baseRef);
+    await this.#prepareWorktreePath(repo, path);
+    await addTaskWorktree(repo, path, candidate, synced.baseSha);
     const now = this.#now();
     const branch = this.#work.createBranch({
       jobId: job.id,
@@ -2731,6 +2903,7 @@ export class JobService {
       repoFullName: policy.repoFullName,
       createdAt: now,
     });
+    await this.#verifyWorktree(repo, branch, path);
     this.#notice(job.id, "claude_implement", `Branch ${candidate} criada`, `Pasta isolada da tarefa: ${path}`, {
       taskBranchId: branch.id,
       branch: candidate,
@@ -2739,20 +2912,127 @@ export class JobService {
     return branch;
   }
 
+  async #prepareWorktreePath(repo: string, path: string) {
+    const relativePath = relative(this.#worktreeRoot, path);
+    if (!relativePath || relativePath.startsWith("..") || isAbsolute(relativePath))
+      throw new Error("Caminho de tarefa inválido.");
+    await mkdir(this.#worktreeRoot, { recursive: true });
+    const root = await realpath(this.#worktreeRoot);
+    const source = await realpath(repo);
+    if (root === source || root.startsWith(source + sep))
+      throw new Error("A pasta da tarefa deve ficar fora do projeto.");
+    await mkdir(dirname(path), { recursive: true });
+    if ((await realpath(dirname(path))) !== dirname(join(root, relativePath)) || existsSync(path))
+      throw new Error("Caminho de tarefa ocupado ou redirecionado.");
+  }
+  async #verifyWorktree(repo: string, branch: JobTaskBranch, path: string) {
+    const root = await realpath(this.#worktreeRoot);
+    const actual = await realpath(path);
+    if (!actual.startsWith(root + (process.platform === "win32" ? "\\" : "/")) || actual === (await realpath(repo)))
+      throw new Error("Pasta da tarefa fora da área isolada.");
+    const [original, linked, head, top, ancestor] = await Promise.all([
+      git(repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"]),
+      git(path, ["rev-parse", "--path-format=absolute", "--git-common-dir"]),
+      git(path, ["symbolic-ref", "--quiet", "--short", "HEAD"]),
+      git(path, ["rev-parse", "--show-toplevel"]),
+      git(path, ["merge-base", "--is-ancestor", branch.baseSha, "HEAD"]),
+    ]);
+    if (
+      [original, linked, head, top, ancestor].some((r) => r.code !== 0) ||
+      original.stdout.trim() !== linked.stdout.trim() ||
+      head.stdout.trim() !== branch.branch ||
+      (await realpath(top.stdout.trim())) !== actual ||
+      branch.branch === branch.baseBranch
+    )
+      throw new Error("A identidade do worktree, da base ou da branch mudou. Operação bloqueada.");
+  }
+
   async #ensureWorktree(branch: JobTaskBranch, repo: string): Promise<string> {
-    if (branch.worktreePath && existsSync(branch.worktreePath)) return branch.worktreePath;
+    const job = this.#requireJob(branch.jobId);
+    if (
+      job.projectId !== branch.projectId ||
+      job.projectPath !== repo ||
+      this.#work.currentBranch(job.id)?.id !== branch.id ||
+      branch.state === "closed" ||
+      branch.state === "merged"
+    )
+      throw new Error("A branch não pertence à tarefa atual.");
+    if (branch.worktreePath && existsSync(branch.worktreePath)) {
+      await this.#verifyWorktree(repo, branch, branch.worktreePath);
+      return branch.worktreePath;
+    }
     const path =
       branch.worktreePath ??
       join(this.#worktreeRoot, `${branch.projectId.slice(-6)}`, slugify(branch.branch.replaceAll("/", "-")));
-    await mkdir(dirname(path), { recursive: true });
+    await this.#prepareWorktreePath(repo, path);
     await reattachTaskWorktree(repo, path, branch.branch);
+    await this.#verifyWorktree(repo, branch, path);
     this.#work.setBranchWorktree(branch.id, path, this.#now());
     return path;
   }
 
+  async auditEligibility(jobId: string) {
+    const job = this.#requireJob(jobId);
+    const blocked =
+      !job.confirmedAt ||
+      !job.projectPath ||
+      !job.projectId ||
+      job.jobKind !== "maintenance" ||
+      !AUDITABLE_STATUSES.includes(job.status) ||
+      Boolean(this.#work.getFlow(jobId)) ||
+      job.githubPublishStatus === "publishing";
+    try {
+      if (blocked) throw new Error("Aguarde a conclusão ou pause o fluxo atual.");
+      const { counts } = await this.#auditChanges(job, false);
+      return { project: true, ...counts, reason: counts.available ? "" : "Sem diferenças em relação à base." };
+    } catch (error) {
+      return {
+        project: !blocked,
+        available: false,
+        commits: 0,
+        local: 0,
+        untracked: 0,
+        reason: error instanceof Error ? error.message : "Não foi possível consultar o Git.",
+      };
+    }
+  }
+
+  async #auditChanges(job: JobSummary, restore: boolean) {
+    const repo = job.projectPath;
+    if (!repo || !job.projectId) throw new Error("Vincule uma pasta.");
+    const branch = this.#work.currentBranch(job.id);
+    let workdir = repo;
+    let baseRef: string;
+    if (branch && branch.state !== "merged" && branch.state !== "closed") {
+      if (!restore && (!branch.worktreePath || !existsSync(branch.worktreePath)))
+        throw new Error("Pasta da tarefa ausente.");
+      workdir = await this.#ensureWorktree(branch, repo);
+      baseRef = branch.baseRef;
+    } else {
+      const inspection = await inspectRepository(repo);
+      if (!inspection.isGitRepo) throw new Error("A pasta não usa Git.");
+      const base = this.#work.getPolicy(job.projectId)?.baseBranch ?? inspection.defaultBranch;
+      if (!base) throw new Error("Escolha a base do projeto.");
+      baseRef =
+        (await git(repo, ["rev-parse", "--verify", "--quiet", "origin/" + base])).code === 0 ? "origin/" + base : base;
+    }
+    if ((await git(workdir, ["merge-base", baseRef, "HEAD"])).code !== 0)
+      throw new Error("Base inválida ou sem histórico comum.");
+    const changes = await changesAgainstBase(workdir, baseRef);
+    const untracked = changes.status.filter((line) => line.startsWith("??")).length;
+    const commits = changes.log.split("\n").filter(Boolean).length;
+    const available = Boolean(changes.stat.trim() || changes.diff.trim() || untracked);
+    return {
+      workdir,
+      baseRef,
+      branchId: branch?.id ?? null,
+      counts: { commits, untracked, local: changes.status.length - untracked, available },
+    };
+  }
+
   async startAudit(input: StartJobAuditInput): Promise<JobDetail> {
     const job = this.#requireJob(input.jobId);
-    if (job.jobKind === "onboarding") throw new Error("Use a auditoria dentro do projeto de manutenção.");
+    if (job.jobKind !== "maintenance") throw new Error("Use a auditoria dentro do projeto de manutenção.");
     if (!job.projectPath || !job.projectId || !job.confirmedAt)
       throw new Error("Vincule a pasta do projeto antes de auditar.");
     if (!AUDITABLE_STATUSES.includes(job.status) || this.#work.getFlow(job.id)) {
@@ -2767,80 +3047,78 @@ export class JobService {
       throw new Error(`Não é possível auditar porque há provedor(es) indisponível(is): ${details}.`);
     }
     const repo = job.projectPath;
-    const branch = this.#work.currentBranch(job.id);
     let workdir = repo;
     let worktreeToRemove: string | null = null;
     let baseRef: string | null = null;
     let analyzedSha: string | null = null;
     let branchId: string | null = null;
     if (input.scope === "changes") {
-      if (branch && branch.state !== "merged" && branch.state !== "closed") {
-        workdir = await this.#ensureWorktree(branch, repo);
-        baseRef = branch.baseRef;
-        branchId = branch.id;
-      } else {
-        const inspection = await inspectRepository(repo);
-        if (!inspection.isGitRepo) throw new Error("Auditar alterações exige um repositório Git.");
-        const policy = this.#work.getPolicy(job.projectId);
-        const base = policy?.baseBranch ?? inspection.defaultBranch;
-        if (!base) throw new Error("Defina a branch-base do projeto para auditar alterações.");
-        const remote = await git(repo, ["rev-parse", "--verify", "--quiet", `origin/${base}`]);
-        baseRef = remote.code === 0 ? `origin/${base}` : base;
-      }
+      const selected = await this.#auditChanges(job, true);
+      if (!selected.counts.available) throw new Error("Não há alterações em relação à base para auditar.");
+      workdir = selected.workdir;
+      baseRef = selected.baseRef;
+      branchId = selected.branchId;
       analyzedSha = await headSha(workdir);
-      const changes = await changesAgainstBase(workdir, baseRef);
-      if (!changes.stat.trim() && changes.status.length === 0 && !changes.log.trim()) {
-        throw new Error(`Não há alterações em relação a ${baseRef} para auditar.`);
-      }
+      workdir = await snapshot(this.#worktreeRoot, workdir, analyzedSha, baseRef);
+      worktreeToRemove = workdir;
     } else {
       analyzedSha = await headSha(repo);
       workdir = await this.#analysisCopy(job.id, repo, analyzedSha);
       worktreeToRemove = workdir === repo ? null : workdir;
     }
     const now = this.#now();
-    const audit = this.#work.createAudit({
-      jobId: job.id,
-      scope: input.scope,
-      branchId,
-      baseRef,
-      headSha: analyzedSha,
-      now,
-    });
-    this.#work.saveFlow({
-      jobId: job.id,
-      kind: "audit",
-      auditId: audit.id,
-      phaseIndex: 0,
-      outputs: {},
-      previousStatus: job.status,
-      previousStage: job.currentStage,
-      workdir,
-      worktreeToRemove,
-      repoPath: repo,
-      startedAt: now,
-      updatedAt: now,
-    });
-    this.db.transaction(() => {
-      this.db.updateJob(job.id, {
-        status: "running",
-        currentStage: "gpt_plan",
-        interruptedStage: null,
-        updatedAt: now,
+    if (this.#requireJob(job.id).updatedAt !== job.updatedAt || this.#work.getFlow(job.id)) {
+      await discardSnapshot(this.#worktreeRoot, workdir);
+      throw new Error("O estado da manutenção mudou. Confira a tarefa e tente novamente.");
+    }
+    try {
+      this.db.transaction(() => {
+        const audit = this.#work.createAudit({
+          jobId: job.id,
+          scope: input.scope,
+          branchId,
+          baseRef,
+          headSha: analyzedSha,
+          now,
+        });
+        this.#work.saveFlow({
+          jobId: job.id,
+          kind: "audit",
+          auditId: audit.id,
+          phaseIndex: 0,
+          outputs: {},
+          previousStatus: job.status,
+          previousStage: job.currentStage,
+          workdir,
+          worktreeToRemove,
+          repoPath: repo,
+          startedAt: now,
+          updatedAt: now,
+        });
+        this.db.updateJob(job.id, {
+          status: "running",
+          currentStage: "gpt_plan",
+          interruptedStage: null,
+          updatedAt: now,
+        });
+        this.db.appendTimelineEvent({
+          jobId: job.id,
+          kind: "decision",
+          actor: "user",
+          stage: "gpt_plan",
+          title:
+            input.scope === "project"
+              ? "Auditoria do projeto completo iniciada"
+              : `Auditoria das alterações iniciada (base ${baseRef})`,
+          body: "Somente análise: nenhum código é alterado, nenhuma branch é criada e nada é publicado. Dois agentes investigam de forma independente e depois um verifica os achados do outro.",
+          metadata: { auditStarted: true, auditId: audit.id, scope: input.scope },
+          createdAt: now,
+        });
       });
-      this.db.appendTimelineEvent({
-        jobId: job.id,
-        kind: "decision",
-        actor: "user",
-        stage: "gpt_plan",
-        title:
-          input.scope === "project"
-            ? "Auditoria do projeto completo iniciada"
-            : `Auditoria das alterações iniciada (base ${baseRef})`,
-        body: "Somente análise: nenhum código é alterado, nenhuma branch é criada e nada é publicado. Dois agentes investigam de forma independente e depois um verifica os achados do outro.",
-        metadata: { auditStarted: true, auditId: audit.id, scope: input.scope },
-        createdAt: now,
-      });
-    });
+    } catch (error) {
+      await discardSnapshot(this.#worktreeRoot, workdir).catch(() => undefined);
+      throw error;
+    }
     this.#emit({ type: "workspace-updated", jobId: job.id });
     this.#launchPipeline(job.id, "gpt_plan");
     return this.getJob(job.id);
@@ -2848,7 +3126,7 @@ export class JobService {
 
   async cancelAudit(jobId: string): Promise<JobDetail> {
     const flow = this.#work.getFlow(jobId);
-    if (!flow || flow.kind === "onboarding") throw new Error("Não há auditoria em andamento neste trabalho.");
+    if (!flow) throw new Error("Não há análise em andamento neste trabalho.");
     const active = this.#activeRuns.get(jobId);
     if (active) {
       active.abort.abort();
@@ -2860,7 +3138,7 @@ export class JobService {
       if (flow.auditId) this.#work.finishAudit(flow.auditId, "cancelled", null, "Cancelada pelo usuário.", now);
       this.#work.deleteFlow(jobId);
       this.db.updateJob(jobId, {
-        status: flow.previousStatus ?? "completed",
+        status: flow.kind === "onboarding" ? "cancelled" : (flow.previousStatus ?? "completed"),
         currentStage: flow.previousStage,
         interruptedStage: null,
         updatedAt: now,
@@ -2868,7 +3146,11 @@ export class JobService {
       this.#notice(
         jobId,
         null,
-        flow.kind === "audit" ? "Auditoria cancelada" : "Atualização da memória cancelada",
+        flow.kind === "onboarding"
+          ? "Onboarding cancelado"
+          : flow.kind === "audit"
+            ? "Auditoria cancelada"
+            : "Atualização da memória cancelada",
         "Nada foi alterado no projeto.",
       );
     });
@@ -2880,7 +3162,11 @@ export class JobService {
 
   async #dropAnalysisCopy(flow: JobFlowRecord): Promise<void> {
     if (!flow.worktreeToRemove || !flow.repoPath) return;
-    await removeWorktree(flow.repoPath, flow.worktreeToRemove).catch(() => undefined);
+    if (basename(flow.worktreeToRemove).startsWith("snapshot-")) {
+      await discardSnapshot(this.#worktreeRoot, flow.worktreeToRemove).catch(() => undefined);
+      return;
+    }
+    // Legacy paths are not safe to remove automatically.
   }
 
   async fixAuditFindings(input: FixAuditFindingsInput): Promise<JobDetail> {
@@ -2920,15 +3206,19 @@ export class JobService {
       branch.state !== "merged" &&
       branch.state !== "closed";
     const now = this.#now();
-    if (job.status === "awaiting_approval" && (sameTask || audit.scope === "changes")) {
+    if (audit.scope === "changes" && audit.branchId !== null && !sameTask)
+      throw new Error("Esta auditoria pertence a outra tarefa.");
+    if (job.status === "awaiting_approval" && audit.scope === "changes") {
       return this.decideApproval({ jobId: job.id, approved: false, note: text });
     }
     if (job.status !== "approved" && job.status !== "completed") {
       throw new Error("Termine ou cancele a etapa atual antes de corrigir os problemas da auditoria.");
     }
-    if (!sameTask) this.#work.releaseCurrentBranch(job.id);
+    if (audit.scope === "changes" && !sameTask && branch)
+      throw new Error("Esta auditoria não corresponde à branch atual.");
     let reopened = false;
     this.db.transaction(() => {
+      if (!sameTask) this.#work.releaseCurrentBranch(job.id);
       reopened = this.#reopenWithFollowUp(job, text, now);
     });
     if (!reopened) throw new Error("Não foi possível abrir a tarefa de correção.");
@@ -2957,31 +3247,62 @@ export class JobService {
     }
     const knowledge = this.#work.latestKnowledge(job.projectId);
     if (!knowledge) throw new Error("Este projeto ainda não tem memória técnica. Faça um Onboarding primeiro.");
+    const unavailable = this.#findUnavailableRoles(job.roleAssignments, job.executionMode);
+    if (unavailable.length > 0) {
+      const details = unavailable
+        .map((item) => `${WORKFLOW_ROLE_LABELS[item.role]}: ${item.label} (${item.reason})`)
+        .join("; ");
+      throw new Error(`Não é possível atualizar a memória porque há provedor(es) indisponível(is): ${details}.`);
+    }
     const sha = await headSha(job.projectPath);
-    if (sha && knowledge.commitSha === sha) throw new Error("A memória já está na revisão atual do projeto.");
+    if (job.githubPublishStatus === "publishing") throw new Error("Aguarde a publicação terminar.");
+    const saved = this.db.db
+      .prepare("SELECT fingerprint,paths FROM project_memory_state WHERE project_id=?")
+      .get(job.projectId);
+    if (
+      sha &&
+      knowledge.commitSha === sha &&
+      (await memoryState(job.projectPath)).fingerprint === (saved?.fingerprint ?? "")
+    )
+      throw new Error("A memória já está na revisão atual do projeto.");
     const workdir = await this.#analysisCopy(job.id, job.projectPath, sha);
     const now = this.#now();
-    this.#work.saveFlow({
-      jobId: job.id,
-      kind: "knowledge",
-      auditId: null,
-      phaseIndex: 0,
-      outputs: { __sha: sha ?? "" },
-      previousStatus: job.status,
-      previousStage: job.currentStage,
-      workdir,
-      worktreeToRemove: workdir === job.projectPath ? null : workdir,
-      repoPath: job.projectPath,
-      startedAt: now,
-      updatedAt: now,
-    });
-    this.db.updateJob(job.id, { status: "running", currentStage: "gpt_plan", interruptedStage: null, updatedAt: now });
-    this.#notice(
-      job.id,
-      "gpt_plan",
-      "Atualizando a memória técnica",
-      "Somente os módulos alterados desde o último estudo são reanalisados.",
-    );
+    try {
+      this.db.transaction(() => {
+        if (this.#requireJob(job.id).updatedAt !== job.updatedAt || this.#work.getFlow(job.id)) {
+          throw new Error("O estado do projeto mudou. Tente novamente.");
+        }
+        this.#work.saveFlow({
+          jobId: job.id,
+          kind: "knowledge",
+          auditId: null,
+          phaseIndex: 0,
+          outputs: { __sha: sha ?? "", __previousPaths: String(saved?.paths ?? "") },
+          previousStatus: job.status,
+          previousStage: job.currentStage,
+          workdir,
+          worktreeToRemove: workdir === job.projectPath ? null : workdir,
+          repoPath: job.projectPath,
+          startedAt: now,
+          updatedAt: now,
+        });
+        this.db.updateJob(job.id, {
+          status: "running",
+          currentStage: "gpt_plan",
+          interruptedStage: null,
+          updatedAt: now,
+        });
+        this.#notice(
+          job.id,
+          "gpt_plan",
+          "Atualizando a memória técnica",
+          "Somente os módulos alterados desde o último estudo são reanalisados.",
+        );
+      });
+    } catch (error) {
+      await discardSnapshot(this.#worktreeRoot, workdir).catch(() => undefined);
+      throw error;
+    }
     this.#emit({ type: "workspace-updated", jobId: job.id });
     this.#launchPipeline(job.id, "gpt_plan");
     return this.getJob(job.id);
@@ -3042,8 +3363,17 @@ export class JobService {
       audit?.scope === "changes" && audit.baseRef ? await changesAgainstBase(workdir, audit.baseRef) : null;
     let changedSinceMemory: string | null = null;
     if (flow.kind === "knowledge" && knowledge?.commitSha) {
-      const diff = await git(workdir, ["diff", "--stat", knowledge.commitSha, "HEAD"]);
-      changedSinceMemory = diff.code === 0 ? diff.stdout : null;
+      const diff = await git(workdir, ["diff", "--name-only", knowledge.commitSha]);
+      const files = [
+        ...(diff.code === 0 ? diff.stdout.split("\n") : []),
+        ...(await statusPorcelain(workdir)).map((line) => line.slice(3)),
+        ...(flow.outputs.__previousPaths ?? "").split("\n"),
+      ].filter(Boolean);
+      const modules = [...new Set(files.map((file) => file.split("/").slice(0, 2).join("/")))];
+      changedSinceMemory =
+        diff.code === 0
+          ? ["Módulos afetados: " + modules.join(", "), ...new Set(files)].join("\n")
+          : "Base anterior indisponível. Revalide as seções antes de substituir a memória.";
     }
     return {
       projectName: job.projectName ?? basename(workdir),
@@ -3065,7 +3395,7 @@ export class JobService {
   async #workdirFingerprint(workdir: string): Promise<string | null> {
     const sha = await headSha(workdir);
     if (!sha) return null;
-    return `${sha}\n${(await statusPorcelain(workdir)).join("\n")}`;
+    return `${sha}\n${(await memoryState(workdir)).fingerprint}`;
   }
 
   async #guardReadOnly(
@@ -3078,28 +3408,8 @@ export class JobService {
     if (before === null) return;
     const after = await this.#workdirFingerprint(workdir);
     if (after === before) return;
-    const isolated = flow.worktreeToRemove !== null && resolve(flow.worktreeToRemove) === resolve(workdir);
-    if (isolated) {
-      const sha = before.split("\n")[0] ?? "HEAD";
-      await git(workdir, ["checkout", "--detach", "--force", sha]);
-      await git(workdir, ["reset", "--hard", sha]);
-      await git(workdir, ["clean", "-fd"]);
-      this.#notice(
-        jobId,
-        stage,
-        "Alteração indevida desfeita na cópia de análise",
-        "Um agente alterou arquivos da cópia isolada usada só para leitura. O TunaBot desfez a alteração. Nenhum arquivo do seu projeto foi tocado.",
-        { readOnlyViolation: true },
-      );
-      return;
-    }
-    this.#notice(
-      jobId,
-      stage,
-      "O estado da pasta mudou durante a análise",
-      "A análise é somente leitura, mas os arquivos ou a revisão da pasta mudaram durante esta fase. Confira as alterações antes de publicar.",
-      { readOnlyViolation: true },
-    );
+    this.#notice(jobId, stage, "Alteração detectada durante a análise", flow.kind, { readOnlyViolation: true });
+    throw new Error("O agente alterou a cópia de análise. Cancele e reinicie a análise.");
   }
 
   async #runFlow(jobId: string, signal: AbortSignal): Promise<void> {
@@ -3123,6 +3433,13 @@ export class JobService {
         }
         stage = phase.stage;
         const workdir = flow.workdir ?? job.projectPath;
+        if (
+          !flow.worktreeToRemove ||
+          flow.worktreeToRemove !== workdir ||
+          !basename(workdir).startsWith("snapshot-") ||
+          (await realpath(workdir)) !== join(await realpath(join(this.#worktreeRoot, "analise")), basename(workdir))
+        )
+          throw new Error("Esta análise requer uma cópia isolada. Cancele e reinicie a análise.");
         const prompt = phase.prompt(await this.#flowPromptInput(job, flow, workdir));
         if (signal.aborted || this.#disposed || !this.#work.getFlow(jobId)) return;
         if (!prompt) {
@@ -3173,7 +3490,16 @@ export class JobService {
         if (!executor.runRoleTurn) throw new Error("O modo de execução atual não oferece turnos de análise.");
         const before = await this.#workdirFingerprint(workdir);
         if (signal.aborted || this.#disposed) return;
-        const reply = await executor.runRoleTurn(ctx, prompt, `${flow.kind}${flow.auditId ? `-${flow.auditId}` : ""}`);
+        if (
+          fresh.executionMode === "openbot_live" &&
+          (!flow.worktreeToRemove || workdir !== flow.worktreeToRemove || !basename(workdir).startsWith("snapshot-"))
+        )
+          throw new Error("Análise antiga sem isolamento. Cancele e reinicie em uma cópia protegida.");
+        const reply = await executor.runRoleTurn(
+          { ...ctx, protectedWorkspace: true },
+          prompt,
+          `${flow.kind}${flow.auditId ? `-${flow.auditId}` : ""}`,
+        );
         if (signal.aborted || this.#disposed) return;
         await this.#guardReadOnly(jobId, flow, workdir, before, stage);
         const doneAt = this.#now();
@@ -3249,7 +3575,9 @@ export class JobService {
     const job = this.db.getJobSummary(jobId);
     if (!job) return;
     const now = this.#now();
-    await this.#dropAnalysisCopy(flow);
+    const state = flow.kind !== "audit" && flow.outputs.__sha && flow.workdir ? await memoryState(flow.workdir) : null;
+    if (this.#disposed || this.#work.getFlow(jobId)?.workdir !== flow.workdir) return;
+    void this.#dropAnalysisCopy(flow);
     if (flow.kind === "audit") {
       const report = auditReportFrom(flow.outputs);
       const confirmed = report.findings.filter((finding) => finding.confidence === "confirmed").length;
@@ -3281,9 +3609,16 @@ export class JobService {
     }
     const markdown = flow.kind === "knowledge" ? (flow.outputs.refresh ?? "") : (flow.outputs.consolidate ?? "");
     const sections = knowledgeSections(markdown);
+    const prior = flow.kind === "knowledge" && job.projectId ? this.#work.latestKnowledge(job.projectId) : null;
+    if (prior)
+      for (const section of prior.sections) if (!sections.some((s) => s.id === section.id)) sections.push(section);
     const commitSha = flow.outputs.__sha || null;
     this.db.transaction(() => {
       if (job.projectId && sections.length > 0) {
+        if (state)
+          this.db.db
+            .prepare("INSERT OR REPLACE INTO project_memory_state(project_id,fingerprint,paths) VALUES(?,?,?)")
+            .run(job.projectId, state.fingerprint, state.paths.join("\n"));
         this.#work.saveKnowledge(
           {
             projectId: job.projectId,
@@ -3291,7 +3626,7 @@ export class JobService {
             sourceJobId: jobId,
             reportMarkdown: stripJsonBlock(markdown),
             sections,
-            modules: knowledgeModules(markdown),
+            modules: [...new Set([...(prior?.modules ?? []), ...knowledgeModules(markdown)])],
           },
           now,
         );
@@ -3342,27 +3677,83 @@ export class JobService {
     this.#activeRuns.set(jobId, { abort, promise });
   }
 
+  #grant(job: JobSummary, branch: JobTaskBranch, policy: ProjectGitPolicy) {
+    const grant = this.db.db.prepare("SELECT * FROM job_publish_grants WHERE job_id=?").get(job.id);
+    const approval = this.db.listApprovals(job.id)[0];
+    if (
+      !grant ||
+      this.#work.getPolicy(branch.projectId)?.updatedAt !== policy.updatedAt ||
+      job.githubRepoFullName !== policy.repoFullName ||
+      !approval ||
+      approval.status !== "approved" ||
+      job.status !== "approved" ||
+      grant.approval_id !== approval.id ||
+      grant.branch_id !== branch.id ||
+      branch.jobId !== job.id ||
+      branch.projectId !== job.projectId ||
+      branch.repoFullName !== policy.repoFullName ||
+      policy.strategy !== grant.strategy ||
+      !usesTaskBranch(policy.strategy) ||
+      this.#work.currentBranch(job.id)?.id !== branch.id
+    )
+      throw new Error("A publicação não possui autorização válida para esta tarefa e política.");
+    return grant;
+  }
+
   retryTaskPublish(jobId: string): JobDetail {
     const job = this.#requireJob(jobId);
     const branch = this.#work.currentBranch(jobId);
-    if (job.status !== "approved" || !branch || job.githubPublishStatus === "publishing") {
+    if (job.status !== "approved" || !branch || job.githubPublishStatus !== "failed") {
       throw new Error("Não há publicação pendente para tentar de novo.");
     }
+    const policy = job.projectId ? this.#work.getPolicy(job.projectId) : null;
+    if (!policy) throw new Error("Política Git ausente.");
+    this.#grant(job, branch, policy);
     this.db.updateJob(jobId, { githubPublishStatus: "publishing", githubPublishSummary: null, updatedAt: this.#now() });
     this.#emit({ type: "job-updated", jobId });
     this.#launchTaskPublish(jobId, null);
     return this.getJob(jobId);
   }
 
+  async #checkDestination(path: string, policy: ProjectGitPolicy) {
+    const [fetchUrl, pushUrl] = await Promise.all([
+      git(path, ["remote", "get-url", "--all", "origin"]),
+      git(path, ["remote", "get-url", "--push", "--all", "origin"]),
+    ]);
+    if (
+      fetchUrl.code !== 0 ||
+      pushUrl.code !== 0 ||
+      !fetchUrl.stdout.trim() ||
+      fetchUrl.stdout.trim() !== pushUrl.stdout.trim() ||
+      fetchUrl.stdout.trim().includes("\n") ||
+      (await inspectRepository(path)).remoteUrl !== policy.remoteUrl
+    )
+      throw new Error("O destino do push diverge do remoto confirmado.");
+  }
   async #runTaskPublish(jobId: string, note: string | null): Promise<void> {
     const job = this.db.getJobSummary(jobId);
     const policy = job?.projectId ? this.#work.getPolicy(job.projectId) : null;
     const branch = this.#work.currentBranch(jobId);
-    if (!job?.projectPath || !policy || !branch) return;
     try {
+      if (!job?.projectPath || !policy || !branch) throw new Error("A configuração da publicação mudou.");
+      const grant = this.#grant(job, branch, policy);
+      const inspection = await inspectRepository(job.projectPath);
+      if (inspection.remoteUrl !== policy.remoteUrl || inspection.repoFullName !== branch.repoFullName)
+        throw new Error("O destino da publicação mudou.");
+      const previous = this.#work.pullRequestForBranch(branch.id);
+      await this.#checkDestination(job.projectPath, policy);
+      if (previous) {
+        const remote = await this.#github.get("repos/" + previous.repoFullName + "/pulls/" + previous.number);
+        if (
+          previous.repoFullName !== branch.repoFullName ||
+          previous.jobId !== jobId ||
+          verifyPull(remote, previous.repoFullName, branch.branch, branch.baseBranch, previous.number).state !== "open"
+        )
+          throw new Error("O PR desta tarefa não está mais aberto.");
+      }
       const workdir = await this.#ensureWorktree(branch, job.projectPath);
       const request = this.#requestContext(job);
-      const approval = this.db.listApprovals(jobId).at(-1);
+      const approval = this.db.listApprovals(jobId)[0];
       const ticket = branch.ticketRef;
       const title = `${ticket ? `[${ticket}] ` : ""}${branch.taskTitle}`.slice(0, 200);
       const changedPaths = [...new Set(request.changedFiles.map((file) => file.filePath))];
@@ -3377,7 +3768,29 @@ export class JobService {
           .trim(),
         [workdir, job.projectPath],
       );
+      if (
+        typeof grant.revision === "string" &&
+        ((await headSha(workdir)) !== grant.revision || (await statusPorcelain(workdir)).length)
+      )
+        throw new Error("O conteúdo mudou desde a tentativa anterior. Solicite nova aprovação.");
+      const reviewed = this.db.db
+        .prepare("SELECT * FROM job_reviewed_trees WHERE approval_id=? AND branch_id=?")
+        .get(String(grant.approval_id), branch.id);
+      const head = await headSha(workdir);
+      if (!reviewed || !head || reviewed.tree_sha !== (await publicationTree(workdir)))
+        throw new Error("Conteúdo diferente da entrega aprovada. Faça nova revisão.");
+      if (
+        head !== reviewed.parent_sha &&
+        grant.revision !== head &&
+        ((await git(workdir, ["rev-parse", "HEAD^"])).stdout.trim() !== reviewed.parent_sha ||
+          (await git(workdir, ["rev-parse", "HEAD^{tree}"])).stdout.trim() !== reviewed.tree_sha)
+      )
+        throw new Error("Histórico diferente do aprovado.");
+      await this.#verifyWorktree(job.projectPath, branch, workdir);
+      this.#grant(this.#requireJob(jobId), branch, policy);
       const commit = await commitAll(workdir, message);
+      if ((await git(workdir, ["rev-parse", "HEAD^{tree}"])).stdout.trim() !== reviewed.tree_sha)
+        throw new Error("O commit diverge do conteúdo aprovado. Envio bloqueado.");
       if (commit.skippedSecretFiles.length > 0) {
         this.#notice(
           jobId,
@@ -3389,8 +3802,11 @@ export class JobService {
       }
       const sha = commit.sha ?? (await headSha(workdir));
       const ahead = await git(workdir, ["rev-list", "--count", `${branch.baseRef}..HEAD`]);
-      if (ahead.code === 0 && ahead.stdout.trim() === "0")
-        throw new Error("Não há alterações para publicar nesta branch.");
+      if (!sha || ahead.code !== 0) throw new Error("Não foi possível confirmar os commits da tarefa.");
+      this.db.db
+        .prepare("UPDATE job_publish_grants SET revision=? WHERE job_id=? AND branch_id=?")
+        .run(sha, jobId, branch.id);
+      if (ahead.stdout.trim() === "0") throw new Error("Não há alterações para publicar nesta branch.");
       const protectedBranches = [
         ...new Set(
           [
@@ -3412,7 +3828,20 @@ export class JobService {
           : "Sem novos arquivos para commit; enviando os commits existentes.",
       );
       this.#emit({ type: "job-updated", jobId });
-      await pushTaskBranch(workdir, branch.branch, protectedBranches);
+      const remoteHead = await git(workdir, ["ls-remote", "--heads", "origin", "refs/heads/" + branch.branch]);
+      if (remoteHead.code !== 0) throw new Error("Não foi possível verificar o estado da branch no remoto.");
+      this.#grant(this.#requireJob(jobId), branch, policy);
+      await this.#verifyWorktree(job.projectPath, branch, workdir);
+      if ((await headSha(workdir)) !== sha) throw new Error("O commit mudou durante a publicação.");
+      const remoteSha = remoteHead.stdout.trim().split(/\s+/)[0];
+      if (remoteSha !== sha) {
+        if ((remoteSha || null) !== (branch.lastCommitSha ?? null))
+          throw new Error("A branch remota mudou desde o último envio. Revise a tarefa.");
+        await this.#checkDestination(workdir, policy);
+        this.#grant(this.#requireJob(jobId), branch, policy);
+        await pushTaskBranch(workdir, branch.branch, protectedBranches, sha);
+      }
+      this.#grant(this.#requireJob(jobId), branch, policy);
       const now = this.#now();
       let summary = `Branch ${branch.branch} publicada.`;
       let prUrl: string | null = null;
@@ -3420,7 +3849,9 @@ export class JobService {
         const repoName = policy.repoFullName ?? job.githubRepoFullName;
         if (!repoName) throw new Error("Repositório GitHub não identificado para abrir o pull request.");
         const current = this.#work.pullRequestForBranch(branch.id);
-        if (current && current.status !== "merged" && current.status !== "closed") {
+        if (current && (current.status === "merged" || current.status === "closed"))
+          throw new Error("PR encerrado durante a publicação.");
+        if (current) {
           summary = `Novos commits enviados ao pull request #${current.number}.`;
           prUrl = current.url;
         } else {
@@ -3432,7 +3863,7 @@ export class JobService {
             job,
           );
           const created =
-            (await findOpenPullRequest(this.#github, repoName, branch.branch)) ??
+            (await findOpenPullRequest(this.#github, repoName, branch.branch, branch.baseBranch)) ??
             (await createPullRequest(this.#github, {
               fullName: repoName,
               head: branch.branch,
@@ -3574,6 +4005,7 @@ export class JobService {
           pull.number,
           viewer,
           pull.createdAt,
+          pull,
         );
         this.#applyPullSnapshot(pull, snapshot);
         this.#prIntervalMs = PR_SYNC_INTERVAL_MS;
@@ -3593,13 +4025,20 @@ export class JobService {
 
   #applyPullSnapshot(pull: JobPullRequest, snapshot: PullRequestSnapshot): void {
     const now = this.#now();
-    const latestFeedback = snapshot.feedback.at(-1)?.id ?? "";
-    const key = `${snapshot.status}|${latestFeedback}|${snapshot.checks.failed}`;
+    if (snapshot.partial && snapshot.status !== "merged" && snapshot.status !== "closed") {
+      this.#work.savePullRequest({ ...pull, syncError: snapshot.partial }, now);
+      this.#emit({ type: "job-updated", jobId: pull.jobId });
+      return;
+    }
+    const key = createHash("sha256")
+      .update(JSON.stringify([snapshot.status, snapshot.feedback.map((f) => [f.id, f.body]), snapshot.checks.failed]))
+      .digest("hex");
     const changed = key !== pull.notifiedKey;
     const celebrate = snapshot.status === "merged" && !pull.celebratedAt;
     const notice = changed ? pullNotice(pull, snapshot, celebrate) : null;
     const branch = this.#work.getBranch(pull.branchId);
     const job = this.db.getJobSummary(pull.jobId);
+    const isCurrent = this.#work.currentBranch(pull.jobId)?.id === pull.branchId;
     this.db.transaction(() => {
       this.#work.savePullRequest(
         {
@@ -3610,7 +4049,7 @@ export class JobService {
           checks: snapshot.checks,
           feedback: snapshot.feedback,
           lastSyncedAt: now,
-          syncError: null,
+          syncError: snapshot.partial ?? null,
           notifiedKey: key,
           celebratedAt: snapshot.status === "merged" ? (pull.celebratedAt ?? now) : pull.celebratedAt,
         },
@@ -3630,7 +4069,7 @@ export class JobService {
       if (branch && (snapshot.status === "merged" || snapshot.status === "closed")) {
         this.#work.setBranchState(branch.id, snapshot.status === "merged" ? "merged" : "closed", now);
         this.#work.releaseBranch(branch.id);
-        if (job && job.status === "approved") {
+        if (job && job.status === "approved" && isCurrent) {
           this.db.updateJob(job.id, { status: "completed", completedAt: job.completedAt ?? now, updatedAt: now });
         }
       }
@@ -3650,24 +4089,65 @@ export class JobService {
 
   async #dropCleanWorktree(repo: string, branch: JobTaskBranch): Promise<void> {
     if (!branch.worktreePath || !existsSync(branch.worktreePath)) return;
-    if ((await statusPorcelain(branch.worktreePath)).length > 0) return;
-    await removeWorktree(repo, branch.worktreePath).catch(() => undefined);
+    try {
+      await this.#verifyWorktree(repo, branch, branch.worktreePath);
+      if ((await statusPorcelain(branch.worktreePath)).length > 0) return;
+    } catch {
+      return;
+    }
+    try {
+      await removeWorktree(repo, branch.worktreePath);
+    } catch {
+      return;
+    }
     this.#work.setBranchWorktree(branch.id, null, this.#now());
   }
 
-  resolvePullRequestFeedback(jobId: string): JobDetail {
+  async resolvePullRequestFeedback({
+    jobId,
+    pullId,
+  }: import("@openbot/contracts/ipc-job-work").ResolvePullInput): Promise<JobDetail> {
     const job = this.#requireJob(jobId);
-    if (job.status !== "approved" && job.status !== "completed") {
+    if (
+      job.githubPublishStatus === "publishing" ||
+      this.#work.getFlow(jobId) ||
+      (job.status !== "approved" && job.status !== "completed")
+    ) {
       throw new Error("Termine a etapa atual antes de resolver o feedback do pull request.");
     }
     const pull = this.#work
       .listPullRequests(jobId)
-      .filter((item) => item.status !== "merged" && item.status !== "closed")
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+      .find((item) => item.id === pullId && item.status !== "merged" && item.status !== "closed");
     if (!pull) throw new Error("Não há pull request aberto com feedback neste trabalho.");
     const branch = this.#work.getBranch(pull.branchId);
-    if (!branch || branch.state === "merged" || branch.state === "closed")
+    if (
+      !branch ||
+      branch.jobId !== jobId ||
+      branch.projectId !== job.projectId ||
+      branch.branch !== pull.headBranch ||
+      branch.repoFullName !== pull.repoFullName ||
+      branch.state === "merged" ||
+      branch.state === "closed"
+    )
       throw new Error("A branch deste pull request já foi encerrada.");
+    const policy = job.projectId ? this.#work.getPolicy(job.projectId) : null;
+    if (
+      !policy ||
+      policy.strategy !== "branch_pr" ||
+      policy.repoFullName !== pull.repoFullName ||
+      branch.baseBranch !== pull.baseBranch ||
+      pull.syncError
+    )
+      throw new Error("Confira a política Git e sincronize o PR antes de continuar.");
+    const remote = await this.#github.get("repos/" + pull.repoFullName + "/pulls/" + pull.number);
+    if (
+      verifyPull(remote, pull.repoFullName, branch.branch, branch.baseBranch, pull.number).state !== "open" ||
+      this.#requireJob(jobId).updatedAt !== job.updatedAt ||
+      this.#work.getFlow(jobId) ||
+      this.#work.getBranch(branch.id)?.state !== branch.state ||
+      this.#work.getPolicy(branch.projectId)?.updatedAt !== policy.updatedAt
+    )
+      throw new Error("O PR ou a manutenção mudou. Sincronize antes de corrigir.");
     const since = branch.updatedAt;
     const items = pull.feedback.filter((item) => item.createdAt >= since);
     const pending = items.length > 0 ? items : pull.feedback;

@@ -6,6 +6,16 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.93.1",
+    date: "21/12/2026",
+    items: [
+      "Isolamento real de leitura e escrita no Windows (AppContainer) para Antigravity, Claude Code e GPT Codex nas etapas protegidas, sem mexer nas permissões das suas pastas pessoais.",
+      "Botão Auditar sempre acessível no cabeçalho da manutenção, inclusive sem tarefa ativa, com comparação de achados na reauditoria e suporte a alterações locais e arquivos novos.",
+      "Identidade independente entre tarefas, branches e pull requests: feedbacks voltam para o mesmo PR, o merge de um PR antigo não fecha tarefas novas e publicações interrompidas retomam sem duplicar.",
+      "Memória técnica preservada após arquivar o Onboarding, detecção de alterações locais sem commit e sincronização paginada do GitHub com proteção contra limites da API.",
+    ],
+  },
+  {
     version: "0.93.0",
     date: "21/12/2026",
     items: [

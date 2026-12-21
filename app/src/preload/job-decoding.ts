@@ -228,3 +228,15 @@ export function decodeLaunchJobDeliverableResult(value: unknown): LaunchJobDeliv
   }
   return { outcome, message: record.message, url: record.url };
 }
+
+export function decodeAuditEligibility(value: unknown): import("@openbot/contracts/ipc-job-work").AuditEligibility {
+  const data = requireRecord(value, "AuditEligibility");
+  if (
+    typeof data.project !== "boolean" ||
+    typeof data.available !== "boolean" ||
+    typeof data.reason !== "string" ||
+    ![data.commits, data.local, data.untracked].every(Number.isSafeInteger)
+  )
+    throw new Error("Invalid audit eligibility");
+  return validatedPayload<import("@openbot/contracts/ipc-job-work").AuditEligibility>(value);
+}

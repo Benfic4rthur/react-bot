@@ -3036,7 +3036,9 @@ export class ProviderRuntime implements ProviderPort {
   #ownProcessFor(agent: AgentSummary): OwnProcess | null {
     const provider = providerForAgent(agent);
     const confined =
-      workspaceAccessEnforced(agent) && agentProviderDescriptor(provider).workspaceEnforcement === "confined-process";
+      workspaceAccessEnforced(agent) &&
+      (agentProviderDescriptor(provider).workspaceEnforcement === "confined-process" ||
+        (process.platform === "win32" && provider === "codex"));
     const account = this.#providerAccounts?.account(provider, agent.providerAccountId) ?? null;
     if (!confined && !account) return null;
     return {

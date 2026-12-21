@@ -83,7 +83,7 @@ import { JobDeliverableCard } from "./JobDeliverableCard";
 import { JobModeToggle } from "./JobModeToggle";
 import { JobOnboardingForm, type JobWorkRunner } from "./JobOnboardingForm";
 import { JobUsageSummaryCard, usageTaskScopes } from "./JobUsageSummaryCard";
-import { JobWorkPanel } from "./JobWorkPanel";
+import { AuditMenu, JobWorkPanel } from "./JobWorkPanel";
 import { MarkdownMessage } from "./MarkdownMessage";
 import { PreviewPanel } from "./PreviewPanel";
 import { RenameJobDialog } from "./RenameJobDialog";
@@ -708,6 +708,18 @@ export function JobWorkspacePage({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {job.jobKind === "maintenance" && !isPreStart && (
+            <>
+              <button
+                type="button"
+                className="rounded-lg border border-white/10 px-3 py-2 text-xs"
+                onClick={() => document.getElementById("job-work")?.scrollIntoView({ block: "start" })}
+              >
+                {detail.work?.policy ? "Projeto e Git" : "Configurar Git"}
+              </button>
+              <AuditMenu detail={detail} busy={busy} onRun={onWorkAction} />
+            </>
+          )}
           {onInstallUpdate && <UpdateHeaderControl updateState={updateState} onInstallUpdate={onInstallUpdate} />}
 
           <button
@@ -747,7 +759,7 @@ export function JobWorkspacePage({
             </button>
           )}
 
-          {isInterrupted && (
+          {(isInterrupted || (job.status === "cancelled" && job.jobKind === "onboarding")) && (
             <button
               type="button"
               onClick={onResume}
@@ -755,7 +767,7 @@ export function JobWorkspacePage({
               className="inline-flex items-center gap-1.5 rounded-lg bg-orange-400 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-orange-300 disabled:opacity-50"
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              Retomar de onde parou
+              {job.status === "cancelled" ? "Reiniciar Onboarding" : "Retomar de onde parou"}
             </button>
           )}
 
@@ -1469,28 +1481,34 @@ export function JobWorkspacePage({
                       }`}
                     >
                       <Check className="h-4 w-4" />
-                      {job.githubRepoFullName ? "Aprovar apenas localmente" : "Aprovar resultado"}
+                      {job.githubRepoFullName &&
+                      (job.jobKind !== "maintenance" || detail.work?.policy) &&
+                      detail.work?.policy?.strategy !== "local_only"
+                        ? "Aprovar apenas localmente"
+                        : "Aprovar resultado"}
                     </button>
-                    {job.githubRepoFullName && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => {
-                          onDecideApproval({
-                            approved: true,
-                            note: approvalNote.trim() || undefined,
-                            publishToGitHub: true,
-                            githubRepoFullName: job.githubRepoFullName,
-                            githubRepoPrivate: job.githubRepoPrivate,
-                          });
-                          setApprovalNote("");
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#f3f4f6] px-4 py-2 text-xs font-semibold text-[#111214] hover:bg-white disabled:opacity-50"
-                      >
-                        <Upload className="h-4 w-4" />
-                        Aprovar e subir no GitHub
-                      </button>
-                    )}
+                    {job.githubRepoFullName &&
+                      (job.jobKind !== "maintenance" || detail.work?.policy) &&
+                      detail.work?.policy?.strategy !== "local_only" && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            onDecideApproval({
+                              approved: true,
+                              note: approvalNote.trim() || undefined,
+                              publishToGitHub: true,
+                              githubRepoFullName: job.githubRepoFullName,
+                              githubRepoPrivate: job.githubRepoPrivate,
+                            });
+                            setApprovalNote("");
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#f3f4f6] px-4 py-2 text-xs font-semibold text-[#111214] hover:bg-white disabled:opacity-50"
+                        >
+                          <Upload className="h-4 w-4" />
+                          Aprovar e subir no GitHub
+                        </button>
+                      )}
                   </div>
                 </section>
               )}

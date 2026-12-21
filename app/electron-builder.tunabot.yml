@@ -43,6 +43,8 @@ asarUnpack:
 extraResources:
   - from: out-react/TunaBotUpdate.exe
     to: TunaBotUpdate.exe
+  - from: out-react/TunaBotConfine.exe
+    to: TunaBotConfine.exe
   - from: resources/managed-skills
     to: managed-skills
   - from: resources/plugin-catalog

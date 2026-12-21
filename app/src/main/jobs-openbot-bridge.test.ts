@@ -67,8 +67,9 @@ function createFakeEnvironment(options?: {
     provider?: string;
     model?: string;
     reasoningEffort?: string;
+    workspaceOnly?: boolean;
   }> = [];
-  const updatedInputs: Array<{ agentId: string; model?: string; reasoningEffort?: string }> = [];
+  const updatedInputs: Array<{ agentId: string; model?: string; reasoningEffort?: string; access?: string }> = [];
 
   const models: AgentModelOption[] = [
     {
@@ -207,6 +208,8 @@ function createFakeEnvironment(options?: {
         avatarSeed: input.avatarSeed,
         avatarHue: null,
         avatarUrl: null,
+        ...(input.workspaceOnly ? { access: "workspace" as const } : {}),
+        additionalFolders: [],
       } satisfies AgentSummary;
       agents.push(summary);
       messagesByAgent.set(id, []);
@@ -221,6 +224,7 @@ function createFakeEnvironment(options?: {
         if (input.reasoningEffort) {
           existing.reasoningEffort = input.reasoningEffort;
         }
+        if (input.access) existing.access = input.access;
       }
       if (!existing) throw new Error(`Unknown agent ${input.agentId}`);
       return Effect.succeed(existing);
@@ -352,6 +356,12 @@ function createFakeEnvironment(options?: {
           list: { workspace: path, shared: path, folders: [], excluded: [] },
         };
       }
+      const targetAgent = agents.find((entry) => entry.id === agentId);
+      if (targetAgent) {
+        const nextFolders = [...(targetAgent.additionalFolders ?? [])];
+        if (!nextFolders.includes(path)) nextFolders.push(path);
+        targetAgent.additionalFolders = nextFolders;
+      }
       return {
         outcome: "added" as const,
         path,
@@ -375,6 +385,80 @@ function createFakeEnvironment(options?: {
 }
 
 describe("createOpenBotLiveBridge", () => {
+  it.runIf(process.platform === "win32")(
+    "blocks Antigravity and Claude when TunaBotConfine.exe is unavailable on Windows",
+    async () => {
+      const previous = process.env.TUNABOT_CONFINE_HELPER;
+      process.env.TUNABOT_CONFINE_HELPER = "C:\\__missing_tunabot_confine__\\TunaBotConfine.exe";
+      try {
+        const { service, folders, callOrder, sentPrompts } = createFakeEnvironment();
+        const bridge = createOpenBotLiveBridge(service, folders);
+        await expect(
+          bridge.runIsolatedProviderTurn({
+            jobId: "job_test",
+            role: "review",
+            providerId: "antigravity",
+            projectName: "Demo",
+            projectPath: "C:\\demo",
+            protectedWorkspace: true,
+            prompt: "Revisão",
+            signal: new AbortController().signal,
+          }),
+        ).rejects.toThrow(/TunaBotConfine\.exe/u);
+        await expect(
+          bridge.runIsolatedProviderTurn({
+            jobId: "job_test",
+            role: "implement",
+            providerId: "claude",
+            projectName: "Demo",
+            projectPath: "C:\\demo",
+            protectedWorkspace: true,
+            prompt: "Implementação",
+            signal: new AbortController().signal,
+          }),
+        ).rejects.toThrow(/TunaBotConfine\.exe/u);
+        await expect(
+          bridge.runIsolatedProviderTurn({
+            jobId: "job_test",
+            role: "plan",
+            providerId: "codex",
+            projectName: "Demo",
+            projectPath: "C:\\demo",
+            protectedWorkspace: true,
+            prompt: "Planejamento",
+            signal: new AbortController().signal,
+          }),
+        ).rejects.toThrow(/TunaBotConfine\.exe/u);
+        expect(sentPrompts).toEqual([]);
+        expect(callOrder).toEqual([]);
+      } finally {
+        if (previous === undefined) delete process.env.TUNABOT_CONFINE_HELPER;
+        else process.env.TUNABOT_CONFINE_HELPER = previous;
+      }
+    },
+  );
+
+  it.runIf(process.platform === "win32")(
+    "allows Antigravity with workspace access when TunaBotConfine.exe is available on Windows",
+    async () => {
+      const { service, folders, updatedInputs, sentPrompts } = createFakeEnvironment();
+      const bridge = createOpenBotLiveBridge(service, folders);
+      const result = await bridge.runIsolatedProviderTurn({
+        jobId: "job_test_confined",
+        role: "review",
+        providerId: "antigravity",
+        projectName: "Demo",
+        projectPath: "C:\\demo",
+        protectedWorkspace: true,
+        prompt: "Revisão isolada",
+        signal: new AbortController().signal,
+      });
+      expect(result.agentId).toBe("agent_1");
+      expect(updatedInputs[0]?.access).toBe("workspace");
+      expect(sentPrompts).toEqual([{ agentId: "agent_1", text: "Revisão isolada" }]);
+    },
+  );
+
   it("creates an agent profile, binds the folder first, and sends the prompt without empty initialMessage", async () => {
     const { service, folders, callOrder, sentPrompts } = createFakeEnvironment();
     const bridge = createOpenBotLiveBridge(service, folders);

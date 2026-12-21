@@ -265,7 +265,17 @@ export interface StartOnboardingInput {
   aiPolicyConfirmed: boolean;
 }
 
+export interface ResolvePullInput {
+  jobId: string;
+  pullId: string;
+}
+export function parseResolvePullInput(value: unknown): ResolvePullInput {
+  const input = record(value, "ResolvePullInput");
+  return { jobId: text(input.jobId, "jobId"), pullId: text(input.pullId, "pullId") };
+}
 export interface SetProjectGitPolicyInput {
+  ownership?: ProjectOwnership;
+  aiPolicyConfirmed?: boolean;
   jobId: string;
   strategy: ProjectGitStrategy;
   baseBranch: string | null;
@@ -334,6 +344,8 @@ export function parseStartOnboardingInput(value: unknown): StartOnboardingInput 
 export function parseSetProjectGitPolicyInput(value: unknown): SetProjectGitPolicyInput {
   const input = record(value, "SetProjectGitPolicyInput");
   return {
+    ...(input.ownership === undefined ? {} : { ownership: oneOf(input.ownership, PROJECT_OWNERSHIPS, "ownership") }),
+    aiPolicyConfirmed: input.aiPolicyConfirmed === true,
     jobId: text(input.jobId, "jobId"),
     strategy: oneOf(input.strategy, PROJECT_GIT_STRATEGIES, "strategy"),
     baseBranch: optionalText(input.baseBranch, "baseBranch"),
@@ -357,4 +369,13 @@ export function parseFixAuditFindingsInput(value: unknown): FixAuditFindingsInpu
     findingIds: input.findingIds.map((id) => text(id, "findingId")),
     ...(note ? { note } : {}),
   };
+}
+
+export interface AuditEligibility {
+  project: boolean;
+  available: boolean;
+  commits: number;
+  local: number;
+  untracked: number;
+  reason: string;
 }

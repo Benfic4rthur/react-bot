@@ -93,10 +93,11 @@ export interface JobsApi {
   startOnboarding?(input: StartOnboardingInput): Promise<JobDetail>;
   openMaintenanceFromOnboarding?(jobId: string): Promise<JobDetail>;
   setProjectGitPolicy?(input: SetProjectGitPolicyInput): Promise<JobDetail>;
+  auditEligibility?(jobId: string): Promise<import("@openbot/contracts/ipc-job-work").AuditEligibility>;
   startAudit?(input: StartJobAuditInput): Promise<JobDetail>;
   cancelAudit?(jobId: string): Promise<JobDetail>;
   fixAuditFindings?(input: FixAuditFindingsInput): Promise<JobDetail>;
-  resolvePullRequestFeedback?(jobId: string): Promise<JobDetail>;
+  resolvePullRequestFeedback?(input: import("@openbot/contracts/ipc-job-work").ResolvePullInput): Promise<JobDetail>;
   syncPullRequests?(jobId?: string): Promise<JobDetail | null>;
   refreshProjectKnowledge?(jobId: string): Promise<JobDetail>;
   retryTaskPublish?(jobId: string): Promise<JobDetail>;

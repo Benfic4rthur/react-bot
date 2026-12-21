@@ -138,9 +138,7 @@ export function createTrayPopup(options: {
       next();
     },
     notify(alert: TrayAlert) {
-      queue.pending.set(alert.id, alert);
-      queue.unread.set(alert.id, alert);
-      options.changed();
+      queue.notify(alert);
       next();
     },
     update(id: string, job: JobSummary | null) {

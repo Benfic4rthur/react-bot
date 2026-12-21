@@ -114,14 +114,39 @@ export interface CreatedPullRequest {
   url: string;
 }
 
+export function verifyPull(data: unknown, fullName: string, head: string, base: string, number?: number) {
+  if (
+    !isDynamicRecord(data) ||
+    typeof data.number !== "number" ||
+    (number !== undefined && data.number !== number) ||
+    !isDynamicRecord(data.head) ||
+    data.head.ref !== head ||
+    !isDynamicRecord(data.base) ||
+    data.base.ref !== base ||
+    !isDynamicRecord(data.base.repo) ||
+    field(data.base.repo, "full_name").toLowerCase() !== fullName.toLowerCase() ||
+    (!(data.head.repo === null && data.state === "closed") &&
+      (!isDynamicRecord(data.head.repo) ||
+        field(data.head.repo, "full_name").toLowerCase() !== fullName.toLowerCase())) ||
+    (data.state !== "open" && data.state !== "closed")
+  )
+    throw new GitHubApiError("A identidade ou o estado do PR não corresponde à tarefa.", false);
+  return data;
+}
 export async function findOpenPullRequest(
   api: JobGitHubApi,
   fullName: string,
   branch: string,
+  base: string,
 ): Promise<CreatedPullRequest | null> {
   const owner = fullName.split("/")[0] ?? "";
-  const pulls = await api.get(`repos/${fullName}/pulls?state=open&head=${encodeURIComponent(`${owner}:${branch}`)}`);
-  const found = list(pulls)[0];
+  const pulls = await api.get(`repos/${fullName}/pulls?state=all&head=${encodeURIComponent(`${owner}:${branch}`)}`);
+  if (!Array.isArray(pulls) || pulls.length > 1)
+    throw new GitHubApiError("Não foi possível confirmar um único PR da tarefa.", false);
+  if (!pulls.length) return null;
+  const found = verifyPull(pulls[0], fullName, branch, base);
+  if (found.state !== "open")
+    throw new GitHubApiError("O PR desta branch já foi encerrado. Sincronize antes de continuar.", false);
   return found && typeof found.number === "number" ? { number: found.number, url: field(found, "html_url") } : null;
 }
 
@@ -139,6 +164,7 @@ export async function createPullRequest(
   if (!isDynamicRecord(created) || typeof created.number !== "number") {
     throw new GitHubApiError("O GitHub não confirmou a criação do pull request.", false);
   }
+  verifyPull(created, input.fullName, input.head, input.base);
   return { number: created.number, url: field(created, "html_url") };
 }
 
@@ -149,6 +175,7 @@ export interface PullRequestSnapshot {
   checks: JobPullRequestChecks;
   feedback: JobPullRequestFeedbackItem[];
   headSha: string;
+  partial?: string;
 }
 
 const FEEDBACK_LIMIT = 40;
@@ -160,17 +187,58 @@ export async function pullRequestSnapshot(
   number: number,
   viewer: string | null,
   since: string,
+  identity?: { headBranch: string; baseBranch: string },
 ): Promise<PullRequestSnapshot> {
   const pull = await api.get(`repos/${fullName}/pulls/${number}`);
   if (!isDynamicRecord(pull)) throw new GitHubApiError("Pull request não encontrado.", false);
+  if (identity) verifyPull(pull, fullName, identity.headBranch, identity.baseBranch, number);
   const head = isDynamicRecord(pull.head) ? pull.head : {};
   const headSha = field(head, "sha");
-  const [reviews, inline, comments, checkRuns] = await Promise.all([
-    api.get(`repos/${fullName}/pulls/${number}/reviews?per_page=100`),
-    api.get(`repos/${fullName}/pulls/${number}/comments?per_page=100`),
-    api.get(`repos/${fullName}/issues/${number}/comments?per_page=100`),
-    headSha ? api.get(`repos/${fullName}/commits/${headSha}/check-runs?per_page=100`) : Promise.resolve(null),
+  const terminal = pull.merged === true || field(pull, "state") === "closed";
+  const warnings: string[] = [];
+  async function pages(path: string, fieldName?: string) {
+    const result: DynamicRecord[] = [];
+    try {
+      for (let page = 1; ; page++) {
+        const response = await api.get("repos/" + fullName + "/" + path + "?per_page=100&page=" + page);
+        const records = fieldName && isDynamicRecord(response) ? response[fieldName] : response;
+        if (!Array.isArray(records)) throw new Error("Resposta incompleta do GitHub");
+        const rows = list(records);
+        if (rows.length !== records.length) throw new Error("Dados incompletos");
+        if (page > 1 && rows.length && rows[0]?.id === result.at(-100)?.id) throw new Error("Página repetida");
+        result.push(...rows);
+        if (records.length < 100) break;
+      }
+    } catch (error) {
+      if (error instanceof GitHubApiError && error.rateLimited && !terminal) throw error;
+      warnings.push(path);
+    }
+    return result;
+  }
+  const [reviews, inline, comments, checksList, statuses] = await Promise.all([
+    pages("pulls/" + number + "/reviews"),
+    pages("pulls/" + number + "/comments"),
+    pages("issues/" + number + "/comments"),
+    headSha ? pages("commits/" + headSha + "/check-runs", "check_runs") : [],
+    headSha ? pages("commits/" + headSha + "/statuses") : [],
   ]);
+  const runs: DynamicRecord[] = [...checksList];
+  const contexts = new Set<string>();
+  for (const status of statuses) {
+    const context = field(status, "context");
+    if (contexts.has(context)) continue;
+    contexts.add(context);
+    const state = field(status, "state");
+    runs.push({
+      ...status,
+      id: "status-" + String(status.id),
+      name: context,
+      html_url: field(status, "target_url"),
+      completed_at: field(status, "updated_at"),
+      status: state === "pending" ? "in_progress" : "completed",
+      conclusion: state === "error" ? "failure" : state,
+    });
+  }
   const notMine = (record: DynamicRecord) => !viewer || login(record).toLowerCase() !== viewer.toLowerCase();
   const recent = (date: string) => !since || date >= since;
 
@@ -182,9 +250,11 @@ export async function pullRequestSnapshot(
     }
   }
   const states = [...latestByReviewer.values()];
-  const runs = isDynamicRecord(checkRuns) ? list(checkRuns.check_runs) : [];
+
   const failedRuns = runs.filter((run) =>
-    ["failure", "timed_out", "cancelled", "action_required", "startup_failure"].includes(field(run, "conclusion")),
+    ["failure", "timed_out", "cancelled", "action_required", "startup_failure", "stale"].includes(
+      field(run, "conclusion"),
+    ),
   );
   const checks: JobPullRequestChecks = {
     failed: failedRuns.length,
@@ -206,7 +276,7 @@ export async function pullRequestSnapshot(
         createdAt: field(review, "submitted_at"),
       })),
     ...list(inline)
-      .filter((comment) => notMine(comment) && recent(field(comment, "created_at")))
+      .filter((comment) => notMine(comment) && field(comment, "body").trim() && recent(field(comment, "created_at")))
       .map((comment) => ({
         id: `inline-${String(comment.id)}`,
         kind: "inline" as const,
@@ -224,7 +294,11 @@ export async function pullRequestSnapshot(
       })),
     ...list(comments)
       .filter(
-        (comment) => notMine(comment) && recent(field(comment, "created_at")) && !/\[bot\]$/u.test(login(comment)),
+        (comment) =>
+          notMine(comment) &&
+          field(comment, "body").trim() &&
+          recent(field(comment, "created_at")) &&
+          !/\[bot\]$/u.test(login(comment)),
       )
       .map((comment) => ({
         id: `comment-${String(comment.id)}`,
@@ -246,9 +320,7 @@ export async function pullRequestSnapshot(
       url: field(run, "html_url") || field(run, "details_url") || null,
       createdAt: field(run, "completed_at") || field(run, "started_at"),
     })),
-  ]
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-    .slice(-FEEDBACK_LIMIT);
+  ].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 
   let status: JobPullRequestStatus;
   if (pull.merged === true || field(pull, "merged_at")) status = "merged";
@@ -258,5 +330,13 @@ export async function pullRequestSnapshot(
   else if (states.includes("APPROVED")) status = "approved";
   else status = "awaiting_review";
 
-  return { status, title: field(pull, "title"), url: field(pull, "html_url"), checks, feedback, headSha };
+  return {
+    status,
+    title: field(pull, "title"),
+    url: field(pull, "html_url"),
+    checks,
+    feedback: [...new Map(feedback.map((item) => [item.id, item])).values()].slice(-FEEDBACK_LIMIT),
+    headSha,
+    ...(warnings.length ? { partial: "Sincronização incompleta: " + warnings.join(", ") } : {}),
+  };
 }

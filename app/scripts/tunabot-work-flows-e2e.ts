@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { JobDetail } from "@openbot/contracts/ipc-jobs";
@@ -88,12 +88,10 @@ class MockGitHub implements JobGitHubApi {
       return { full_name: repo[1], private: true, default_branch: "main", owner, permissions: { push: true } };
     }
     if (/\/branches/u.test(path)) return [{ name: "main" }, { name: "feature/existing" }];
-    const list = path.match(/\/pulls\?state=open&head=([^&]+)/u);
+    const list = path.match(/\/pulls\?state=all&head=([^&]+)/u);
     if (list?.[1]) {
       const head = decodeURIComponent(list[1]).split(":")[1];
-      return this.pulls
-        .filter((pull) => pull.head === head && pull.state === "open")
-        .map((pull) => ({ number: pull.number, html_url: `https://github.test/pull/${pull.number}` }));
+      return this.pulls.filter((pull) => pull.head === head).map((pull) => this.identity(path, pull));
     }
     const pullPath = path.match(/\/pulls\/(\d+)(\/(reviews|comments))?/u);
     if (pullPath?.[1]) {
@@ -102,16 +100,14 @@ class MockGitHub implements JobGitHubApi {
       if (pullPath[3] === "reviews") return pull.reviews;
       if (pullPath[3] === "comments") return pull.inline;
       return {
-        number: pull.number,
         title: pull.title,
-        html_url: `https://github.test/pull/${pull.number}`,
-        state: pull.state,
         merged: pull.merged,
-        head: { sha: `sha${pull.number}` },
+        ...this.identity(path, pull),
       };
     }
     const issue = path.match(/\/issues\/(\d+)\/comments/u);
     if (issue?.[1]) return this.pulls.find((item) => item.number === Number(issue[1]))?.comments ?? [];
+    if (path.includes("/statuses?")) return [];
     const runs = path.match(/\/commits\/sha(\d+)\/check-runs/u);
     if (runs?.[1]) return { check_runs: this.pulls.find((item) => item.number === Number(runs[1]))?.checks ?? [] };
     if (path.startsWith("user/repos"))
@@ -119,6 +115,16 @@ class MockGitHub implements JobGitHubApi {
     throw new Error(`unexpected GET ${path}`);
   }
 
+  identity(path: string, pull: MockPull) {
+    const repo = { full_name: path.split("/").slice(1, 3).join("/") };
+    return {
+      number: pull.number,
+      state: pull.state,
+      html_url: "https://github.test/pull/" + pull.number,
+      head: { ref: pull.head, repo, sha: "sha" + pull.number },
+      base: { ref: pull.base, repo },
+    };
+  }
   async post(path: string, body: DynamicRecord): Promise<unknown> {
     this.calls += 1;
     if (!/\/pulls$/u.test(path)) throw new Error(`unexpected POST ${path}`);
@@ -136,7 +142,9 @@ class MockGitHub implements JobGitHubApi {
       comments: [],
       checks: [],
     });
-    return { number, html_url: `https://github.test/pull/${number}` };
+    const saved = this.pulls[number - 1];
+    if (!saved) throw Error("missing PR");
+    return this.identity(path, saved);
   }
 }
 
@@ -225,8 +233,8 @@ async function main(): Promise<void> {
     JSON.stringify({ branch: info.defaultBranch, files: info.contributionFiles }),
   );
 
-  const onboarding = jobs.createJob({ jobKind: "onboarding" });
-  check("onboarding is a separate job kind", onboarding.job.jobKind === "onboarding");
+  const onboarding = jobs.createJob();
+  check("ordinary draft begins as task", onboarding.job.jobKind === "task");
   let refused = false;
   try {
     await jobs.startOnboarding({
@@ -255,6 +263,7 @@ async function main(): Promise<void> {
   });
   await jobs.waitForIdle(onboarding.job.id);
   let detail = jobs.getJob(onboarding.job.id);
+  check("form converts ordinary draft to onboarding", detail.job.jobKind === "onboarding");
   const head = sh(collab.folder, "rev-parse", "HEAD");
   check(
     "onboarding finishes with saved knowledge tied to the analyzed revision",
@@ -348,6 +357,10 @@ async function main(): Promise<void> {
   }
   check("direct push to the base branch is blocked", basePushRefused);
 
+  if (!branch?.worktreePath) throw Error("missing task folder");
+  sh(branch.worktreePath, "checkout", "--detach", "--quiet");
+  check("an altered worktree identity disables change audits", !(await jobs.auditEligibility(mid)).available);
+  sh(branch.worktreePath, "checkout", "--quiet", branch.branch);
   await jobs.startAudit({ jobId: mid, scope: "changes" });
   await jobs.waitForIdle(mid);
   detail = jobs.getJob(mid);
@@ -385,7 +398,37 @@ async function main(): Promise<void> {
     detail.job.status,
   );
 
+  let wrongRepo = false;
+  try {
+    jobs.decideApproval({ jobId: mid, approved: true, publishToGitHub: true, githubRepoFullName: "org/wrong" });
+  } catch {
+    wrongRepo = true;
+  }
+  check(
+    "approval cannot redirect a publication to another repository",
+    wrongRepo && jobs.getJob(mid).job.status === "awaiting_approval",
+  );
+  const unapproved = join(branch.worktreePath, "unexpected.txt");
+  writeFileSync(unapproved, "extra");
   jobs.decideApproval({ jobId: mid, approved: true, publishToGitHub: true });
+  await jobs.waitForIdle(mid);
+  check(
+    "post-review edits cannot be committed or pushed",
+    jobs.getJob(mid).job.githubPublishStatus === "failed" &&
+      sh(branch.worktreePath, "rev-parse", "HEAD") === branch.baseSha &&
+      github.pulls.length === 0,
+  );
+  unlinkSync(unapproved);
+  sh(collab.folder, "remote", "set-url", "--push", "origin", join(root, "wrong.git"));
+  jobs.retryTaskPublish(mid);
+  await jobs.waitForIdle(mid);
+  check(
+    "unexpected push URL rejected before commit",
+    jobs.getJob(mid).job.githubPublishStatus === "failed" &&
+      sh(branch.worktreePath, "rev-parse", "HEAD") === branch.baseSha,
+  );
+  sh(collab.folder, "config", "--unset", "remote.origin.pushurl");
+  jobs.retryTaskPublish(mid);
   await jobs.waitForIdle(mid);
   detail = jobs.getJob(mid);
   const remoteBranches = execFileSync("git", ["branch", "--list"], { cwd: collab.remote, encoding: "utf8" });
@@ -445,7 +488,7 @@ async function main(): Promise<void> {
   await jobs.syncPullRequests(mid, true);
   check("restart does not repeat the notice", notices.filter((notice) => notice.mood === "disappointed").length === 1);
 
-  jobs.resolvePullRequestFeedback(mid);
+  await jobs.resolvePullRequestFeedback({ jobId: mid, pullId: detail.work?.pullRequests[0]?.id ?? "" });
   detail = await finishPlanToApproval(jobs, mid);
   check(
     "feedback resolution reuses the same branch",
@@ -550,6 +593,75 @@ async function main(): Promise<void> {
     `${detail.job.status} ${detail.work?.audits.at(-1)?.status} ${Boolean(detail.work?.flow)}`,
   );
 
+  const third = jobs.getJob(mid).work?.branch;
+  const thirdPull = github.pulls[2];
+  if (!third || !thirdPull) throw new Error("missing third branch");
+  const thirdId = jobs.getJob(mid).work?.pullRequests.find((item) => item.number === thirdPull.number)?.id;
+  if (!thirdId) throw new Error("missing third PR");
+  thirdPull.comments.push({
+    id: 71,
+    user: { login: "team" },
+    body: "Corrigir o terceiro",
+    created_at: "2099-01-01T00:00:00Z",
+  });
+  await jobs.syncPullRequests(mid, true);
+  jobs.sendMessage({ jobId: mid, text: "Quarta tarefa independente" });
+  detail = await finishPlanToApproval(jobs, mid);
+  const fourth = detail.work?.branch;
+  check(
+    "published task always forks a new task on normal send",
+    !!fourth && fourth.id !== third.id && fourth.worktreePath !== third.worktreePath,
+  );
+  jobs.decideApproval({ jobId: mid, approved: true, publishToGitHub: true });
+  await jobs.waitForIdle(mid);
+  const fourthPull = github.pulls[3];
+  if (!fourthPull || !fourth) throw new Error("missing fourth PR");
+  const beforeCrash = sh(collab.remote, "rev-parse", fourth.branch);
+  jobs.db.updateJob(mid, { githubPublishStatus: "publishing", updatedAt: new Date().toISOString() });
+  jobs.db.db.prepare("DELETE FROM job_pull_requests WHERE branch_id=?").run(fourth.id);
+  await jobs.dispose();
+  jobs = service();
+  jobs.recoverOnBoot();
+  check("interrupted publication is retryable", jobs.getJob(mid).job.githubPublishStatus === "failed");
+  jobs.retryTaskPublish(mid);
+  await jobs.waitForIdle(mid);
+  check(
+    "restart reconciles remote commit and existing PR without duplication",
+    jobs.getJob(mid).job.githubPublishStatus === "published" &&
+      github.pulls.length === 4 &&
+      sh(collab.remote, "rev-parse", fourth.branch) === beforeCrash,
+  );
+  await jobs.syncPullRequests(mid, true);
+  let wrongPull = false;
+  try {
+    await jobs.resolvePullRequestFeedback({ jobId: mid, pullId: "unknown" });
+  } catch {
+    wrongPull = true;
+  }
+  check("unknown PR cannot switch current task", wrongPull && jobs.getJob(mid).work?.branch?.id === fourth.id);
+  await jobs.resolvePullRequestFeedback({ jobId: mid, pullId: thirdId });
+  detail = await finishPlanToApproval(jobs, mid);
+  check(
+    "selected older PR gets its original branch",
+    detail.work?.branch?.id === third.id && detail.job.status === "awaiting_approval",
+  );
+  jobs.decideApproval({ jobId: mid, approved: true, publishToGitHub: true });
+  await jobs.waitForIdle(mid);
+  check(
+    "selected PR receives follow-up and other branch stays intact",
+    github.pulls.length === 4 && sh(collab.remote, "rev-parse", fourth.branch) === beforeCrash,
+  );
+  jobs.sendMessage({ jobId: mid, text: "Quinta tarefa" });
+  detail = await finishPlanToApproval(jobs, mid);
+  jobs.decideApproval({ jobId: mid, approved: true });
+  thirdPull.merged = true;
+  thirdPull.state = "closed";
+  await jobs.syncPullRequests(mid, true);
+  const afterMerge = jobs.getJob(mid);
+  check(
+    "old PR merge cannot close a later task",
+    afterMerge.job.status === "approved" && afterMerge.work?.branch?.id === detail.work?.branch?.id,
+  );
   const own = makeRepo("own");
   const ownOnboarding = jobs.createJob({ jobKind: "onboarding" });
   await jobs.startOnboarding({
@@ -562,6 +674,9 @@ async function main(): Promise<void> {
     baseBranch: "main",
     aiPolicyConfirmed: false,
   });
+  await jobs.cancelAudit(ownOnboarding.job.id);
+  check("Onboarding cancels without completing the flow", jobs.getJob(ownOnboarding.job.id).job.status === "cancelled");
+  await jobs.resumeAnalysisOrJob(ownOnboarding.job.id);
   jobs.dispose();
   jobs = service();
   jobs.recoverOnBoot();
@@ -580,6 +695,29 @@ async function main(): Promise<void> {
     "own project keeps the chosen current-branch strategy",
     ownMaintenance.work?.policy?.strategy === "current_branch",
   );
+  const oldKnowledge = ownMaintenance.work?.knowledge?.updatedAt;
+  writeFileSync(join(own.folder, "src", "app.ts"), "export const answer = 45;\n");
+  await jobs.refreshProjectKnowledge(ownMaintenance.job.id);
+  await jobs.cancelAudit(ownMaintenance.job.id);
+  check(
+    "cancelling memory refresh preserves the previous report",
+    jobs.getJob(ownMaintenance.job.id).work?.knowledge?.updatedAt === oldKnowledge,
+  );
+  await jobs.refreshProjectKnowledge(ownMaintenance.job.id);
+  await jobs.waitForIdle(ownMaintenance.job.id);
+  const refreshed = jobs.getJob(ownMaintenance.job.id);
+  check(
+    "refresh accepts local modifications without a commit",
+    refreshed.job.status === "completed" && refreshed.work?.knowledge?.updatedAt !== oldKnowledge,
+  );
+  let unchanged = false;
+  try {
+    await jobs.refreshProjectKnowledge(ownMaintenance.job.id);
+  } catch (error) {
+    unchanged = String(error).includes("revisão atual");
+  }
+  check("unchanged local files do not repeat the same memory refresh", unchanged);
+  if (!unchanged) await jobs.waitForIdle(ownMaintenance.job.id);
   jobs.sendMessage({ jobId: ownMaintenance.job.id, text: "Melhorar README" });
   detail = await finishPlanToApproval(jobs, ownMaintenance.job.id);
   check(
@@ -605,6 +743,20 @@ async function main(): Promise<void> {
     detail.job.githubPublishSummary ?? "",
   );
 
+  await jobs.setProjectGitPolicy({ jobId: ownMaintenance.job.id, strategy: "local_only", baseBranch: "main" });
+  jobs.sendMessage({ jobId: ownMaintenance.job.id, text: "Tarefa somente local" });
+  await finishPlanToApproval(jobs, ownMaintenance.job.id);
+  let rejected = false;
+  try {
+    jobs.decideApproval({ jobId: ownMaintenance.job.id, approved: true, publishToGitHub: true });
+  } catch {
+    rejected = true;
+  }
+  check(
+    "local_only rejects publication and preserves pending approval",
+    rejected && jobs.getJob(ownMaintenance.job.id).job.status === "awaiting_approval",
+  );
+  jobs.decideApproval({ jobId: ownMaintenance.job.id, approved: true });
   mkdirSync(join(root, "clones"));
   makeRepo("cloned");
   const cloneJob = jobs.createJob({ jobKind: "onboarding" });

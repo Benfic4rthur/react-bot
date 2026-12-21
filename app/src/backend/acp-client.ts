@@ -139,7 +139,6 @@ import {
 } from "./mcp-provider-shapes";
 import { type RelayedMcpToolOutcome, type StdioMcpRelay, startStdioMcpRelay } from "./mcp-stdio-relay";
 import { PendingServerRequests } from "./pending-server-requests";
-import type { SpawnTarget } from "./process-confinement";
 import {
   type AccountRateLimitsReadResult,
   type AppServerNotification,
@@ -629,7 +628,7 @@ export interface AcpProviderOptions {
   argv: readonly string[];
   env: Record<string, string>;
   extraEnv?: () => Record<string, string>;
-  confine?(target: SpawnTarget): SpawnTarget;
+  confine?: AcpConnectionOptions["confine"];
   causeLine?: AcpConnectionOptions["causeLine"];
   privateTemp?: AcpConnectionOptions["privateTemp"];
   launchProcess?: AcpConnectionOptions["launchProcess"];
