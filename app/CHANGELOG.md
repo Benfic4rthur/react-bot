@@ -6,6 +6,13 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.93.6] - 2026-12-22
+
+### Fixed
+
+- **Prompts muito grandes:** um pedido com mais de 100 mil caracteres parava o trabalho com "Message is too long". Agora o TunaBot entrega o texto completo aos agentes por um arquivo temporário na pasta do projeto, em todas as etapas, e apaga o arquivo no fim de cada uma. O Git ignora esse arquivo.
+- O nome automático do trabalho não leva mais o `#` de títulos em Markdown.
+
 ## [0.93.5] - 2026-12-22
 
 ### Added

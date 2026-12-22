@@ -6,6 +6,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.93.6",
+    date: "22/12/2026",
+    items: [
+      'Prompts muito grandes, com mais de 100 mil caracteres, funcionam sem cortar nada. Antes, o trabalho parava com "Message is too long".',
+      "Trabalhos que pararam por esse motivo continuam em Retomar trabalho.",
+    ],
+  },
+  {
     version: "0.93.5",
     date: "22/12/2026",
     items: [

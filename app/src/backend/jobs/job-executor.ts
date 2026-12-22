@@ -21,6 +21,7 @@ import type { JobLiveActivity, JobQuotaSpend, JobTurnUsage } from "@openbot/cont
 import { type DynamicRecord, isDynamicRecord } from "@openbot/contracts/runtime-values";
 import type { JobSessionMap } from "./job-database";
 import { git } from "./job-git";
+import { deliverPrompt } from "./job-long-prompt";
 
 const PORTUGUESE_PROGRESS_RULE =
   "Idioma: escreva em português do Brasil todas as mensagens de andamento, comentários intermediários, itens da sua lista de tarefas e a resposta final. Nomes de arquivos, comandos, código e termos técnicos ficam como estão.\n\nLista de tarefas: antes de ler ou editar qualquer arquivo, crie sua lista de tarefas (todo list) com todos os passos desta etapa, cada um curto e concreto, e mantenha a lista atualizada: marque cada tarefa como em andamento ao começar e como concluída ao terminar. Se descobrir um passo novo, acrescente à lista. O TunaBot usa essa lista para mostrar o progresso real ao usuário.";
@@ -621,21 +622,24 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
     const prompt = [ctx.handoffNote ?? "", ctx.workspaceNote ?? "", basePrompt, PORTUGUESE_PROGRESS_RULE]
       .filter(Boolean)
       .join("\n\n");
-    const result = await this.#bridge.runIsolatedProviderTurn({
-      jobId: ctx.job.id,
-      role: ctx.stageRole,
-      providerId: ctx.providerId,
-      model: ctx.model,
-      reasoningEffort: ctx.reasoningEffort,
-      projectName: ctx.projectName,
-      projectPath: ctx.projectPath,
-      protectedWorkspace: ctx.protectedWorkspace ?? false,
-      existingAgentId: ctx.sessionMap[mapKey],
-      prompt,
-      signal: ctx.signal,
-      onUsage: (usage) => ctx.reportLiveUsage?.(usage),
-      onActivity: (activity) => ctx.reportLiveActivity?.(activity),
-    });
+    const delivered = await deliverPrompt(ctx.projectPath, prompt, ctx.job.taskDescription);
+    const result = await this.#bridge
+      .runIsolatedProviderTurn({
+        jobId: ctx.job.id,
+        role: ctx.stageRole,
+        providerId: ctx.providerId,
+        model: ctx.model,
+        reasoningEffort: ctx.reasoningEffort,
+        projectName: ctx.projectName,
+        projectPath: ctx.projectPath,
+        protectedWorkspace: ctx.protectedWorkspace ?? false,
+        existingAgentId: ctx.sessionMap[mapKey],
+        prompt: delivered.prompt,
+        signal: ctx.signal,
+        onUsage: (usage) => ctx.reportLiveUsage?.(usage),
+        onActivity: (activity) => ctx.reportLiveActivity?.(activity),
+      })
+      .finally(delivered.remove);
     const applyQuota = ctx.recordTurnUsage?.(result.usage ?? null);
     void result.quota
       ?.then((quota) => {

@@ -4750,7 +4750,7 @@ function areRoleModelConfigsEqual(a: JobRoleModelConfigs, b: JobRoleModelConfigs
 function deriveJobTitle(task: string): string {
   const first = task
     .split(/\r?\n/u)
-    .map((line) => line.trim())
+    .map((line) => line.trim().replace(/^#+\s*/u, ""))
     .find((line) => line.length > 0);
   if (!first) return "Novo trabalho";
   return first.length > 72 ? `${first.slice(0, 69).trimEnd()}...` : first;

@@ -1,6 +1,7 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import {
   cloneRoleModelConfigs,
   DEFAULT_JOB_ROLE_ASSIGNMENTS,
@@ -66,6 +67,47 @@ afterEach(() => {
 });
 
 describe("JobService — isolamento, pausa inicial, retomada, agentes configuráveis e aprovação", () => {
+  it("entrega um pedido maior que o limite por arquivo temporário, em todas as etapas", async () => {
+    const env = createTempWorkspace();
+    const task = `# Projeto grande\n${"Requisito com $& e detalhes.\n".repeat(5_000)}FIM DO PEDIDO`;
+    const deliveredTo: string[] = [];
+    const replies = { plan: "Plano pronto.", implement: "Feito.", review: "Revisado.", evaluate: "Aprovado." };
+    const liveExecutor = new OpenBotLiveStageExecutor({
+      getProviderStatuses: () =>
+        (["codex", "claude", "antigravity"] as const).map((id) => ({
+          id,
+          displayName: id,
+          state: "available",
+          version: null,
+          message: null,
+        })),
+      runIsolatedProviderTurn: async ({ role, prompt }) => {
+        expect(prompt.length).toBeLessThanOrEqual(INPUT_LIMITS.messageText);
+        const path = /no arquivo (.+?tarefa\.md) \(/u.exec(prompt)?.[1] ?? "";
+        expect(readFileSync(path, "utf8")).toBe(task);
+        expect(readFileSync(join(path, "..", ".gitignore"), "utf8")).toBe("*\n");
+        deliveredTo.push(role);
+        return { agentId: role, replyText: replies[role] };
+      },
+    });
+    const service = new JobService({ dbPath: env.dbPath, liveExecutor });
+    try {
+      const jobId = service.createJob({ executionMode: "openbot_live" }).job.id;
+      await service.setJobFolder({ jobId, folderPath: env.glintFolder });
+      await service.confirmJobStart({ jobId, taskDescription: task });
+      await service.waitForIdle(jobId);
+      expect(service.getJob(jobId).job).toMatchObject({ status: "awaiting_plan_approval", title: "Projeto grande" });
+      service.approveJobPlan({ jobId });
+      await service.waitForIdle(jobId);
+      expect(deliveredTo).toEqual(["plan", "implement", "review", "evaluate"]);
+      expect(service.getJob(jobId).job.status).toBe("awaiting_approval");
+      const leftovers = join(env.glintFolder, ".tunabot");
+      expect(existsSync(leftovers) ? readdirSync(leftovers) : []).toEqual([]);
+    } finally {
+      await service.dispose();
+    }
+  });
+
   it("pausa para aprovação do plano, permite conversar e passa o plano ao implementador após aprovar", async () => {
     const env = createTempWorkspace();
     const turns: string[] = [];
