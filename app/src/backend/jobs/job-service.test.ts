@@ -8,6 +8,7 @@ import {
   DEFAULT_JOB_ROLE_ASSIGNMENTS,
   DEFAULT_JOB_ROLE_MODEL_CONFIGS,
   nextSupportedReasoningEffort,
+  normalizeRoleModelConfigs,
 } from "@openbot/contracts/ipc-jobs";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -16,11 +17,13 @@ import {
   pickWindowsReleaseAsset,
   TunaBotUpdater,
 } from "../../main/tunabot-updater";
+import { chosenEffort, keepChosenEfforts, raisedEffort } from "./job-effort";
 import {
   type JobStageContext,
   type JobStageExecutor,
   LocalSandboxStageExecutor,
   OpenBotLiveStageExecutor,
+  parseImplementEffortReason,
   parseNothingToDoReply,
   parseReviewEscalationDecision,
   startsWithNothingToDoMarker,
@@ -1388,6 +1391,58 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
     });
   });
 
+  it("só sobe o esforço da implementação quando a avaliação escreve o motivo", () => {
+    const reply = (decision: string, reason: string) =>
+      `Decisão: Solicitar correções\nEscalonamento da revisão: Aumentar\nJustificativa do escalonamento: Risco alto.\n${decision}\n${reason}`;
+    expect(
+      parseImplementEffortReason(
+        reply("**Escalonamento da implementação:** Aumentar", "Justificativa da implementação: Falhou duas vezes."),
+      ),
+    ).toBe("Falhou duas vezes.");
+    expect(parseImplementEffortReason(reply("Escalonamento da implementação: Aumentar", ""))).toBeNull();
+    expect(
+      parseImplementEffortReason(
+        reply("Escalonamento da implementação: Manter", "Justificativa da implementação: Foi bem."),
+      ),
+    ).toBeNull();
+    expect(parseImplementEffortReason(reply("", ""))).toBeNull();
+    expect(parseReviewEscalationDecision(reply("Escalonamento da implementação: Manter", ""))).toEqual({
+      escalateReviewEffort: true,
+      justification: "Risco alto.",
+    });
+  });
+
+  it("guarda o esforço escolhido nas trocas entre principal e reserva", () => {
+    const raised = raisedEffort(
+      { model: null, reasoningEffort: "xhigh", fallbackProviderId: "antigravity", fallbackReasoningEffort: "high" },
+      "claude",
+      "claude",
+      "xhigh",
+      "max",
+    );
+    expect(raised.reasoningEffort).toBe("max");
+    const swapped = {
+      ...raised,
+      reasoningEffort: "high" as const,
+      fallbackProviderId: "claude" as const,
+      fallbackReasoningEffort: "max" as const,
+      primaryProviderId: "claude" as const,
+      primaryReasoningEffort: "max" as const,
+    };
+    expect(chosenEffort(swapped, "antigravity")).toMatchObject({
+      reasoningEffort: "high",
+      fallbackReasoningEffort: "xhigh",
+      primaryReasoningEffort: "xhigh",
+    });
+    const configs = { ...cloneRoleModelConfigs(DEFAULT_JOB_ROLE_MODEL_CONFIGS), implement: raised };
+    const saved = normalizeRoleModelConfigs(JSON.parse(JSON.stringify(configs)));
+    expect(chosenEffort(saved.implement, "claude").reasoningEffort).toBe("xhigh");
+    const edited = keepChosenEfforts(configs, { ...configs, implement: { ...raised, reasoningEffort: "high" } });
+    expect(chosenEffort(edited.implement, "claude").reasoningEffort).toBe("high");
+    const reserveOnly = keepChosenEfforts(configs, { ...configs, implement: { ...raised, model: "claude-opus" } });
+    expect(chosenEffort(reserveOnly.implement, "claude").reasoningEffort).toBe("xhigh");
+  });
+
   it("calcula próximo nível de esforço respeitando dinamicamente os níveis suportados pelo modelo", () => {
     expect(nextSupportedReasoningEffort("low", ["low", "medium", "high"])).toBe("medium");
     expect(nextSupportedReasoningEffort("medium", ["low", "medium", "high", "xhigh"])).toBe("high");
@@ -1397,7 +1452,7 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
     expect(nextSupportedReasoningEffort("medium", [])).toBe("high");
   });
 
-  it("escalona a revisão em problemas críticos e a implementação a cada rodada, respeita níveis do modelo, registra logs e não altera padrões de novos trabalhos", async () => {
+  it("escalona a revisão em problemas críticos e a implementação só com motivo, respeita níveis do modelo, registra logs e não altera padrões de novos trabalhos", async () => {
     const { dbPath, protectedDir, glintFolder } = createTempWorkspace();
     const seenEfforts: Array<{ role: string; round: number; effort: string | null }> = [];
     const customExecutor: JobStageExecutor = {
@@ -1507,6 +1562,7 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
             approvalSummary: "",
             escalateReviewEffort: true,
             escalationJustification: "Vulnerabilidade crítica na autenticação exige auditoria mais profunda.",
+            implementEffortReason: "A validação falhou por raciocínio incompleto.",
           };
         }
         if (ctx.round === 2) {
@@ -1566,9 +1622,10 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       expect(
         seenEfforts.filter((e) => e.role !== "review" && e.role !== "implement").every((e) => e.effort === "low"),
       ).toBe(true);
-      const implementEfforts = seenEfforts.filter((e) => e.role === "implement");
-      expect(implementEfforts[0]?.effort).toBe("low");
-      expect(implementEfforts.slice(1).every((e) => e.effort !== "low")).toBe(true);
+      const implementEfforts = seenEfforts.filter((e) => e.role === "implement").map((e) => e.effort);
+      expect(implementEfforts[0]).toBe("low");
+      expect(implementEfforts[1]).not.toBe("low");
+      expect(implementEfforts[2]).toBe("low");
 
       // Logs de escalonamento gravados na timeline com nível anterior, novo nível, rodada e justificativa
       const detail = service.getJob(created.job.id);
@@ -1592,6 +1649,17 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
         nextEffort: "high",
         round: 3,
       });
+
+      expect(escalationLogs[0]?.body).toContain("Motivo: A validação falhou por raciocínio incompleto.");
+      expect(escalationLogs[1]?.body).toContain("volta ao esforço que você escolheu");
+
+      // Pedido novo no mesmo trabalho volta ao esforço escolhido, também na revisão
+      expect(detail.job.roleModelConfigs.review.reasoningEffort).toBe("high");
+      service.decideApproval({ jobId: created.job.id, approved: true });
+      const followUp = service.sendMessage({ jobId: created.job.id, text: "Agora outra coisa" });
+      expect(followUp.job.roleModelConfigs.review.reasoningEffort).toBe("low");
+      expect(followUp.job.roleModelConfigs.implement.reasoningEffort).toBe("low");
+      await service.waitForIdle(created.job.id);
 
       // Novo trabalho volta a usar os padrões do usuário (low)
       const secondJob = service.createJob();

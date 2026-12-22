@@ -6,6 +6,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.98.0",
+    date: "22/12/2026",
+    items: [
+      "O esforço da implementação só sobe quando a avaliação escreve um motivo, e só para aquela rodada.",
+      "Cada etapa ou pedido novo começa no esforço que você escolheu, sem herdar o aumento da etapa anterior.",
+    ],
+  },
+  {
     version: "0.97.0",
     date: "22/12/2026",
     items: [

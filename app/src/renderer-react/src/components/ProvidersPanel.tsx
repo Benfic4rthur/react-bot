@@ -232,10 +232,10 @@ export function ProvidersPanel({
                 <div className="min-w-0 flex-1">
                   <div className="text-xs font-medium text-zinc-200">Escalonamento automático de esforço</div>
                   <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-400">
-                    Vale para a revisão e para a implementação. A cada rodada de correção, a implementação sobe 1 nível
-                    de esforço (por exemplo, médio → alto → extra alto). A revisão sobe 1 nível quando a avaliação
-                    aponta riscos críticos, regressões recorrentes ou correções complexas. Alterações manuais na revisão
-                    têm prioridade, e novos trabalhos sempre começam no padrão.
+                    Vale para a revisão e para a implementação. Quando pede correções, a avaliação pode subir 1 nível de
+                    esforço, sempre com um motivo. Na implementação, o aumento vale só para aquela rodada e depois volta
+                    ao nível que você escolheu. Na revisão, vale até o fim do pedido. Alterações manuais na revisão têm
+                    prioridade, e cada etapa ou pedido novo começa no nível que você escolheu.
                   </p>
                 </div>
                 <button

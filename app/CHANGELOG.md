@@ -6,6 +6,16 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.98.0] - 2026-12-22
+
+### Changed
+
+- **Esforço da implementação só sobe com motivo:** ao pedir correções, a avaliação decide se o agente precisa de mais esforço e tem de escrever o motivo. O aumento é de 1 nível, vale só para aquela rodada e parte sempre do nível que você escolheu. Antes ele subia em toda rodada de correção.
+
+### Fixed
+
+- Cada etapa ou pedido novo começa no esforço que você escolheu, na implementação e na revisão. Antes o nível aumentado passava para as etapas seguintes.
+
 ## [0.97.0] - 2026-12-22
 
 ### Added

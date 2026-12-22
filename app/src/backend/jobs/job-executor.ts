@@ -104,6 +104,7 @@ export interface GptEvaluateStageOutput {
   approvalSummary: string;
   escalateReviewEffort?: boolean;
   escalationJustification?: string | null;
+  implementEffortReason?: string | null;
 }
 
 export interface GitHubPublishStageOutput {
@@ -512,6 +513,7 @@ export class LocalSandboxStageExecutor implements JobStageExecutor {
         escalationJustification: hasCriticalOrBlocking
           ? `Achado bloqueante identificado na rodada ${ctx.round} exigindo auditoria mais rigorosa na próxima rodada.`
           : `Apontamentos não bloqueantes na rodada ${ctx.round}; esforço atual mantido.`,
+        implementEffortReason: hasCriticalOrBlocking ? `Achado bloqueante na rodada ${ctx.round}.` : null,
       };
     }
 
@@ -827,6 +829,8 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
             `Para problemas triviais, mantenha o esforço atual e escreva "Escalonamento da revisão: Manter".`,
             `Para problemas críticos, moderados recorrentes ou correções de risco relevante, escreva "Escalonamento da revisão: Aumentar".`,
             `Em seguida, escreva "Justificativa do escalonamento: <resumo objetivo e contextual>".`,
+            `Decida em separado o esforço de ${implementerLabel} para fazer estas correções. O esforço usado nesta rodada foi ${ctx.roleModelConfigs.implement.reasoningEffort ?? "o padrão"}. O nível que o usuário escolheu costuma bastar e subir é exceção, então o normal é "Escalonamento da implementação: Manter". Escreva "Escalonamento da implementação: Aumentar" só se você concluir, pelo resultado desta rodada, que faltou esforço: ele tentou resolver o problema e falhou, ou errou em raciocínio difícil que as correções vão exigir de novo. Quantidade ou gravidade dos achados, sozinhas, não são motivo.`,
+            `Se escrever Aumentar, escreva também "Justificativa da implementação: <o motivo concreto>". Sem o motivo, o esforço não sobe. O aumento vale só para a próxima rodada.`,
           ]
         : [];
     const reply = await this.#invoke(
@@ -858,6 +862,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         approvalSummary: "",
         escalateReviewEffort: escalationDecision.escalateReviewEffort,
         escalationJustification: escalationDecision.justification,
+        implementEffortReason: parseImplementEffortReason(reply),
       };
     }
     return {
@@ -990,6 +995,14 @@ const PROTOCOL_MARKER_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
     /^[\s*`'"_#-]*ESCALONAMENTO(?:\s+DA\s+REVIS[ÃA]O)?:\s*MANTER[\s*`'"_.:!-]*$/iu,
     "**Escalonamento da revisão:** Manter esforço",
   ],
+  [
+    /^[\s*`'"_#-]*ESCALONAMENTO\s+DA\s+IMPLEMENTA[ÇC][ÃA]O:\s*AUMENTAR[\s*`'"_.:!-]*$/iu,
+    "**Escalonamento da implementação:** Aumentar esforço",
+  ],
+  [
+    /^[\s*`'"_#-]*ESCALONAMENTO\s+DA\s+IMPLEMENTA[ÇC][ÃA]O:\s*MANTER[\s*`'"_.:!-]*$/iu,
+    "**Escalonamento da implementação:** Manter esforço",
+  ],
 ];
 
 export function parseReviewEscalationDecision(reply: string): {
@@ -1013,6 +1026,19 @@ export function parseReviewEscalationDecision(reply: string): {
     }
   }
   return { escalateReviewEffort, justification };
+}
+
+export function parseImplementEffortReason(reply: string): string | null {
+  let raises = false;
+  let reason: string | null = null;
+  for (const rawLine of reply.split(/\r?\n/u)) {
+    const line = rawLine.replace(/[*`_#]/gu, "").trim();
+    const decision = /^(?:-\s*)?ESCALONAMENTO\s+DA\s+IMPLEMENTA[ÇC][ÃA]O\s*:\s*(AUMENTAR|MANTER)/iu.exec(line);
+    if (decision?.[1]) raises = decision[1].toUpperCase() === "AUMENTAR";
+    const found = /^(?:-\s*)?JUSTIFICATIVA\s+DA\s+IMPLEMENTA[ÇC][ÃA]O\s*:\s*(.+)$/iu.exec(line);
+    if (found?.[1]) reason = found[1].trim();
+  }
+  return raises ? reason : null;
 }
 
 export function normalizeProtocolMarkers(reply: string): string {

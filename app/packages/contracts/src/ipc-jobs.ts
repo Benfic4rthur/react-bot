@@ -44,6 +44,7 @@ export interface JobRoleModelConfig {
   primaryProviderId?: AgentProviderId | null;
   primaryModel?: string | null;
   primaryReasoningEffort?: AgentReasoningEffort | null;
+  chosenEfforts?: Partial<Record<AgentProviderId, AgentReasoningEffort>>;
 }
 
 export interface JobRoleModelConfigs {
@@ -737,6 +738,15 @@ function withPrimary(
   };
 }
 
+function withChosenEfforts(base: JobRoleModelConfig, value: unknown): JobRoleModelConfig {
+  if (!isDynamicRecord(value)) return base;
+  const chosenEfforts: Partial<Record<AgentProviderId, AgentReasoningEffort>> = {};
+  for (const [providerId, effort] of Object.entries(value)) {
+    if (isAgentProvider(providerId) && isReasoningEffort(effort)) chosenEfforts[providerId] = effort;
+  }
+  return Object.keys(chosenEfforts).length > 0 ? { ...base, chosenEfforts } : base;
+}
+
 function parseRoleModelConfig(value: unknown, label: string): JobRoleModelConfig {
   const record = requireRecord(value, label);
   let model: string | null = null;
@@ -832,9 +842,12 @@ function normalizeSingleRoleModelConfig(value: unknown, fallback: JobRoleModelCo
       : isReasoningEffort(value.fallbackReasoningEffort)
         ? value.fallbackReasoningEffort
         : (fallback.fallbackReasoningEffort ?? null);
-  return withPrimary(
-    withFallback({ model, reasoningEffort }, fallbackProviderId, fallbackModel, fallbackReasoningEffort),
-    value,
+  return withChosenEfforts(
+    withPrimary(
+      withFallback({ model, reasoningEffort }, fallbackProviderId, fallbackModel, fallbackReasoningEffort),
+      value,
+    ),
+    value.chosenEfforts,
   );
 }
 

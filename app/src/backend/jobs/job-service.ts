@@ -46,6 +46,7 @@ import {
   type JobQuotaWait,
   type JobReviewReport,
   type JobRoleAssignments,
+  type JobRoleModelConfig,
   type JobRoleModelConfigs,
   type JobStageId,
   type JobStatus,
@@ -85,6 +86,7 @@ import {
 } from "./job-attachments";
 import { resolveJobAttachmentsFolder } from "./job-data-files";
 import type { JobDatabase } from "./job-database";
+import { chosenEffort, chosenEfforts, keepChosenEfforts, raisedEffort } from "./job-effort";
 import { type JobStageContext, type JobStageExecutor, LocalSandboxStageExecutor } from "./job-executor";
 import {
   addTaskWorktree,
@@ -661,8 +663,9 @@ export class JobService {
     const nextModels = cloneRoleModelConfigs(job.roleModelConfigs);
     let modelsUpdated = false;
     for (const role of JOB_WORKFLOW_ROLES) {
-      if (job.roleAssignments[role] !== normalized[role] && nextModels[role].model !== null) {
-        nextModels[role] = { ...nextModels[role], model: null };
+      if (job.roleAssignments[role] === normalized[role]) continue;
+      if (nextModels[role].model !== null || nextModels[role].chosenEfforts) {
+        nextModels[role] = { ...chosenEffort(nextModels[role], job.roleAssignments[role]), model: null };
         modelsUpdated = true;
       }
     }
@@ -677,7 +680,7 @@ export class JobService {
         updatedAt: now,
       });
       if (input.saveAsProjectDefault && job.projectId) {
-        this.db.setProjectAgentConfig(job.projectId, normalized, nextModels, now);
+        this.db.setProjectAgentConfig(job.projectId, normalized, chosenEfforts(nextModels, normalized), now);
       }
       this.db.appendTimelineEvent({
         jobId: job.id,
@@ -700,7 +703,10 @@ export class JobService {
     if (job.status === "running") {
       throw new Error("Não é possível alterar modelo ou esforço enquanto uma etapa está em andamento.");
     }
-    const normalized = normalizeRoleModelConfigs(input.roleModelConfigs, job.roleModelConfigs);
+    const normalized = keepChosenEfforts(
+      job.roleModelConfigs,
+      normalizeRoleModelConfigs(input.roleModelConfigs, job.roleModelConfigs),
+    );
     const reviewConfigChanged =
       job.roleModelConfigs.review.model !== normalized.review.model ||
       job.roleModelConfigs.review.reasoningEffort !== normalized.review.reasoningEffort;
@@ -713,7 +719,12 @@ export class JobService {
         updatedAt: now,
       });
       if (input.saveAsProjectDefault && job.projectId) {
-        this.db.setProjectAgentConfig(job.projectId, job.roleAssignments, normalized, now);
+        this.db.setProjectAgentConfig(
+          job.projectId,
+          job.roleAssignments,
+          chosenEfforts(normalized, job.roleAssignments),
+          now,
+        );
       }
       this.db.appendTimelineEvent({
         jobId: job.id,
@@ -1592,6 +1603,10 @@ export class JobService {
         currentStage: "claude_implement",
         interruptedStage: null,
         revisionRound: nextRound,
+        roleModelConfigs: {
+          ...job.roleModelConfigs,
+          implement: chosenEffort(job.roleModelConfigs.implement, job.roleAssignments.implement),
+        },
         updatedAt: now,
       });
       this.db.appendTimelineEvent({
@@ -1955,6 +1970,7 @@ export class JobService {
       currentStage: "gpt_plan",
       interruptedStage: null,
       revisionRound: 1,
+      roleModelConfigs: chosenEfforts(job.roleModelConfigs, job.roleAssignments),
       completedAt: null,
       updatedAt: now,
     });
@@ -2530,25 +2546,32 @@ export class JobService {
               Boolean(result.escalateReviewEffort),
               result.escalationJustification ?? null,
             );
-            const implementStep = this.#implementEffortStep(job, executor.getProviderAvailability());
-            const nextRoleModelConfigs =
-              escalation.applied || implementStep
+            const implementStep = this.#implementEffortStep(
+              job,
+              executor.getProviderAvailability(),
+              result.implementEffortReason?.trim() || null,
+            );
+            const nextRoleModelConfigs: JobRoleModelConfigs = {
+              ...cloneRoleModelConfigs(job.roleModelConfigs),
+              ...(escalation.applied
                 ? {
-                    ...cloneRoleModelConfigs(job.roleModelConfigs),
-                    ...(escalation.applied
-                      ? { review: { ...job.roleModelConfigs.review, reasoningEffort: escalation.nextEffort } }
-                      : {}),
-                    ...(implementStep
-                      ? { implement: { ...job.roleModelConfigs.implement, reasoningEffort: implementStep.next } }
-                      : {}),
+                    review: raisedEffort(
+                      job.roleModelConfigs.review,
+                      job.roleAssignments.review,
+                      job.roleAssignments.review,
+                      escalation.previousEffort,
+                      escalation.nextEffort,
+                    ),
                   }
-                : null;
+                : {}),
+              implement: implementStep.config,
+            };
             this.db.transaction(() => {
               this.db.finishStageRun(run.id, "completed", result.summary, doneAt);
               this.db.updateJob(jobId, {
                 revisionRound: nextRound,
                 currentStage: "claude_implement",
-                ...(nextRoleModelConfigs ? { roleModelConfigs: nextRoleModelConfigs } : {}),
+                roleModelConfigs: nextRoleModelConfigs,
                 updatedAt: doneAt,
               });
               this.db.appendTimelineEvent({
@@ -2578,14 +2601,15 @@ export class JobService {
                   : `Esforço da revisão mantido para rodada ${nextRound}: ${escalation.previousEffort}`,
                 body: [
                   formatEscalationLogBody(escalation, reviewerLabel),
-                  implementStep
-                    ? `Implementação (${implementerLabel}) sobe para a rodada ${nextRound}: ${implementStep.previous} → ${implementStep.next}.`
-                    : null,
-                ]
-                  .filter(Boolean)
-                  .join("\n"),
+                  `Implementação (${implementerLabel}), rodada ${nextRound}: ${implementStep.note}`,
+                ].join("\n"),
                 metadata: {
                   reviewEffortEscalation: escalation,
+                  implementEffort: {
+                    previous: implementStep.previous,
+                    next: implementStep.next,
+                    reason: implementStep.reason,
+                  },
                   round: nextRound,
                   role: "review",
                   providerId: job.roleAssignments.review,
@@ -3095,7 +3119,7 @@ export class JobService {
       jobKind: "maintenance",
       executionMode: job.executionMode,
       roleAssignments: job.roleAssignments,
-      roleModelConfigs: job.roleModelConfigs,
+      roleModelConfigs: chosenEfforts(job.roleModelConfigs, job.roleAssignments),
     });
     const policy = this.#work.getPolicy(project.id);
     const knowledge = this.#work.latestKnowledge(project.id);
@@ -4988,6 +5012,7 @@ export class JobService {
       primaryProviderId: handoff.providerId,
       primaryModel: primary.model,
       primaryReasoningEffort: primary.reasoningEffort,
+      ...(primary.chosenEfforts ? { chosenEfforts: primary.chosenEfforts } : {}),
     };
     const previousLabel = jobProviderDisplayName(handoff.providerId);
     const fallbackLabel = jobProviderDisplayName(fallback);
@@ -5038,6 +5063,7 @@ export class JobService {
         fallbackProviderId: reserveId,
         fallbackModel: config.model,
         fallbackReasoningEffort: config.reasoningEffort,
+        ...(config.chosenEfforts ? { chosenEfforts: config.chosenEfforts } : {}),
       };
       restored.push(
         `${jobProviderDisplayName(primaryId)} reassume ${WORKFLOW_ROLE_LABELS[role].toLowerCase()} no lugar de ${jobProviderDisplayName(reserveId)}`,
@@ -5136,17 +5162,43 @@ export class JobService {
   #implementEffortStep(
     job: JobSummary,
     availability: readonly JobProviderAvailability[],
-  ): { previous: AgentReasoningEffort; next: AgentReasoningEffort } | null {
-    if (!this.db.getAutoEscalateReviewEffort()) return null;
-    const providerId = job.roleAssignments.implement;
-    const config = job.roleModelConfigs.implement;
-    const previous = config.reasoningEffort ?? DEFAULT_JOB_REASONING_EFFORT;
-    const models = availability.find((entry) => entry.providerId === providerId)?.models ?? [];
-    const model = config.model
-      ? models.find((entry) => entry.id === config.model)
-      : pickLatestProviderModel(providerId, models);
-    const next = nextSupportedReasoningEffort(previous, model?.supportedReasoningEfforts);
-    return next ? { previous, next } : null;
+    reason: string | null,
+  ): {
+    config: JobRoleModelConfig;
+    previous: AgentReasoningEffort;
+    next: AgentReasoningEffort;
+    reason: string | null;
+    note: string;
+  } {
+    const assignedId = job.roleAssignments.implement;
+    const previous = job.roleModelConfigs.implement.reasoningEffort ?? DEFAULT_JOB_REASONING_EFFORT;
+    const chosen = chosenEffort(job.roleModelConfigs.implement, assignedId);
+    const base = chosen.reasoningEffort ?? DEFAULT_JOB_REASONING_EFFORT;
+    const isEnabled = this.db.getAutoEscalateReviewEffort();
+    let config = chosen;
+    if (reason && isEnabled) {
+      const raise = (providerId: AgentProviderId, modelId: string | null, effort: AgentReasoningEffort) => {
+        const models = availability.find((entry) => entry.providerId === providerId)?.models ?? [];
+        const model = modelId
+          ? models.find((entry) => entry.id === modelId)
+          : pickLatestProviderModel(providerId, models);
+        const next = nextSupportedReasoningEffort(effort, model?.supportedReasoningEfforts);
+        if (next) config = raisedEffort(config, assignedId, providerId, effort, next);
+      };
+      raise(assignedId, chosen.model, base);
+      if (chosen.primaryProviderId && chosen.primaryProviderId !== assignedId)
+        raise(chosen.primaryProviderId, chosen.primaryModel ?? null, chosen.primaryReasoningEffort ?? base);
+    }
+    const next = config.reasoningEffort ?? DEFAULT_JOB_REASONING_EFFORT;
+    const note =
+      next !== base
+        ? `sobe 1 nível só nesta rodada, ${base} → ${next}. Motivo: ${reason}`
+        : previous !== base
+          ? `volta ao esforço que você escolheu, ${previous} → ${base}.`
+          : reason && isEnabled
+            ? `já está no nível máximo do modelo (${base}).`
+            : `mantém o esforço que você escolheu (${base}).`;
+    return { config, previous, next, reason, note };
   }
 
   #resolveReviewEffortEscalation(
