@@ -183,6 +183,7 @@ import { forwardOwnerTransferReloads } from "./owner-transfer-reloads";
 import { flushMainLog, startMainLog } from "./provider-log";
 import { spawnReaderSpeechHost } from "./reader-speech-host-process";
 import { ReaderSpeechService } from "./reader-speech-service";
+import { createRemoteControl } from "./remote-control/create-remote-control";
 import { notifyRemoteControlStarted } from "./remote-control-question";
 import { watchRemoteHostDirectory } from "./remote-server-host-directory";
 import { predatesRemoteChatContent } from "./remote-server-summaries";
@@ -1401,6 +1402,12 @@ function registerIpcHandlers({
         spawnHost: spawnReaderSpeechHost,
       });
       app.once("will-quit", () => readerSpeech.dispose());
+      const remoteControl = createRemoteControl(jobs);
+      remoteControl.subscribe((state) => {
+        for (const window of BrowserWindow.getAllWindows()) {
+          sendToRenderer(window, IPC_ENDPOINTS.jobs.remoteControlEvent, state);
+        }
+      });
       return jobIpcHandlers({
         jobs,
         markJobViewed: (id) => {
@@ -1409,6 +1416,7 @@ function registerIpcHandlers({
         },
         updater: tunaBotUpdater,
         readerSpeech,
+        remoteControl,
         getMainWindow: getDialogParent,
       });
     })(),

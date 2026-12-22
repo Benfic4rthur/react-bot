@@ -1,0 +1,312 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  hashToken,
+  helloFrame,
+  type PairingCode,
+  type PhoneJobCard,
+  type PhoneRequest,
+  randomBytes,
+  readPairingLink,
+  readPhoneFrame,
+  readPushSubscription,
+  readRecord,
+  toBase64Url,
+} from "@openbot/contracts/phone-link";
+import {
+  agreePhoneKey,
+  createAgreementKeys,
+  openPairing,
+  PhoneSession,
+  phoneToken,
+  sealPairing,
+} from "@openbot/contracts/phone-link-crypto";
+import { type DynamicRecord, isDynamicRecord, isString, isValueArray } from "@openbot/contracts/runtime-values";
+import { afterEach, describe, expect, it } from "vitest";
+import { RemoteControl, type RemoteSocketEvents } from "./remote-control-service";
+import {
+  createRemoteControlStore,
+  freshRemoteControl,
+  type SavedPhone,
+  type SavedRemoteControl,
+} from "./remote-control-store";
+import { encryptPush } from "./web-push";
+
+const CARD: PhoneJobCard = {
+  id: "job-1",
+  title: "Página de vendas",
+  project: "Loja",
+  statusLabel: "Em execução",
+  tone: "work",
+  needsYou: false,
+  percent: 40,
+  updatedAt: "2026-12-22T12:00:00.000Z",
+};
+
+const SUBSCRIPTION = {
+  endpoint: "https://web.push.apple.com/abc",
+  p256dh: "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+  auth: "BTBZMqHH6r4Tts7J_aSIgg",
+};
+
+class Bench {
+  saved: SavedRemoteControl = freshRemoteControl();
+  readonly sent: DynamicRecord[] = [];
+  readonly added: string[] = [];
+  readonly pushed: { phone: string; text: string }[] = [];
+  events: RemoteSocketEvents | null = null;
+  readonly remote = new RemoteControl({
+    panelUrl: "https://painel.example",
+    computerName: "PC",
+    store: {
+      read: () => this.saved,
+      write: (value) => {
+        this.saved = value;
+      },
+    },
+    jobs: {
+      cards: () => [CARD],
+      job: () => {
+        throw new Error("missing");
+      },
+    },
+    connect: (_url, _protocols, events) => {
+      this.events = events;
+      queueMicrotask(events.opened);
+      return {
+        send: (text) => {
+          const value = readRecord(text);
+          if (value) this.sent.push(value);
+        },
+        close: () => undefined,
+      };
+    },
+    push: async (_saved, phone: SavedPhone, text) => {
+      this.pushed.push({ phone: phone.id, text });
+      return "sent";
+    },
+    drawCode: async () => "data:image/png;base64,",
+    phoneAdded: (name) => this.added.push(name),
+    keepAwake: () => undefined,
+    warn: () => undefined,
+  });
+
+  from(role: "pair" | "phone", id: string, data: string): void {
+    this.events?.message(JSON.stringify({ t: "from", role, id, data }));
+  }
+
+  lastTo(id: string): string | null {
+    const message = this.sent.findLast((entry) => entry.t === "to" && entry.id === id);
+    return isString(message?.data) ? message.data : null;
+  }
+
+  allowed(): { ids: string[]; pairing: boolean } {
+    const access = this.sent.findLast((entry) => entry.t === "allow");
+    const phones = isValueArray(access?.phones) ? access.phones.filter(isDynamicRecord) : [];
+    return { ids: phones.map((phone) => String(phone.id)), pairing: Boolean(access?.pair) };
+  }
+}
+
+const benches: Bench[] = [];
+
+function bench(): Bench {
+  const created = new Bench();
+  benches.push(created);
+  return created;
+}
+
+afterEach(() => {
+  for (const created of benches.splice(0)) created.remote.dispose();
+});
+
+async function pairingCode(target: Bench): Promise<PairingCode> {
+  const { pairing } = await target.remote.startPairing();
+  const code = readPairingLink(pairing?.link ?? "");
+  if (!code) throw new Error("Missing pairing code.");
+  await expect.poll(() => target.allowed().pairing).toBe(true);
+  return code;
+}
+
+async function pair(target: Bench, name = "iPhone") {
+  const code = await pairingCode(target);
+  const keys = await createAgreementKeys();
+  target.from("pair", "connection", await sealPairing(code.secret, { name, publicKey: keys.publicKey }));
+  await expect.poll(() => target.lastTo("connection")).not.toBeNull();
+  const answer = await openPairing(code.secret, target.lastTo("connection") ?? "");
+  if (!answer || !isString(answer.id) || !isString(answer.publicKey)) throw new Error("Invalid pairing answer.");
+  return { code, id: answer.id, key: await agreePhoneKey(keys.privateKey, answer.publicKey, code.secret) };
+}
+
+async function openPhone(target: Bench, id: string, key: string) {
+  const nonce = toBase64Url(randomBytes(16));
+  const before = target.sent.length;
+  target.from("phone", id, helloFrame(nonce));
+  await expect.poll(() => target.sent.length).toBeGreaterThan(before);
+  const frame = readPhoneFrame(target.lastTo(id) ?? "");
+  if (frame?.type !== "hello") throw new Error("Missing hello.");
+  const session = await PhoneSession.open("phone", key, nonce, frame.nonce);
+  return {
+    ask: async (request: PhoneRequest) => {
+      const sealed = await session.seal(request);
+      target.from("phone", id, sealed);
+      return sealed;
+    },
+    read: async () => {
+      const update = readPhoneFrame(target.lastTo(id) ?? "");
+      return update?.type === "sealed" ? session.open(update.count, update.body) : null;
+    },
+  };
+}
+
+describe("RemoteControl", () => {
+  it("pairs one phone per code and keeps the key out of the relay", async () => {
+    const target = bench();
+    const { code, id, key } = await pair(target, "iPhone\u202e do\n Arthur");
+    expect(target.added).toEqual(["iPhone do Arthur"]);
+    expect(target.remote.state().pairing).toBeNull();
+    await expect.poll(() => target.allowed()).toEqual({ ids: [id], pairing: false });
+    expect(target.saved.phones[0]?.key).toBe(key);
+    const wire = JSON.stringify(target.sent);
+    expect(wire).toContain(await hashToken(await phoneToken(key)));
+    for (const secret of [key, code.secret, await phoneToken(key)]) expect(wire).not.toContain(secret);
+
+    const intruder = await createAgreementKeys();
+    target.from("pair", "second", await sealPairing(code.secret, { name: "X", publicKey: intruder.publicKey }));
+    const phone = await openPhone(target, id, key);
+    await phone.ask({ k: "watch", jobId: null });
+    await expect.poll(() => target.remote.state().phones[0]?.connected).toBe(true);
+    expect(target.lastTo("second")).toBeNull();
+    expect(target.saved.phones).toHaveLength(1);
+  });
+
+  it("stops offering the code after repeated wrong answers", async () => {
+    const target = bench();
+    await pairingCode(target);
+    const wrong = toBase64Url(randomBytes(32));
+    for (let attempt = 0; attempt < 5; attempt += 1)
+      target.from("pair", "guess", await sealPairing(wrong, { name: "X", publicKey: "x" }));
+    await expect.poll(() => target.remote.state().pairing).toBeNull();
+    expect(target.saved.phones).toHaveLength(0);
+  });
+
+  it("shows jobs only after the phone proves its key and refuses repeated messages", async () => {
+    const target = bench();
+    const { id, key } = await pair(target);
+    const stranger = await openPhone(target, id, toBase64Url(randomBytes(32)));
+    await stranger.ask({ k: "watch", jobId: null });
+    const phone = await openPhone(target, id, key);
+    expect(target.remote.state().phones[0]?.connected).toBe(false);
+
+    const first = await phone.ask({ k: "watch", jobId: null });
+    await expect.poll(() => target.remote.state().phones[0]?.connected).toBe(true);
+    await expect.poll(() => readPhoneFrame(target.lastTo(id) ?? "")?.type).toBe("sealed");
+    expect(await phone.read()).toMatchObject({ k: "state", computer: "PC", jobs: [CARD] });
+    expect(JSON.stringify(target.sent)).not.toContain(CARD.title);
+
+    await phone.ask({ k: "push", subscription: SUBSCRIPTION });
+    await expect.poll(() => target.remote.state().phones[0]?.notifications).toBe(true);
+    await phone.ask({ k: "push", subscription: null });
+    await expect.poll(() => target.remote.state().phones[0]?.notifications).toBe(false);
+    target.from("phone", id, first);
+    await phone.ask({ k: "push", subscription: SUBSCRIPTION });
+    await expect.poll(() => target.remote.state().phones[0]?.notifications).toBe(true);
+  });
+
+  it("alerts a phone only while its panel is closed", async () => {
+    const target = bench();
+    const { id, key } = await pair(target);
+    const phone = await openPhone(target, id, key);
+    await phone.ask({ k: "push", subscription: SUBSCRIPTION });
+    await expect.poll(() => target.remote.state().phones[0]?.notifications).toBe(true);
+    const notice = { title: "Loja", body: "O plano está pronto para sua aprovação.", jobId: "job-1" };
+    target.remote.notify(notice);
+    expect(target.pushed).toHaveLength(0);
+    target.events?.message(JSON.stringify({ t: "gone", id }));
+    await expect.poll(() => target.remote.state().phones[0]?.connected).toBe(false);
+    target.remote.notify(notice);
+    await expect.poll(() => target.pushed).toEqual([{ phone: id, text: JSON.stringify(notice) }]);
+  });
+
+  it("tells the relay that the last phone was removed before disconnecting", async () => {
+    const target = bench();
+    const { id } = await pair(target);
+    await expect.poll(() => target.allowed().ids).toEqual([id]);
+    expect(target.remote.removePhone(id).phones).toEqual([]);
+    await expect.poll(() => target.remote.state().connection).toBe("off");
+    expect(target.allowed()).toEqual({ ids: [], pairing: false });
+    expect(target.saved.removalPending).toBe(false);
+  });
+});
+
+describe("several phones", () => {
+  it("removes one phone without touching the other and drops a cancelled code", async () => {
+    const target = bench();
+    const first = await pair(target, "iPhone");
+    target.sent.length = 0;
+    const second = await pair(target, "iPad");
+    expect(
+      target.remote
+        .state()
+        .phones.map((phone) => phone.name)
+        .sort(),
+    ).toEqual(["iPad", "iPhone"]);
+    target.remote.removePhone(first.id);
+    await expect.poll(() => target.allowed().ids).toEqual([second.id]);
+    const phone = await openPhone(target, second.id, second.key);
+    await phone.ask({ k: "watch", jobId: null });
+    await expect.poll(() => target.remote.state().phones[0]?.connected).toBe(true);
+    await pairingCode(target);
+    expect(target.remote.cancelPairing().pairing).toBeNull();
+    await expect.poll(() => target.allowed()).toEqual({ ids: [second.id], pairing: false });
+  });
+});
+
+describe("saved phones", () => {
+  it("starts without phones when the saved file cannot be opened", () => {
+    const folder = mkdtempSync(join(tmpdir(), "tunabot-remote-"));
+    try {
+      const cipher = {
+        canPersist: () => true,
+        encrypt: (text: string) => Buffer.from(text),
+        decrypt: (data: Buffer) => data.toString(),
+      };
+      const file = join(folder, "remote.bin");
+      const phone: SavedPhone = { id: "a", name: "iPhone", key: "k", pairedAt: "x", lastSeenAt: null, push: null };
+      createRemoteControlStore(file, () => cipher).write({ ...freshRemoteControl(), phones: [phone] });
+      expect(createRemoteControlStore(file, () => cipher).read().phones).toEqual([phone]);
+      const broken = {
+        ...cipher,
+        decrypt: () => {
+          throw new Error("wrong key");
+        },
+      };
+      expect(createRemoteControlStore(file, () => broken).read().phones).toEqual([]);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("phone notifications", () => {
+  it("encrypts like the RFC 8291 example", () => {
+    const body = encryptPush(SUBSCRIPTION, "When I grow up, I want to be a watermelon", {
+      privateKey: Buffer.from("yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw", "base64url"),
+      salt: Buffer.from("DGv6ra1nlYgDCS1FRnbzlw", "base64url"),
+    });
+    expect(body.toString("base64url")).toBe(
+      "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN",
+    );
+  });
+
+  it("only accepts the notification services of the browsers", () => {
+    expect(readPushSubscription(SUBSCRIPTION)).toEqual(SUBSCRIPTION);
+    for (const endpoint of [
+      "http://web.push.apple.com/a",
+      "https://127.0.0.1/a",
+      "https://push.apple.com.evil.example/a",
+      "https://web.push.apple.com:8443/a",
+    ])
+      expect(readPushSubscription({ ...SUBSCRIPTION, endpoint })).toBeNull();
+  });
+});

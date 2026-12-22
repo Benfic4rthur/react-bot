@@ -26,6 +26,7 @@ import {
   Power,
   RefreshCw,
   RotateCcw,
+  Smartphone,
   Sparkles,
   Volume2,
   X,
@@ -62,6 +63,7 @@ import { GitHubMark } from "./GitHubRepoPicker";
 import { JobViewSettings } from "./JobViewSettings";
 import { ReaderVoiceSettings } from "./ReaderVoiceSettings";
 import { ReleaseNotesSettings } from "./ReleaseNotesSettings";
+import { RemoteControlSettings } from "./RemoteControlSettings";
 import { SettingsSection } from "./SettingsSection";
 import { UpdateHeaderControl } from "./UpdateHeaderControl";
 
@@ -783,6 +785,15 @@ export function ProvidersPanel({
             subtitle="Voz usada no botão Ouvir das respostas. Tudo roda no seu computador, sem internet depois de baixar."
           >
             <ReaderVoiceSettings />
+          </SettingsSection>
+
+          <SettingsSection
+            storageKey="remote-control"
+            icon={<Smartphone className="h-4 w-4 text-zinc-300" />}
+            title="Remote Control"
+            subtitle="Acompanhe os trabalhos pelo celular enquanto este computador estiver ligado."
+          >
+            <RemoteControlSettings />
           </SettingsSection>
 
           <SettingsSection

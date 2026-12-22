@@ -19,6 +19,13 @@ import type {
 } from "@openbot/contracts/ipc-jobs";
 import { type OpenJobLinkResult, splitJobMessageAttachments } from "@openbot/contracts/ipc-jobs";
 import {
+  actorForStage,
+  conversationText,
+  estimateStageProgress,
+  PIPELINE_STAGES,
+  plainMarkdownPreview,
+} from "@openbot/contracts/job-view";
+import {
   AlertTriangle,
   ArrowLeft,
   ArrowUp,
@@ -51,17 +58,9 @@ import { DICTATION_SILENCE_SECONDS, useDictationSendMode } from "../lib/dictatio
 import type { GitHubConnectorRepository, GitHubConnectorStatus } from "../lib/github-api";
 import { useJobViewMode } from "../lib/job-view-preference";
 import { resolveDesktopJobsApi } from "../lib/jobs-api";
-import { plainMarkdownPreview } from "../lib/markdown-blocks";
 import { previewUrlFor } from "../lib/preview-url";
 import { prefetchReading, useReaderPlayer } from "../lib/reader-player";
-import {
-  actorForStage,
-  formatRoleRuntimeSummary,
-  jobStatusMeta,
-  PIPELINE_STAGES,
-  providerLabel,
-  stageLabel,
-} from "../lib/stage-meta";
+import { formatRoleRuntimeSummary, jobStatusMeta, providerLabel, stageLabel } from "../lib/stage-meta";
 import { formatTokens, usageForTimelineEvent } from "../lib/usage-format";
 import { AgentAvatar } from "./AgentAvatar";
 import { AgentRoleConfig, findUnavailableAssignedRoles } from "./AgentRoleConfig";
@@ -2339,29 +2338,6 @@ export function JobWorkspacePage({
   );
 }
 
-function conversationText(event: JobDetail["timeline"][number], pendingId: string | undefined, preStart: boolean) {
-  const { kind, metadata, body, stage } = event;
-  if (kind === "user_message" && (preStart || stage !== "intake")) return body;
-  if (kind === "agent_message" && (metadata.planProposal || metadata.maintenanceReady || metadata.liveAnswer))
-    return body;
-  if (kind === "decision" && (metadata.planApproved || metadata.planDismissed)) return body;
-  if (kind === "decision" && stage === "intake") {
-    if (typeof metadata.task === "string") return metadata.task;
-    // Older jobs stored the confirmed request only inside the formatted event.
-    if (metadata.followUp) return body.slice(body.indexOf("\n") + 1);
-    return body.match(/\nTarefa: ([\s\S]*?)\nAgentes: /u)?.[1];
-  }
-  if (kind === "approval_request" && metadata.approvalId !== pendingId) {
-    if (body.startsWith("Projeto: ") && body.includes("\nAgentes usados:"))
-      return "Simulação concluída. O relatório completo está no registro.";
-    return body;
-  }
-  if (kind === "approval_response" || kind === "stage_interrupted") return body;
-  if (kind === "system_notice" && !metadata.executionMode) return body;
-  if (metadata.githubPublish) return body;
-  return null;
-}
-
 function isFailureTimelineEvent(event: JobDetail["timeline"][number]): boolean {
   if (event.kind === "stage_interrupted") return true;
   if (event.kind !== "system_notice") return false;
@@ -2431,43 +2407,6 @@ const STAGE_STATE_LABELS: Record<"done" | "active" | "interrupted" | "pending", 
   interrupted: "pausada",
   pending: "a fazer",
 };
-
-const EXPECTED_STAGE_SECONDS: Readonly<Record<JobStageId, number>> = {
-  gpt_plan: 90,
-  claude_implement: 420,
-  antigravity_review: 180,
-  gpt_evaluate: 60,
-  user_approval: 60,
-};
-
-function estimateStageProgress(
-  stage: JobStageId | null,
-  stageStartedAt: string | null,
-  liveActivity: JobDetail["liveActivity"],
-  tokens: number,
-  nowMs: number,
-): { percent: number; hint: string } {
-  const expected = stage ? EXPECTED_STAGE_SECONDS[stage] : 180;
-  const startedMs = stageStartedAt ? Date.parse(stageStartedAt) : Number.NaN;
-  const elapsedSec = Number.isFinite(startedMs) ? Math.max(0, (nowMs - startedMs) / 1_000) : 0;
-  const timeCurve = Math.round(5 + 77 * (1 - Math.exp(-elapsedSec / expected)));
-  const tokenBoost = tokens > 0 ? Math.min(10, Math.round(Math.log10(tokens + 1) * 2)) : 0;
-  const fallbackPercent = Math.min(90, Math.max(5, timeCurve + tokenBoost));
-  const reported = liveActivity?.progressPercent;
-  if (typeof reported === "number" && Number.isFinite(reported)) {
-    const blended = Math.min(96, Math.max(reported, Math.min(reported + 6, fallbackPercent)));
-    return {
-      percent: blended,
-      hint: liveActivity?.progressHint
-        ? `Estimativa baseada em: ${liveActivity.progressHint}`
-        : "Estimativa baseada nos marcos já concluídos nesta etapa",
-    };
-  }
-  return {
-    percent: fallbackPercent,
-    hint: "Estimativa baseada no tempo decorrido e na atividade desta etapa",
-  };
-}
 
 const progressPeaks = new Map<string, number>();
 

@@ -1,0 +1,88 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { JobStatus } from "@openbot/contracts/ipc-jobs";
+import { afterEach, describe, expect, it } from "vitest";
+import { JobPhoneNotices, JobPhoneView } from "./job-phone-view";
+import { JobService } from "./job-service";
+
+const cleanups: (() => void | Promise<void>)[] = [];
+
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+function setup() {
+  const root = mkdtempSync(join(tmpdir(), "tunabot-phone-"));
+  cleanups.push(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
+  const jobs = new JobService({ dbPath: join(root, "jobs.db"), defaultExecutionMode: "local_sandbox" });
+  cleanups.push(() => jobs.dispose());
+  const { job } = jobs.createJob({});
+  const source = {
+    listJobs: () => jobs.listJobs(),
+    getJob: (id: string) => jobs.getJob(id),
+    summary: (id: string) => jobs.db.getJobSummary(id),
+  };
+  const move = (status: JobStatus) =>
+    jobs.db.updateJob(job.id, { status, currentStage: "claude_implement", updatedAt: new Date().toISOString() });
+  const say = (kind: "stage_interrupted" | "agent_message", title: string, metadata: Record<string, string | object>) =>
+    jobs.db.appendTimelineEvent({
+      jobId: job.id,
+      kind,
+      actor: "system",
+      stage: "claude_implement",
+      title,
+      body: title,
+      metadata,
+      createdAt: new Date().toISOString(),
+    });
+  return { source, id: job.id, move, say };
+}
+
+describe("phone view", () => {
+  it("never moves the progress back and limits what goes to the phone", () => {
+    const { source, id, move, say } = setup();
+    move("running");
+    let now = Date.now() + 600_000;
+    const view = new JobPhoneView(source, () => now);
+    const before = view.job(id).view.whole?.percent ?? 0;
+    now -= 600_000;
+    expect(view.job(id).view.whole?.percent).toBe(before);
+    expect(view.job(id).view.steps.map((step) => step.state)).toEqual(["done", "now", "next", "next", "next"]);
+    for (let index = 0; index < 60; index += 1)
+      say("agent_message", `${index} ${"x".repeat(9_000)}`, { liveAnswer: "sim" });
+    const { messages } = view.job(id);
+    expect(messages.at(-1)?.text.startsWith("59 ")).toBe(true);
+    expect(JSON.stringify(messages).length).toBeLessThan(120_000);
+  });
+});
+
+describe("phone notices", () => {
+  it("alerts once when the job starts waiting for the user", () => {
+    const { source, id, move } = setup();
+    const notices = new JobPhoneNotices(source);
+    move("running");
+    expect(notices.changed(id)).toBeNull();
+    move("awaiting_plan_approval");
+    expect(notices.changed(id)).toMatchObject({ jobId: id, body: "O plano está pronto para sua aprovação." });
+    expect(notices.changed(id)).toBeNull();
+  });
+
+  it("stays quiet when the user paused and explains the quota", () => {
+    const { source, id, move, say } = setup();
+    const notices = new JobPhoneNotices(source);
+    move("running");
+    notices.changed(id);
+    say("stage_interrupted", "Pausado com segurança", {});
+    move("paused_interrupted");
+    expect(notices.changed(id)).toBeNull();
+    move("running");
+    notices.changed(id);
+    const retryAt = new Date(Date.now() + 3_600_000).toISOString();
+    say("stage_interrupted", "Franquia esgotada", { quotaWait: { retryAt, resetKnown: true } });
+    move("paused_interrupted");
+    expect(notices.changed(id)?.body).toMatch(/^A franquia acabou\. Ele tenta de novo às \d\d:\d\d\.$/u);
+    move("running");
+    expect(notices.changed(id)?.body).toBe("A franquia renovou e o trabalho continuou.");
+  });
+});

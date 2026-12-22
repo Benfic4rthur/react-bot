@@ -6,6 +6,7 @@ import type {
   JobSummary,
   TunaBotUpdateState,
 } from "@openbot/contracts/ipc-jobs";
+import { actorForStage, PIPELINE_STAGES } from "@openbot/contracts/job-view";
 import {
   Archive,
   ArchiveRestore,
@@ -33,7 +34,7 @@ import {
   quotaToneColor,
   windowRingCaption,
 } from "../lib/providers-api";
-import { actorForStage, formatShortTime, jobStatusMeta, PIPELINE_STAGES, providerLabel } from "../lib/stage-meta";
+import { formatShortTime, jobStatusMeta, providerLabel } from "../lib/stage-meta";
 import { AgentAvatar, ProviderQuotaRings } from "./AgentAvatar";
 import { AgentRoleConfig } from "./AgentRoleConfig";
 import { DeleteJobDialog } from "./DeleteJobDialog";

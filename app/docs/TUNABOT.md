@@ -80,6 +80,14 @@ bun run react:dev
 7. Ao final, revise o resumo e clique em **Aprovar resultado** (ou **Solicitar ajustes** para abrir uma nova rodada de correção).
 8. Para usar agentes reais conectados no OpenBot (`codex`, `claude`, `antigravity`), selecione **OpenBot real** no topo do trabalho. Para testar sem risco ou consumo de tokens, mantenha **Sandbox local**.
 
+### Remote Control (painel do celular)
+
+- `phone/panel` é a página do celular (React) e `phone/relay` é o repassador, um Cloudflare Worker com um Durable Object por computador. O TunaBot (`src/main/remote-control`) abre uma conexão de saída com ele; nada fica exposto na rede de casa.
+- O repassador só vê dados criptografados. A chave de cada celular nasce na leitura do QR Code (ECDH P-256 com o segredo do código) e cada conexão usa chaves novas (AES-256-GCM com contador). As regras ficam em `packages/contracts/src/phone-link.ts` e `phone-link-crypto.ts`.
+- Os avisos vão do computador direto para o serviço do navegador (Apple, Google, Mozilla ou Microsoft), sem passar pelo repassador.
+- Testar no computador: `node node_modules/vite/bin/vite.js build -c phone/vite.config.ts`, depois `wrangler dev` dentro de `phone`, e abrir o TunaBot de desenvolvimento com `TUNABOT_PANEL_URL=http://127.0.0.1:8787`.
+- Publicar: o mesmo build e `wrangler deploy` dentro de `phone`.
+
 ## 4. Executar os testes automatizados (em pastas de exemplo temporárias)
 ```powershell
 .\scripts\run-tunabot.ps1 -Action test

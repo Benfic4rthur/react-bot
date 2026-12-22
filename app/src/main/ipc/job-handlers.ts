@@ -40,6 +40,7 @@ import { inspectJobDeliverable, launchJobDeliverable } from "../job-deliverables
 import { openJobFileExternally, previewJobFile, releaseJobFilePreview } from "../job-file-preview";
 import { openJobLink, readJobImage } from "../job-link-opener";
 import type { ReaderSpeechService } from "../reader-speech-service";
+import type { RemoteControl } from "../remote-control/remote-control-service";
 import type { TunaBotUpdater } from "../tunabot-updater";
 import { handler, type IpcGroupHandlers, payloadHandler } from "./define-ipc-group";
 
@@ -48,6 +49,7 @@ export interface JobIpcDependencies {
   markJobViewed?: (id: string) => void;
   updater?: TunaBotUpdater;
   readerSpeech?: ReaderSpeechService;
+  remoteControl: RemoteControl;
   getMainWindow: () => BrowserWindow | null;
 }
 
@@ -56,6 +58,7 @@ export function jobIpcHandlers({
   markJobViewed,
   updater,
   readerSpeech,
+  remoteControl,
   getMainWindow,
 }: JobIpcDependencies): Pick<IpcGroupHandlers, "jobs"> {
   const jobFolder = (jobId: string): string | null => {
@@ -65,6 +68,17 @@ export function jobIpcHandlers({
   return {
     jobs: {
       getWorkspace: handler(() => jobs.getWorkspace()),
+      getRemoteControl: handler(() => remoteControl.state()),
+      startPhonePairing: handler(() => remoteControl.startPairing()),
+      cancelPhonePairing: handler(() => remoteControl.cancelPairing()),
+      removePhone: payloadHandler(parseJobId, (id) => remoteControl.removePhone(id)),
+      setRemoteKeepAwake: payloadHandler(
+        (value) => {
+          if (typeof value !== "boolean") throw new Error("Expected a boolean.");
+          return value;
+        },
+        (enabled) => remoteControl.setKeepAwake(enabled),
+      ),
       listJobs: payloadHandler(parseListJobsInput, (input) => jobs.listJobs(input)),
       markJobViewed: payloadHandler(parseJobId, (id) => {
         markJobViewed?.(id);

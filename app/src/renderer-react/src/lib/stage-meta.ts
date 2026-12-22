@@ -5,7 +5,6 @@ import {
   JOB_PROVIDER_DISPLAY_NAMES,
   type JobAgentRole,
   type JobProviderAvailability,
-  type JobRoleAssignments,
   type JobRoleModelConfig,
   type JobStageId,
   type JobStatus,
@@ -13,52 +12,7 @@ import {
   type JobWorkflowRole,
   pickLatestProviderModel,
 } from "@openbot/contracts/ipc-jobs";
-
-export interface StageDescriptor {
-  id: JobStageId;
-  stepNumber: number;
-  shortLabel: string;
-  title: string;
-  workflowRole: JobWorkflowRole | null;
-}
-
-export const PIPELINE_STAGES: readonly StageDescriptor[] = [
-  {
-    id: "gpt_plan",
-    stepNumber: 1,
-    shortLabel: "Planejamento",
-    title: "Coordenação e planejamento",
-    workflowRole: "plan",
-  },
-  {
-    id: "claude_implement",
-    stepNumber: 2,
-    shortLabel: "Implementação",
-    title: "Implementação e testes",
-    workflowRole: "implement",
-  },
-  {
-    id: "antigravity_review",
-    stepNumber: 3,
-    shortLabel: "Revisão",
-    title: "Revisão e regressões",
-    workflowRole: "review",
-  },
-  {
-    id: "gpt_evaluate",
-    stepNumber: 4,
-    shortLabel: "Avaliação",
-    title: "Avaliação da revisão",
-    workflowRole: "evaluate",
-  },
-  {
-    id: "user_approval",
-    stepNumber: 5,
-    shortLabel: "Aprovação",
-    title: "Aprovação final",
-    workflowRole: null,
-  },
-] as const;
+import { JOB_STATUS_LABELS, PIPELINE_STAGES } from "@openbot/contracts/job-view";
 
 export const ROLE_META: ReadonlyArray<{
   role: JobWorkflowRole;
@@ -105,52 +59,52 @@ export function jobStatusMeta(job: Pick<JobSummary, "status" | "projectStage" | 
 
 export const STATUS_META: Record<JobStatus, { label: string; badgeClass: string; dotClass: string }> = {
   awaiting_intake: {
-    label: "Aguardando tarefa e pasta",
+    label: JOB_STATUS_LABELS.awaiting_intake,
     badgeClass: "bg-white/[0.06] text-zinc-200 border-white/[0.1]",
     dotClass: "bg-zinc-400",
   },
   awaiting_confirmation: {
-    label: "Aguardando confirmação",
+    label: JOB_STATUS_LABELS.awaiting_confirmation,
     badgeClass: "bg-amber-500/12 text-amber-200 border-amber-400/25",
     dotClass: "bg-amber-400",
   },
   awaiting_plan_approval: {
-    label: "Aguardando aprovação do plano",
+    label: JOB_STATUS_LABELS.awaiting_plan_approval,
     badgeClass: "bg-sky-500/15 text-sky-200 border-sky-400/30",
     dotClass: "bg-sky-400",
   },
   running: {
-    label: "Em execução",
+    label: JOB_STATUS_LABELS.running,
     badgeClass: "bg-blue-500/15 text-blue-200 border-blue-400/30",
     dotClass: "bg-blue-400",
   },
   paused_interrupted: {
-    label: "Pausado · Retomar",
+    label: JOB_STATUS_LABELS.paused_interrupted,
     badgeClass: "bg-orange-500/15 text-orange-200 border-orange-400/30",
     dotClass: "bg-orange-400",
   },
   awaiting_approval: {
-    label: "Aguardando sua aprovação",
+    label: JOB_STATUS_LABELS.awaiting_approval,
     badgeClass: "bg-teal-500/15 text-teal-200 border-teal-400/30",
     dotClass: "bg-teal-400",
   },
   approved: {
-    label: "Aprovado",
+    label: JOB_STATUS_LABELS.approved,
     badgeClass: "bg-emerald-500/15 text-emerald-200 border-emerald-400/30",
     dotClass: "bg-emerald-400",
   },
   completed: {
-    label: "Concluído",
+    label: JOB_STATUS_LABELS.completed,
     badgeClass: "bg-emerald-500/10 text-emerald-200 border-emerald-400/20",
     dotClass: "bg-emerald-400",
   },
   failed: {
-    label: "Falhou · Retomar",
+    label: JOB_STATUS_LABELS.failed,
     badgeClass: "bg-rose-500/15 text-rose-200 border-rose-400/30",
     dotClass: "bg-rose-400",
   },
   cancelled: {
-    label: "Cancelado",
+    label: JOB_STATUS_LABELS.cancelled,
     badgeClass: "bg-white/[0.05] text-zinc-400 border-white/[0.08]",
     dotClass: "bg-zinc-500",
   },
@@ -205,23 +159,6 @@ export function actorMeta(actor: JobAgentRole): { label: string; pillClass: stri
     pillClass: "bg-sky-500/15 text-sky-200 border-sky-400/25",
     borderClass: "border-white/[0.08]",
   };
-}
-
-export function actorForStage(stage: JobStageId | null, assignments: JobRoleAssignments): JobAgentRole {
-  switch (stage) {
-    case "gpt_plan":
-      return assignments.plan;
-    case "claude_implement":
-      return assignments.implement;
-    case "antigravity_review":
-      return assignments.review;
-    case "gpt_evaluate":
-      return assignments.evaluate;
-    case "user_approval":
-      return "user";
-    default:
-      return assignments.plan;
-  }
 }
 
 export function formatShortTime(iso: string): string {

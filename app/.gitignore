@@ -7,6 +7,7 @@ dist-tunabot/
 apps/*/dist/
 dist-tunabot/
 apps/*/.wrangler/
+/phone/.wrangler/
 apps/*/worker-configuration.d.ts
 coverage/
 .DS_Store

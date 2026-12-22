@@ -905,6 +905,7 @@ import type { MarketplaceListingLink } from "./marketplace-links";
 import type { AccountSession, MobileConnectedDevice, MobileConnectLink, MobileConnectTicket } from "./mobile-connect";
 import type { McpManagementInput, McpManagementState } from "./openbot-mcp";
 import type { AcceptedOwnerTransfer, OwnerTransfer } from "./owner-transfer";
+import type { RemoteControlState } from "./phone-link";
 import type { PluginCatalog } from "./plugin-catalog";
 import type { ReferralPageRequest, ReferralState } from "./referral";
 import type { AgentActiveQueues } from "./team-protocol/agent-active-queues-v1";
@@ -2608,8 +2609,14 @@ export const IPC_ENDPOINTS = {
     getSpeechState: request<ReaderVoice, ReaderSpeechState>()("jobs:get-speech-state"),
     prepareSpeech: request<ReaderVoice, ReaderSpeechState>()("jobs:prepare-speech"),
     synthesizeSpeech: request<SynthesizeReaderInput, SynthesizedReaderSpeech>()("jobs:synthesize-speech"),
+    getRemoteControl: request<undefined, RemoteControlState>()("jobs:get-remote-control"),
+    startPhonePairing: request<undefined, RemoteControlState>()("jobs:start-phone-pairing"),
+    cancelPhonePairing: request<undefined, RemoteControlState>()("jobs:cancel-phone-pairing"),
+    removePhone: request<string, RemoteControlState>()("jobs:remove-phone"),
+    setRemoteKeepAwake: request<boolean, RemoteControlState>()("jobs:set-remote-keep-awake"),
     event: event<JobPushEvent>()("jobs:event"),
     updateEvent: event<TunaBotUpdateState>()("jobs:update-event"),
+    remoteControlEvent: event<RemoteControlState>()("jobs:remote-control-event"),
   },
 } as const;
 

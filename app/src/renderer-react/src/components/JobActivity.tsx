@@ -1,7 +1,8 @@
 import type { JobDetail, JobTimelineEvent, JobTurnUsage } from "@openbot/contracts/ipc-jobs";
+import { actorForStage } from "@openbot/contracts/job-view";
 import { Check, ChevronDown, ChevronRight } from "lucide-react";
 import { useEffect, useState } from "react";
-import { actorForStage, providerLabel } from "../lib/stage-meta";
+import { providerLabel } from "../lib/stage-meta";
 import { AgentAvatar } from "./AgentAvatar";
 import { type LinkOpener, MarkdownMessage } from "./MarkdownMessage";
 import { ReplyActions } from "./ReplyActions";

@@ -1,4 +1,5 @@
 import type { JobTurnUsage } from "@openbot/contracts/ipc-jobs";
+import { visibleMarkdown } from "@openbot/contracts/job-view";
 import {
   Check,
   Copy,
@@ -13,7 +14,6 @@ import {
   Volume2,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { visibleMarkdown } from "../lib/markdown-blocks";
 import {
   confirmReaderDownload,
   cycleReaderRate,

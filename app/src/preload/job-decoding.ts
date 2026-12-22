@@ -23,6 +23,7 @@ import {
   type SynthesizedReaderSpeech,
   type TunaBotUpdateState,
 } from "@openbot/contracts/ipc";
+import type { RemoteControlState } from "@openbot/contracts/phone-link";
 import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 
 function requireRecord(value: unknown, label: string): DynamicRecord {
@@ -142,6 +143,14 @@ export function decodeReaderSpeechState(value: unknown): ReaderSpeechState {
     progress: typeof record.progress === "number" ? record.progress : null,
     error: isString(record.error) ? record.error : null,
   };
+}
+
+export function decodeRemoteControlState(value: unknown): RemoteControlState {
+  const record = requireRecord(value, "RemoteControlState");
+  if (typeof record.available !== "boolean" || !isString(record.connection) || !Array.isArray(record.phones)) {
+    throw new Error("Invalid RemoteControlState payload.");
+  }
+  return validatedPayload<RemoteControlState>(value);
 }
 
 export function decodeSynthesizedReaderSpeech(value: unknown): SynthesizedReaderSpeech {

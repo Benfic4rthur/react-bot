@@ -6,6 +6,16 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.99.0] - 2026-12-22
+
+### Added
+
+- **Remote Control:** em **Configurações > Remote Control** você conecta o celular lendo um QR Code e acompanha os trabalhos de qualquer lugar: andamento, tarefas da etapa e conversa. O painel é uma página que vai para a Tela de Início do iPhone, sem App Store. Nesta versão ele só mostra; os comandos ficam no computador.
+- **Avisos no celular:** plano pronto, entrega para aprovar, franquia que acabou ou renovou, trabalho concluído e erro.
+- **Lista de celulares liberados:** nome, se está conectado agora, última vez e botão para desconectar. O TunaBot avisa quando um celular novo é conectado.
+- O conteúdo sai criptografado do computador e só o seu celular consegue abrir. O QR Code serve para um celular só e vence em 5 minutos.
+- Enquanto houver um celular liberado, o TunaBot não deixa o computador suspender. Dá para desligar isso na mesma tela.
+
 ## [0.98.1] - 2026-12-22
 
 ### Fixed

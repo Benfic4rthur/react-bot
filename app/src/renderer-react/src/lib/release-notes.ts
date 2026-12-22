@@ -6,6 +6,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.99.0",
+    date: "22/12/2026",
+    items: [
+      "Remote Control: conecte o celular por QR Code em Configurações e acompanhe os trabalhos de qualquer lugar.",
+      "O celular recebe avisos de plano pronto, entrega para aprovar, franquia, trabalho concluído e erro.",
+      "Você vê os celulares liberados, quem está conectado agora e pode desconectar quando quiser.",
+    ],
+  },
+  {
     version: "0.98.1",
     date: "22/12/2026",
     items: ["Escolher Nenhuma como agente reserva agora fica salvo."],

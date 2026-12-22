@@ -46,6 +46,7 @@ import type {
   SynthesizeReaderInput,
   TunaBotUpdateState,
 } from "@openbot/contracts/ipc-jobs";
+import type { RemoteControlState } from "@openbot/contracts/phone-link";
 import type { OpenBotVoiceWindow } from "./dictation";
 import type { OpenBotGitHubWindow } from "./github-api";
 import type { OpenBotProvidersWindow } from "./providers-api";
@@ -114,6 +115,12 @@ export interface JobsApi {
   getSpeechState?(voice: ReaderVoice): Promise<ReaderSpeechState>;
   prepareSpeech?(voice: ReaderVoice): Promise<ReaderSpeechState>;
   synthesizeSpeech?(input: SynthesizeReaderInput): Promise<SynthesizedReaderSpeech>;
+  getRemoteControl?(): Promise<RemoteControlState>;
+  startPhonePairing?(): Promise<RemoteControlState>;
+  cancelPhonePairing?(): Promise<RemoteControlState>;
+  removePhone?(id: string): Promise<RemoteControlState>;
+  setRemoteKeepAwake?(enabled: boolean): Promise<RemoteControlState>;
+  onRemoteControlEvent?(listener: (state: RemoteControlState) => void): () => void;
   onEvent(listener: (event: JobPushEvent) => void): () => void;
   onUpdateEvent?(listener: (state: TunaBotUpdateState) => void): () => void;
 }

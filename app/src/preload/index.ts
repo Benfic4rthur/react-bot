@@ -418,6 +418,7 @@ import {
   decodeOptionalJobString,
   decodePickJobFolderResult,
   decodeReaderSpeechState,
+  decodeRemoteControlState,
   decodeSynthesizedReaderSpeech,
   decodeTunaBotUpdateState,
 } from "./job-decoding";
@@ -2120,8 +2121,14 @@ const openbotApi: OpenBotDesktopApi = {
     getSpeechState: decodeReaderSpeechState,
     prepareSpeech: decodeReaderSpeechState,
     synthesizeSpeech: decodeSynthesizedReaderSpeech,
+    getRemoteControl: decodeRemoteControlState,
+    startPhonePairing: decodeRemoteControlState,
+    cancelPhonePairing: decodeRemoteControlState,
+    removePhone: decodeRemoteControlState,
+    setRemoteKeepAwake: decodeRemoteControlState,
     event: decodeJobPushEvent,
     updateEvent: decodeTunaBotUpdateState,
+    remoteControlEvent: decodeRemoteControlState,
   }),
 };
 
