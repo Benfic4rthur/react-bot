@@ -1,5 +1,5 @@
 import type { JobDetail } from "@openbot/contracts/ipc-jobs";
-import { ArrowRight, CheckCircle2, ChevronDown, Circle, ListChecks, Loader2 } from "lucide-react";
+import { ArrowRight, CheckCircle2, ChevronDown, Circle, ListChecks, Loader2, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import type { JobWorkRunner } from "./JobOnboardingForm";
 
@@ -7,40 +7,74 @@ interface RoadmapCardProps {
   detail: JobDetail;
   busy: boolean;
   onRun: JobWorkRunner;
+  onOpenJob?: ((jobId?: string) => void) | undefined;
 }
 
-export function RoadmapCard({ detail, busy, onRun }: RoadmapCardProps) {
+export function RoadmapCard({ detail, busy, onRun, onOpenJob }: RoadmapCardProps) {
   const { job } = detail;
   const roadmap = detail.work?.roadmap;
   const [open, setOpen] = useState(false);
   const [confirmingStop, setConfirmingStop] = useState(false);
   if (!roadmap || job.jobKind === "onboarding") return null;
-  if (job.jobKind === "task" && roadmap.lastJobId !== job.id) return null;
-
   const total = roadmap.stages.length;
   const done = roadmap.stages.filter((stage) => stage.done).length;
   const current = roadmap.current === null ? null : roadmap.stages[roadmap.current];
   const number = (roadmap.current ?? 0) + 1;
   const active = roadmap.activeJobId !== null;
+  const elsewhere = job.jobKind === "task" && roadmap.lastJobId !== job.id;
+  if (elsewhere) {
+    if (!active || !current) return null;
+    return (
+      <section
+        aria-label="Etapas do projeto"
+        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-400/30 bg-[#17181c] p-4"
+      >
+        <h2 className="text-sm font-medium text-zinc-100">
+          A etapa {number} de {total} já começou: {current.title}
+        </h2>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => onOpenJob?.(roadmap.lastJobId)}
+          className="inline-flex items-center gap-2 rounded-xl bg-sky-400 px-4 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-sky-300 disabled:opacity-50"
+        >
+          <ArrowRight className="h-3.5 w-3.5" />
+          Abrir a etapa {number}
+        </button>
+      </section>
+    );
+  }
   const canContinue =
     Boolean(current) && !active && (job.status === "approved" || job.status === "completed") && !detail.work?.flow;
   const publishing = job.githubPublishStatus === "publishing";
+  const notSent = roadmap.activeJobId === job.id && job.status === "approved" && job.githubPublishStatus === "failed";
+  const sending = roadmap.activeJobId === job.id && job.status === "approved" && publishing;
   const title = !current
     ? `As ${total} etapas do projeto foram concluídas`
-    : active
-      ? `Etapa ${number} de ${total}: ${current.title}`
-      : `${done > 0 ? `${done} de ${total} etapas prontas. ` : ""}Próxima: etapa ${number}, ${current.title}`;
+    : notSent
+      ? `A etapa ${number} foi aprovada, mas ainda não subiu para o GitHub`
+      : sending
+        ? `Enviando a etapa ${number} para o GitHub`
+        : active
+          ? `Etapa ${number} de ${total}: ${current.title}`
+          : `${done > 0 ? `${done} de ${total} etapas prontas. ` : ""}Próxima: etapa ${number}, ${current.title}`;
 
   return (
     <section
       aria-label="Etapas do projeto"
-      className={`rounded-2xl border p-4 ${canContinue ? "border-amber-400/35 bg-[#1c1913]" : "border-white/[0.1] bg-[#17181c]"}`}
+      className={`rounded-2xl border p-4 ${canContinue || notSent ? "border-amber-400/35 bg-[#1c1913]" : "border-white/[0.1] bg-[#17181c]"}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 flex-1 items-start gap-2.5">
           <ListChecks className={`mt-0.5 h-4 w-4 shrink-0 ${canContinue ? "text-amber-300" : "text-sky-300"}`} />
           <div className="min-w-0">
             <h2 className="text-sm font-medium text-zinc-100">{title}</h2>
+            {notSent && (
+              <p className="mt-1 text-xs leading-relaxed text-zinc-300">
+                {job.githubPublishSummary ? `${job.githubPublishSummary} ` : ""}
+                Ela continua salva neste computador. A próxima etapa só começa depois do envio.
+              </p>
+            )}
             {canContinue && (
               <p className="mt-1 text-xs leading-relaxed text-zinc-300">
                 O projeto ainda não terminou. Ao continuar, o planejador recebe o pedido original e prepara o plano
@@ -49,6 +83,17 @@ export function RoadmapCard({ detail, busy, onRun }: RoadmapCardProps) {
             )}
           </div>
         </div>
+        {notSent && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onRun((api) => api.retryTaskPublish?.(job.id) ?? Promise.resolve(null))}
+            className="inline-flex items-center gap-2 rounded-xl bg-amber-300 px-4 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-amber-200 disabled:opacity-50"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Enviar de novo
+          </button>
+        )}
         {canContinue && (
           <button
             type="button"
@@ -90,7 +135,7 @@ export function RoadmapCard({ detail, busy, onRun }: RoadmapCardProps) {
               </li>
             ))}
           </ol>
-          {!active && (
+          {(!active || notSent) && (
             <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-zinc-400">
               {confirmingStop ? (
                 <>

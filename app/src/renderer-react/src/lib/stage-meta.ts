@@ -87,8 +87,14 @@ export const ROLE_META: ReadonlyArray<{
   },
 ] as const;
 
-export function jobStatusMeta(job: Pick<JobSummary, "status" | "projectStage">) {
+export function jobStatusMeta(job: Pick<JobSummary, "status" | "projectStage" | "githubPublishStatus">) {
   const meta = STATUS_META[job.status];
+  if (job.status === "approved" && job.githubPublishStatus === "failed")
+    return {
+      label: "Não subiu para o GitHub",
+      badgeClass: "bg-rose-500/15 text-rose-200 border-rose-400/30",
+      dotClass: "bg-rose-400",
+    };
   if (!job.projectStage || (job.status !== "approved" && job.status !== "completed")) return meta;
   return {
     label: `Falta a etapa ${job.projectStage.number} de ${job.projectStage.total}`,

@@ -110,6 +110,7 @@ export interface GitHubPublishStageContext extends JobStageContext {
   repoFullName: string;
   repoPrivate: boolean | null;
   approvalNote: string | null;
+  publishRules: string | null;
 }
 
 export interface JobStageExecutor {
@@ -863,6 +864,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         `Pasta local do projeto: ${ctx.projectPath}`,
         `Repositório GitHub alvo: https://github.com/${ctx.repoFullName}.git (${visibility})`,
         ctx.approvalNote ? `Observação do usuário na aprovação: ${ctx.approvalNote}` : "",
+        ctx.publishRules ? `Regra obrigatória deste envio: ${ctx.publishRules}` : "",
         `Você tem liberdade para escolher a melhor e mais segura forma de subir as alterações sem quebrar nada no repositório:`,
         `1. Inspecione git status, git branch, git remote -v e o histórico recente.`,
         `2. Se a pasta ainda não tiver remote origin configurado para https://github.com/${ctx.repoFullName}.git, configure-o com segurança.`,

@@ -507,6 +507,15 @@ export function JobWorkspacePage({
   const isFinished = job.status === "approved" || job.status === "completed";
   const isAwaitingPlanApproval = job.status === "awaiting_plan_approval";
   const publishing = job.githubPublishStatus === "publishing";
+  const roadmap = detail.work?.roadmap;
+  const policy = detail.work?.policy;
+  const canPublish = Boolean(
+    job.githubRepoFullName && (job.jobKind !== "maintenance" || policy) && policy?.strategy !== "local_only",
+  );
+  const stageNumber = roadmap?.activeJobId === job.id && roadmap.current !== null ? roadmap.current + 1 : 0;
+  const stageTotal = roadmap?.stages.length ?? 0;
+  const stageGoesToGitHub = stageNumber > 0 && canPublish;
+  const stageUsesBranch = policy?.strategy === "branch_push" || policy?.strategy === "branch_pr";
   const isLockedApprovedCreation = job.jobKind === "task" && job.status === "approved" && !publishing;
   const currentRuns = stageRuns.slice(stageRuns.map((run) => run.stage).lastIndexOf("gpt_plan"));
   const isInterrupted = job.status === "paused_interrupted" || job.status === "failed";
@@ -1618,6 +1627,14 @@ export function JobWorkspacePage({
                     className="mt-3 w-full rounded-xl border border-white/[0.1] bg-[#111214] px-3.5 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-teal-400 focus:outline-none"
                   />
 
+                  {stageNumber > 0 && (
+                    <p className="mt-3 text-xs leading-relaxed text-zinc-300">
+                      {stageGoesToGitHub
+                        ? "Esta etapa sobe para o GitHub assim que você aprovar. A próxima só começa depois que o envio for conferido."
+                        : "Esta etapa vai ficar só neste computador. Escolha um repositório do GitHub acima para ter uma cópia segura dela."}
+                    </p>
+                  )}
+
                   <div className="mt-3 flex flex-wrap justify-end gap-2">
                     <button
                       type="button"
@@ -1630,57 +1647,57 @@ export function JobWorkspacePage({
                     >
                       Solicitar ajustes
                     </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => {
-                        onDecideApproval({
-                          approved: true,
-                          note: approvalNote.trim() || undefined,
-                          publishToGitHub: false,
-                        });
-                        setApprovalNote("");
-                      }}
-                      className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition disabled:opacity-50 ${
-                        job.githubRepoFullName
-                          ? "border border-white/[0.14] bg-[#1d1f24] text-zinc-100 hover:bg-[#262930]"
-                          : "bg-[#f3f4f6] text-[#111214] hover:bg-white"
-                      }`}
-                    >
-                      <Check className="h-4 w-4" />
-                      {job.githubRepoFullName &&
-                      (job.jobKind !== "maintenance" || detail.work?.policy) &&
-                      detail.work?.policy?.strategy !== "local_only"
-                        ? "Aprovar apenas localmente"
-                        : "Aprovar resultado"}
-                    </button>
-                    {job.githubRepoFullName &&
-                      (job.jobKind !== "maintenance" || detail.work?.policy) &&
-                      detail.work?.policy?.strategy !== "local_only" && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => {
-                            onDecideApproval({
-                              approved: true,
-                              note: approvalNote.trim() || undefined,
-                              publishToGitHub: true,
-                              githubRepoFullName: job.githubRepoFullName,
-                              githubRepoPrivate: job.githubRepoPrivate,
-                            });
-                            setApprovalNote("");
-                          }}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#f3f4f6] px-4 py-2 text-xs font-semibold text-[#111214] hover:bg-white disabled:opacity-50"
-                        >
-                          <Upload className="h-4 w-4" />
-                          Aprovar e subir no GitHub
-                        </button>
-                      )}
+                    {!stageGoesToGitHub && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          onDecideApproval({
+                            approved: true,
+                            note: approvalNote.trim() || undefined,
+                            publishToGitHub: false,
+                          });
+                          setApprovalNote("");
+                        }}
+                        className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition disabled:opacity-50 ${
+                          job.githubRepoFullName
+                            ? "border border-white/[0.14] bg-[#1d1f24] text-zinc-100 hover:bg-[#262930]"
+                            : "bg-[#f3f4f6] text-[#111214] hover:bg-white"
+                        }`}
+                      >
+                        <Check className="h-4 w-4" />
+                        {canPublish ? "Aprovar apenas localmente" : "Aprovar resultado"}
+                      </button>
+                    )}
+                    {canPublish && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          onDecideApproval({
+                            approved: true,
+                            note: approvalNote.trim() || undefined,
+                            publishToGitHub: true,
+                            githubRepoFullName: job.githubRepoFullName,
+                            githubRepoPrivate: job.githubRepoPrivate,
+                          });
+                          setApprovalNote("");
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#f3f4f6] px-4 py-2 text-xs font-semibold text-[#111214] hover:bg-white disabled:opacity-50"
+                      >
+                        <Upload className="h-4 w-4" />
+                        {stageGoesToGitHub && !stageUsesBranch && stageNumber < stageTotal
+                          ? `Aprovar, subir no GitHub e ir para a etapa ${stageNumber + 1}`
+                          : "Aprovar e subir no GitHub"}
+                      </button>
+                    )}
                   </div>
                 </section>
               )}
 
-              {!isPreStart && onWorkAction && <RoadmapCard detail={detail} busy={busy} onRun={onWorkAction} />}
+              {!isPreStart && onWorkAction && (
+                <RoadmapCard detail={detail} busy={busy} onRun={onWorkAction} onOpenJob={onOpenMaintenanceJob} />
+              )}
             </div>
           </div>
 

@@ -152,6 +152,7 @@ import {
   type RoutineResultsHandle,
   routineResultNoticeEvent,
 } from "../backend/routine-results/routine-results";
+import { removeFolder } from "../backend/safe-removal";
 import { SidebarLayoutStore } from "../backend/sidebar-layout-store";
 import { StorageUsageScanner, StorageUsageService } from "../backend/storage-usage";
 import { TeamChatStore } from "../backend/team-chat-store";
@@ -5458,6 +5459,10 @@ export async function createApplicationServices({
   await runCauseEffect(groqVoiceKeys.load());
   const voiceModelFetch = (input: string | URL | Request, init?: RequestInit) =>
     net.fetch(input instanceof URL ? input.href : input, init);
+  if (app.isPackaged)
+    void removeFolder(join(process.resourcesPath, "voice", "model")).catch((error: unknown) =>
+      logger.warn("Could not remove the unused voice model copy.", toLogValue(error)),
+    );
   const voice = new VoiceTranscriptionService({
     resourcesRoot: app.isPackaged ? join(process.resourcesPath, "voice") : resolve(".openbot-build/voice"),
     modelDirectories: {

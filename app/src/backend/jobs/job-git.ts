@@ -348,6 +348,33 @@ export interface CommitOutcome {
   committedFiles: string[];
 }
 
+export async function confirmPublished(cwd: string, changedPaths: readonly string[]): Promise<string[]> {
+  const head = await headSha(cwd);
+  if (!head) throw new Error("A pasta do projeto ainda não tem nenhum commit.");
+  const remote = await gitOrThrow(
+    cwd,
+    ["ls-remote", "--heads", "origin"],
+    "Não foi possível conferir o envio no GitHub",
+  );
+  const published = remote.split(/\r?\n/u).flatMap((line) => line.trim().split(/\s+/u)[0] || []);
+  let found = published.includes(head);
+  for (const sha of published) {
+    if (found) break;
+    found = (await git(cwd, ["merge-base", "--is-ancestor", head, sha])).code === 0;
+  }
+  if (!found) throw new Error(`O commit ${head.slice(0, 8)} ainda não está no GitHub.`);
+  const changed = changedPaths.map((path) => path.replaceAll("\\", "/"));
+  const left = (await statusPorcelain(cwd))
+    .map((line) => line.slice(3).replace(/^"|"$/gu, "").split(" -> ").at(-1) ?? "")
+    .filter(Boolean);
+  const missing = left.filter(
+    (path) => !isSecretFile(path) && changed.some((name) => name === path || name.endsWith(`/${path}`)),
+  );
+  if (missing.length > 0)
+    throw new Error(`Arquivos deste trabalho ficaram fora do envio: ${missing.slice(0, 20).join(", ")}`);
+  return left;
+}
+
 export async function commitAll(cwd: string, message: string): Promise<CommitOutcome> {
   const lines = await statusPorcelain(cwd);
   const paths = lines.map((line) => line.slice(3).replace(/^"|"$/gu, "").split(" -> ").at(-1) ?? "").filter(Boolean);

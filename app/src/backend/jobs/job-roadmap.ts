@@ -186,11 +186,13 @@ export class ProjectRoadmapStore {
     this.save({ ...roadmap, activeJobId: null, current: nextStage(roadmap.stages) }, now);
   }
 
-  finishStage(projectId: string | null, jobId: string, now: string): void {
+  finishStage(projectId: string | null, jobId: string, now: string): boolean {
     const roadmap = this.get(projectId);
-    if (roadmap?.activeJobId !== jobId) return;
+    if (roadmap?.activeJobId !== jobId) return false;
     const stages = roadmap.stages.map((stage, index) => (index === roadmap.current ? { ...stage, done: true } : stage));
-    this.save({ ...roadmap, stages, activeJobId: null, current: nextStage(stages) }, now);
+    const current = nextStage(stages);
+    this.save({ ...roadmap, stages, activeJobId: null, current }, now);
+    return current !== null;
   }
 
   info(projectId: string | null): ProjectRoadmapInfo | null {
@@ -208,7 +210,7 @@ export class ProjectRoadmapStore {
     const pending = new Map<string, { number: number; total: number }>();
     for (const row of this.#db.prepare("SELECT project_id FROM project_roadmaps").all()) {
       const roadmap = this.get(String(row.project_id));
-      if (roadmap && roadmap.current !== null)
+      if (roadmap && roadmap.current !== null && !roadmap.activeJobId)
         pending.set(roadmap.lastJobId, { number: roadmap.current + 1, total: roadmap.stages.length });
     }
     return pending;

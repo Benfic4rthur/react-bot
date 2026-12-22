@@ -11,7 +11,7 @@ import {
 } from "@openbot/contracts/ipc";
 import { splitJobMessageAttachments } from "@openbot/contracts/ipc-jobs";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { type JobStageExecutor, LocalSandboxStageExecutor } from "../../backend/jobs/job-executor";
 import { JobService } from "../../backend/jobs/job-service";
 import { App } from "./App";
@@ -344,7 +344,7 @@ describe("TunaBot UI — projetos, configuração dos agentes, bloqueio de indis
       );
       const next = service.listJobs().find((job) => job.jobKind === "maintenance");
       await service.waitForIdle(next?.id);
-      expect(next?.projectStage).toEqual({ number: 2, total: 3 });
+      expect(next?.projectStage).toBeNull();
 
       act(() => void service.dismissJobPlan(next?.id ?? ""));
       expect((await screen.findAllByText("Falta a etapa 2 de 3")).length).toBeGreaterThan(0);
@@ -353,6 +353,46 @@ describe("TunaBot UI — projetos, configuração dos agentes, bloqueio de indis
       fireEvent.click(screen.getByRole("button", { name: "Encerrar lista" }));
       await waitFor(() => expect(screen.queryByRole("region", { name: "Etapas do projeto" })).toBeNull());
     } finally {
+      await service.dispose();
+    }
+  });
+
+  it("sobe a etapa aprovada, avisa se o envio falhou e abre a próxima já começada", async () => {
+    const sample = createSampleFolder("sample-envio");
+    const { api, providersApi, githubApi, service } = createTestApi([]);
+    api.retryTaskPublish = async (jobId) => service.retryTaskPublish(jobId);
+    try {
+      const jobId = service.createJob({}).job.id;
+      await service.setJobFolder({ jobId, folderPath: sample });
+      service.setJobGitHubRepo({ jobId, repoFullName: "dono/envio", repoPrivate: true });
+      await service.confirmJobStart({
+        jobId,
+        title: "Envio",
+        taskDescription: "Envio\n\nETAPAS DO PROJETO\n1. [AGORA] Fundação — base\n2. [DEPOIS] Motor 3D — galáxia",
+      });
+      await service.waitForIdle(jobId);
+      service.approveJobPlan({ jobId });
+      await service.waitForIdle(jobId);
+      render(<App api={api} providersApi={providersApi} githubApi={githubApi} />);
+      const [entry] = await screen.findAllByText("Envio");
+      if (!entry) throw new Error("Trabalho não encontrado");
+      fireEvent.click(entry);
+      const approve = await screen.findByRole("button", { name: "Aprovar, subir no GitHub e ir para a etapa 2" });
+      expect(screen.queryByRole("button", { name: "Aprovar apenas localmente" })).toBeNull();
+      vi.spyOn(LocalSandboxStageExecutor.prototype, "runGitHubPublish").mockRejectedValueOnce(
+        new Error("Sem internet."),
+      );
+      fireEvent.click(approve);
+      const card = await screen.findByText("A etapa 1 foi aprovada, mas ainda não subiu para o GitHub");
+      expect(card).toBeInTheDocument();
+      expect(screen.getAllByText("Não subiu para o GitHub").length).toBeGreaterThan(0);
+      fireEvent.click(screen.getByRole("button", { name: "Enviar de novo" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Abrir a etapa 2" }));
+      await waitFor(() =>
+        expect(screen.getByRole("region", { name: "Etapas do projeto" })).toHaveTextContent("Etapa 2 de 2: Motor 3D"),
+      );
+    } finally {
+      vi.restoreAllMocks();
       await service.dispose();
     }
   });

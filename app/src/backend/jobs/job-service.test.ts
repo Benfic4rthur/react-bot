@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,6 +25,7 @@ import {
   parseReviewEscalationDecision,
   startsWithNothingToDoMarker,
 } from "./job-executor";
+import { confirmPublished } from "./job-git";
 import { JobService } from "./job-service";
 
 const tempRoots: string[] = [];
@@ -107,6 +109,104 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       await service.dispose();
     }
   });
+
+  it("sobe cada etapa para o GitHub, confere o envio e só depois começa a próxima", async () => {
+    const env = createTempWorkspace();
+    const folder = env.glintFolder;
+    const remote = join(env.root, "remoto.git");
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: folder, encoding: "utf8" }).trim();
+    execFileSync("git", ["init", "--bare", "-b", "main", remote]);
+    git("init", "-b", "main");
+    git("config", "user.name", "Teste");
+    git("config", "user.email", "teste@example.com");
+    git("config", `url.${remote.replaceAll("\\", "/")}.insteadOf`, "https://github.com/dono/etapas.git");
+    git("remote", "add", "origin", "https://github.com/dono/etapas.git");
+    const titles = ["Fundação", "Motor 3D"];
+    const block = (current: number) =>
+      [
+        "Plano",
+        "ETAPAS DO PROJETO",
+        ...titles.map((title, index) => {
+          const state = index < current ? "FEITA" : index === current ? "AGORA" : "DEPOIS";
+          return `${index + 1}. [${state}] ${title} — entrega`;
+        }),
+      ].join("\n");
+    const plans = [block(0), block(1)];
+    const publishPrompts: string[] = [];
+    let pushes = false;
+    const liveExecutor = new OpenBotLiveStageExecutor({
+      getProviderStatuses: () =>
+        (["codex", "claude", "antigravity"] as const).map((id) => ({
+          id,
+          displayName: id,
+          state: "available",
+          version: null,
+          message: null,
+        })),
+      runIsolatedProviderTurn: async ({ role, prompt }) => {
+        if (prompt.includes("publicar as atualizações no GitHub")) {
+          publishPrompts.push(prompt);
+          git("add", "-A");
+          git("commit", "--allow-empty", "-m", "Etapa");
+          if (pushes) git("push", "origin", "main");
+          return { agentId: role, replyText: "Enviado." };
+        }
+        if (role === "plan") return { agentId: role, replyText: plans.shift() ?? "" };
+        if (role === "implement") writeFileSync(join(folder, `etapa-${plans.length}.txt`), "pronto");
+        return { agentId: role, replyText: "Veredicto: Aprovado. Feito." };
+      },
+    });
+    const service = new JobService({ dbPath: env.dbPath, liveExecutor });
+    try {
+      const jobId = service.createJob({ executionMode: "openbot_live" }).job.id;
+      await service.setJobFolder({ jobId, folderPath: folder });
+      service.setJobGitHubRepo({ jobId, repoFullName: "dono/etapas", repoPrivate: true });
+      await service.confirmJobStart({ jobId, taskDescription: "Projeto em etapas" });
+      await service.waitForIdle(jobId);
+      service.approveJobPlan({ jobId });
+      await service.waitForIdle(jobId);
+
+      expect(service.decideApproval({ jobId, approved: true }).job.githubPublishStatus).toBe("publishing");
+      await service.waitForIdle(jobId);
+      const failed = service.getJob(jobId);
+      expect(failed.job).toMatchObject({ status: "approved", githubPublishStatus: "failed", projectStage: null });
+      expect(failed.job.githubPublishSummary).toContain("ainda não está no GitHub");
+      expect(failed.work?.roadmap).toMatchObject({ current: 0, activeJobId: jobId });
+      expect(service.listJobs()).toHaveLength(1);
+      await expect(service.continueRoadmap(jobId)).rejects.toThrow("ainda não subiu para o GitHub");
+
+      pushes = true;
+      expect(service.retryTaskPublish(jobId).job.githubPublishStatus).toBe("publishing");
+      await service.waitForIdle(jobId);
+      expect(publishPrompts[1]).toContain("não crie outra branch");
+      expect(publishPrompts[1]).toContain("A tentativa anterior de envio falhou");
+      expect(service.getJob(jobId).job.githubPublishStatus).toBe("published");
+      expect(git("ls-remote", "origin", "refs/heads/main")).toContain(git("rev-parse", "HEAD"));
+
+      const next = service.listJobs().find((job) => job.jobKind === "maintenance");
+      if (!next) throw new Error("A próxima etapa não começou");
+      expect(next.taskDescription).toContain("Etapa 2 de 2: Motor 3D");
+      await service.waitForIdle(next.id);
+      expect(service.getJob(next.id).job.status).toBe("awaiting_plan_approval");
+      service.approveJobPlan({ jobId: next.id });
+      await service.waitForIdle(next.id);
+      service.decideApproval({ jobId: next.id, approved: true });
+      await service.waitForIdle(next.id);
+      const last = service.getJob(next.id);
+      expect(last.job).toMatchObject({ status: "approved", githubPublishStatus: "published", projectStage: null });
+      expect(last.work?.roadmap?.stages.every((stage) => stage.done)).toBe(true);
+      expect(execFileSync("git", ["ls-tree", "--name-only", "main"], { cwd: remote, encoding: "utf8" })).toContain(
+        "etapa-0.txt",
+      );
+
+      writeFileSync(join(folder, "esquecido.txt"), "novo");
+      writeFileSync(join(folder, ".env"), "segredo");
+      await expect(confirmPublished(folder, [join(folder, "esquecido.txt"), ".env"])).rejects.toThrow("esquecido.txt");
+      expect(await confirmPublished(folder, [])).toEqual([".env", "esquecido.txt"]);
+    } finally {
+      await service.dispose();
+    }
+  }, 60_000);
 
   it("lembra das etapas do projeto e puxa a próxima, com o pedido original, até acabar", async () => {
     const env = createTempWorkspace();

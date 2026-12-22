@@ -92,6 +92,7 @@ import {
   cloneRepository,
   commitAll,
   commitHooks,
+  confirmPublished,
   folderIsEmptyOrMissing,
   git,
   headSha,
@@ -1361,11 +1362,21 @@ export class JobService {
       );
       if (input.publishToGitHub && policy && usesTaskBranch(policy.strategy) && !managed)
         throw new Error("Não há branch de tarefa autorizada.");
-      const shouldPublish = managed ? Boolean(input.publishToGitHub) : Boolean(input.publishToGitHub && targetRepo);
+      const isStage = this.#roadmaps.get(job.projectId)?.activeJobId === job.id;
+      const stagePublishes =
+        isStage &&
+        Boolean(targetRepo) &&
+        (policy
+          ? policy.strategy !== "local_only" &&
+            targetRepo === policy.repoFullName &&
+            (managed || !usesTaskBranch(policy.strategy))
+          : job.jobKind !== "maintenance");
+      const wantsPublish = Boolean(input.publishToGitHub) || stagePublishes;
+      const shouldPublish = managed ? wantsPublish : Boolean(wantsPublish && targetRepo);
 
       this.db.transaction(() => {
         this.db.resolveApproval(pending.id, "approved", note, now);
-        this.#roadmaps.finishStage(job.projectId, job.id, now);
+        if (!shouldPublish) this.#roadmaps.finishStage(job.projectId, job.id, now);
         this.db.db.prepare("DELETE FROM job_publish_grants WHERE job_id=?").run(job.id);
         if (shouldPublish && managed && taskBranch && policy)
           this.db.db
@@ -1592,10 +1603,16 @@ export class JobService {
     const pendingRoadmap = this.#roadmaps.get(source.projectId);
     if (!pendingRoadmap || pendingRoadmap.current === null)
       throw new Error("Não há etapas pendentes registradas neste projeto.");
-    if (pendingRoadmap.activeJobId) throw new Error("Já existe uma etapa em andamento neste projeto.");
+    if (pendingRoadmap.activeJobId)
+      throw new Error(
+        this.#stageNotSent(pendingRoadmap.activeJobId)
+          ? "A etapa aprovada ainda não subiu para o GitHub. Envie de novo antes de começar a próxima."
+          : "Já existe uma etapa em andamento neste projeto.",
+      );
     if (source.githubPublishStatus === "publishing")
       throw new Error("Aguarde a publicação no GitHub antes de começar a próxima etapa.");
     const inspection = await inspectRepository(source.projectPath);
+    if (this.#disposed) throw new Error("O TunaBot está fechando.");
     const now = this.#now();
     const keepsJob = source.jobKind === "maintenance" || (source.jobKind === "task" && source.status === "completed");
     const linked = keepsJob ? source.id : this.#work.maintenanceJobFor(source.projectId);
@@ -1649,7 +1666,8 @@ export class JobService {
     const job = this.#requireJob(jobId);
     const roadmap = this.#roadmaps.get(job.projectId);
     if (!job.projectId || !roadmap) throw new Error("Não há etapas registradas neste projeto.");
-    if (roadmap.activeJobId) throw new Error("Termine a etapa em andamento antes de encerrar a lista de etapas.");
+    if (roadmap.activeJobId && !this.#stageNotSent(roadmap.activeJobId))
+      throw new Error("Termine a etapa em andamento antes de encerrar a lista de etapas.");
     this.db.transaction(() => {
       this.#roadmaps.remove(roadmap.projectId);
       this.#notice(
@@ -1662,6 +1680,30 @@ export class JobService {
     });
     this.#emit({ type: "workspace-updated", jobId: job.id });
     return this.getJob(job.id);
+  }
+
+  #stageNotSent(jobId: string): boolean {
+    const job = this.db.getJobSummary(jobId);
+    return job?.status === "approved" && job.githubPublishStatus === "failed";
+  }
+
+  async #startNextStage(jobId: string): Promise<void> {
+    if (this.#disposed) return;
+    try {
+      await this.continueRoadmap(jobId);
+      this.#emit({ type: "workspace-updated", jobId });
+    } catch (error) {
+      if (this.#disposed) return;
+      const message = error instanceof Error ? error.message : String(error);
+      this.#notice(
+        jobId,
+        "user_approval",
+        "A próxima etapa não começou sozinha",
+        `${message}\n\nA etapa aprovada já está no GitHub. Quando resolver, clique em Continuar.`,
+        { nextStageError: message },
+      );
+      this.#emit({ type: "workspace-updated", jobId });
+    }
   }
 
   #previousPlan(job: JobSummary): string | null {
@@ -1817,6 +1859,8 @@ export class JobService {
     const executor = this.#executorFor(job.executionMode);
     const publisherId = job.roleAssignments.evaluate;
     const publisherLabel = jobProviderDisplayName(publisherId);
+    const isStage = this.#roadmaps.get(job.projectId)?.activeJobId === jobId;
+    let nextStage = false;
 
     try {
       const lastApproval = this.db.listApprovals(jobId)[0];
@@ -1870,11 +1914,29 @@ export class JobService {
         repoFullName,
         repoPrivate,
         approvalNote,
+        publishRules: isStage
+          ? "Este projeto é feito em etapas e a próxima começa logo depois deste envio, na mesma pasta. Faça o commit de tudo que é do projeto na branch atual e envie essa mesma branch: não crie outra branch nem Pull Request. O que não for do projeto deve entrar no .gitignore. O TunaBot confere no GitHub se o commit chegou."
+          : null,
       });
 
       if (signal.aborted || this.#disposed) return;
+      if (isStage && job.executionMode === "openbot_live") {
+        const destination = (await inspectRepository(job.projectPath)).repoFullName;
+        if (destination?.toLowerCase() !== repoFullName.toLowerCase())
+          throw new Error(`A pasta do projeto não está ligada ao repositório ${repoFullName}.`);
+        const left = await confirmPublished(
+          job.projectPath,
+          this.#requestContext(job).changedFiles.map((file) => file.filePath),
+        );
+        if (signal.aborted || this.#disposed) return;
+        if (left.length > 0)
+          this.#notice(jobId, "user_approval", "Arquivos que ficaram só no computador", left.slice(0, 50).join("\n"), {
+            leftOutOfPublish: left.length,
+          });
+      }
       const doneAt = this.#now();
       this.db.transaction(() => {
+        nextStage = this.#roadmaps.finishStage(job.projectId, jobId, doneAt);
         this.db.updateJob(jobId, {
           githubPublishStatus: "published",
           githubPublishSummary: result.summary,
@@ -1922,6 +1984,7 @@ export class JobService {
       });
       this.#emit({ type: "workspace-updated", jobId });
     }
+    if (nextStage) await this.#startNextStage(jobId);
   }
 
   #requestContext(job: JobSummary, planning = false) {
@@ -3940,10 +4003,36 @@ export class JobService {
   retryTaskPublish(jobId: string): JobDetail {
     const job = this.#requireJob(jobId);
     const branch = this.#work.currentBranch(jobId);
-    if (job.status !== "approved" || !branch || job.githubPublishStatus !== "failed") {
+    const policy = job.projectId ? this.#work.getPolicy(job.projectId) : null;
+    const usesBranch = Boolean(policy && usesTaskBranch(policy.strategy));
+    if (
+      job.status !== "approved" ||
+      job.githubPublishStatus !== "failed" ||
+      (usesBranch ? !branch : !job.githubRepoFullName)
+    ) {
       throw new Error("Não há publicação pendente para tentar de novo.");
     }
-    const policy = job.projectId ? this.#work.getPolicy(job.projectId) : null;
+    if (!usesBranch && job.githubRepoFullName) {
+      const failure = job.githubPublishSummary;
+      this.db.updateJob(jobId, {
+        githubPublishStatus: "publishing",
+        githubPublishSummary: null,
+        updatedAt: this.#now(),
+      });
+      this.#emit({ type: "workspace-updated", jobId });
+      const note = [
+        this.db.listApprovals(jobId)[0]?.decisionNote,
+        failure ? `A tentativa anterior de envio falhou: ${failure}` : null,
+      ];
+      this.#launchGitHubPublish(
+        jobId,
+        job.githubRepoFullName,
+        job.githubRepoPrivate,
+        note.filter(Boolean).join("\n") || null,
+      );
+      return this.getJob(jobId);
+    }
+    if (!branch) throw new Error("Não há publicação pendente para tentar de novo.");
     if (!policy) throw new Error("Política Git ausente.");
     this.#grant(job, branch, policy);
     this.db.updateJob(jobId, { githubPublishStatus: "publishing", githubPublishSummary: null, updatedAt: this.#now() });
@@ -4143,6 +4232,7 @@ export class JobService {
         }
       }
       this.db.transaction(() => {
+        this.#roadmaps.finishStage(job.projectId, jobId, now);
         this.#work.setBranchState(branch.id, "published", now, sha);
         this.db.updateJob(jobId, { githubPublishStatus: "published", githubPublishSummary: summary, updatedAt: now });
         this.#notice(jobId, "user_approval", summary, prUrl ?? "", {

@@ -6,6 +6,16 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.95.0",
+    date: "22/12/2026",
+    items: [
+      "Em projeto com etapas, cada etapa aprovada sobe para o GitHub. O TunaBot confere o envio e só então começa a próxima.",
+      "Se o envio de uma etapa falhar, ele avisa e mostra o botão Enviar de novo antes de seguir.",
+      "O instalador e as atualizações ficaram bem menores: eles levavam uma cópia do modelo de ditado que não era usada.",
+      "Ao abrir, o TunaBot apaga essa cópia antiga e libera cerca de 640 MB. O ditado continua igual.",
+    ],
+  },
+  {
     version: "0.94.0",
     date: "22/12/2026",
     items: [

@@ -6,6 +6,15 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.95.0] - 2026-12-22
+
+### Changed
+
+- **Instalador e atualizações bem menores:** o pacote levava uma cópia do modelo de ditado que o aplicativo não usava. O modelo continua sendo baixado uma vez, na primeira abertura, e fica guardado entre as atualizações.
+- **Cada etapa sobe para o GitHub antes da próxima:** em projeto com etapas e repositório vinculado, aprovar a etapa já envia o trabalho. O TunaBot confere no GitHub se o commit chegou e então começa o plano da próxima etapa. Se o envio falhar, ele avisa, guarda tudo no computador e só segue depois de enviar.
+- Quando um envio falha, o botão de tentar de novo aparece também em trabalhos que usam a branch atual, e a lista de trabalhos mostra **Não subiu para o GitHub**.
+- Ao abrir, esta versão apaga a cópia antiga que ficou na pasta de instalação e libera cerca de 640 MB.
+
 ## [0.94.0] - 2026-12-22
 
 ### Added

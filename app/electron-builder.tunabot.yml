@@ -55,8 +55,8 @@ extraResources:
     to: cli
   - from: resources/agent-runtime
     to: agent-runtime
-  - from: .openbot-build/voice
-    to: voice
+  - from: .openbot-build/voice/runtime
+    to: voice/runtime
   - from: build-tunabot/icon.png
     to: icons/icon-production.png
   - from: build-tunabot/icon.png

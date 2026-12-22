@@ -560,7 +560,7 @@ export function JobWorkPanel({
               </p>
             )
           )}
-          {job.githubPublishStatus === "failed" && usesBranches && (
+          {job.githubPublishStatus === "failed" && job.status === "approved" && (
             <button
               type="button"
               disabled={busy || running}
