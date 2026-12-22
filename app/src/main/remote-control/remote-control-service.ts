@@ -10,6 +10,7 @@ import {
   type PhoneJobCard,
   type PhoneJobView,
   type PhoneMessage,
+  type PhoneProject,
   type PhoneQuota,
   type PhoneUpdate,
   pairingLink,
@@ -66,6 +67,7 @@ export interface RemoteControlOptions {
   store: RemoteControlStore;
   jobs: {
     cards(): PhoneJobCard[];
+    projects(): PhoneProject[];
     job(jobId: string): { view: PhoneJobView; messages: PhoneMessage[] };
   };
   act(action: PhoneAction): Promise<void>;
@@ -574,6 +576,7 @@ export class RemoteControl {
       pushKey: saved.pushKeys.publicKey,
       pushOn: saved.phones.find((phone) => phone.id === id)?.push != null,
       jobs: this.#options.jobs.cards(),
+      projects: this.#options.jobs.projects(),
       commands: saved.commands,
       quota: this.#quota(),
     });

@@ -90,6 +90,7 @@ class Bench {
     },
     jobs: {
       cards: () => [CARD],
+      projects: () => [],
       job: (jobId) => {
         if (jobId !== CARD.id) throw new Error("missing");
         return { view: VIEW, messages: [] };

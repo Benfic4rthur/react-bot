@@ -21,6 +21,7 @@ function setup() {
   const { job } = jobs.createJob({});
   const source = {
     listJobs: () => jobs.listJobs(),
+    listProjects: () => jobs.listProjects(),
     getJob: (id: string) => jobs.getJob(id),
     summary: (id: string) => jobs.db.getJobSummary(id),
     archive: () => readArchive(jobs.db.db),

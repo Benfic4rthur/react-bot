@@ -8,6 +8,7 @@ import {
   type PhoneJobCard,
   type PhoneJobView,
   type PhoneMessage,
+  type PhoneProject,
   type PhoneQuota,
   type PhoneRequest,
   type PhoneUpdate,
@@ -122,6 +123,7 @@ export interface LinkView {
   pushKey: string | null;
   pushOn: boolean;
   jobs: PhoneJobCard[] | null;
+  projects: PhoneProject[] | null;
   job: { id: string; view: PhoneJobView | null; messages: PhoneMessage[] | null } | null;
   heardAt: number | null;
   pushTest: boolean | null;
@@ -161,6 +163,7 @@ export class PhoneLink {
       pushKey: null,
       pushOn: false,
       jobs: null,
+      projects: null,
       job: null,
       heardAt: null,
       pushTest: null,
@@ -391,6 +394,7 @@ export class PhoneLink {
         pushKey: update.pushKey,
         pushOn: update.pushOn,
         jobs: update.jobs,
+        projects: update.projects ?? null,
         commands: update.commands ?? false,
         quota: update.quota ?? null,
       });

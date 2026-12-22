@@ -4,6 +4,7 @@ import {
   type JobArchive,
   type JobDetail,
   type JobLiveActionKind,
+  type JobProjectSummary,
   type JobStatus,
   type JobSummary,
   jobProviderDisplayName,
@@ -16,7 +17,14 @@ import {
   PIPELINE_STAGES,
   plainMarkdownPreview,
 } from "@openbot/contracts/job-view";
-import type { PhoneJobCard, PhoneJobView, PhoneMessage, PhoneMeter, PhoneTone } from "@openbot/contracts/phone-link";
+import type {
+  PhoneJobCard,
+  PhoneJobView,
+  PhoneMessage,
+  PhoneMeter,
+  PhoneProject,
+  PhoneTone,
+} from "@openbot/contracts/phone-link";
 import { phoneControls } from "./job-phone-actions";
 
 const MAX_MESSAGES = 40;
@@ -56,6 +64,7 @@ const ACTIONS: Readonly<Record<JobLiveActionKind, string>> = {
 
 export interface PhoneJobSource {
   listJobs(): JobSummary[];
+  listProjects(): JobProjectSummary[];
   getJob(jobId: string): JobDetail;
   summary(jobId: string): JobSummary | null;
   archive(): JobArchive;
@@ -88,6 +97,13 @@ export class JobPhoneView {
       }));
   }
 
+  projects(): PhoneProject[] {
+    const archived = new Set(this.#source.archive().projects);
+    return this.#source
+      .listProjects()
+      .map(({ id, name, jobCount }) => ({ id, name, jobCount, archived: archived.has(id) }));
+  }
+
   job(jobId: string): { view: PhoneJobView; messages: PhoneMessage[] } {
     const detail = this.#source.getJob(jobId);
     const { job, liveActivity, work } = detail;
@@ -102,8 +118,8 @@ export class JobPhoneView {
         ...this.#card(job, progress),
         archived: archivedAs(job, this.#source.archive()),
         controls: phoneControls(detail),
-        agent: running ? agentName(actorForStage(job.currentStage, job.roleAssignments)) : null,
-        stageLabel: stageIndex >= 0 ? (PIPELINE_STAGES[stageIndex]?.shortLabel ?? null) : null,
+        agent: agentName(faceOf(job)),
+        stageLabel: PIPELINE_STAGES[stageIndex]?.shortLabel ?? null,
         whole: progress?.whole ?? null,
         stage: progress?.stage ?? null,
         startedAt: running ? requestStart(detail) : null,
@@ -134,6 +150,9 @@ export class JobPhoneView {
       id: job.id,
       title: job.title,
       project: job.projectName ?? "",
+      projectId: job.projectId,
+      agent: agentName(faceOf(job)),
+      stageLabel: PIPELINE_STAGES.find((stage) => stage.id === job.currentStage)?.shortLabel ?? null,
       statusLabel: statusLabel(job),
       tone: job.status === "approved" && job.githubPublishStatus === "failed" ? "bad" : TONES[job.status],
       needsYou: ["awaiting_confirmation", "awaiting_plan_approval", "awaiting_approval", "failed"].includes(job.status),
@@ -295,6 +314,11 @@ export class JobPhoneNotices {
     const pause = this.#source.getJob(job.id).timeline.findLast((event) => event.kind === "stage_interrupted");
     return pause?.title.startsWith("Pausado") ? null : "O trabalho foi interrompido.";
   }
+}
+
+function faceOf(job: JobSummary): JobAgentRole {
+  const actor = actorForStage(job.currentStage, job.roleAssignments);
+  return isAgentProvider(actor) || actor === "gpt" ? actor : job.roleAssignments.plan;
 }
 
 function agentName(role: JobAgentRole): string {

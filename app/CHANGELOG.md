@@ -6,6 +6,20 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.101.0] - 2026-12-22
+
+### Added
+
+- **Projetos no celular:** o painel do Remote Control tem as abas **Trabalhos**, **Projetos** e **Opções**. Cada projeto mostra os trabalhos dele, quantos estão rodando e quantos esperam você.
+- **Botões na lista:** o menu de cada trabalho abre, renomeia, arquiva e apaga. O menu de cada projeto cria um trabalho, arquiva e apaga. Apagar pede confirmação e nunca apaga os arquivos do projeto. Um trabalho rodando precisa ser pausado antes, e um projeto só pode ser apagado depois dos trabalhos dele.
+- **Novo trabalho pelo celular:** escolha o projeto e descreva o pedido. Os agentes montam o plano e esperam a sua aprovação.
+
+### Changed
+
+- **Painel do celular redesenhado:** a tela do trabalho mostra o agente trabalhando, o progresso, a etapa atual e a próxima. As tarefas ficam separadas em fazendo agora, falta fazer e feitas, e os comandos ficam sempre à mão embaixo.
+- Desarquivar um projeto pelo celular traz de volta os trabalhos dele.
+- O celular precisa desta versão no computador para ver projetos vazios, criar, renomear e apagar. Com uma versão anterior, o painel novo continua funcionando com os botões que já existiam.
+
 ## [0.100.1] - 2026-12-22
 
 ### Changed

@@ -6,6 +6,16 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.101.0",
+    date: "22/12/2026",
+    items: [
+      "O painel do celular tem um visual novo, com o agente trabalhando, o progresso e as tarefas organizadas.",
+      "O celular agora mostra os projetos, além dos trabalhos.",
+      "Pelo celular você cria um trabalho novo, renomeia, arquiva e apaga direto da lista.",
+      "Apagar pede confirmação e não mexe nos arquivos do projeto.",
+    ],
+  },
+  {
     version: "0.100.1",
     date: "22/12/2026",
     items: [

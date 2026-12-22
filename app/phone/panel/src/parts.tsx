@@ -1,5 +1,8 @@
-import type { PhoneTone } from "@openbot/contracts/phone-link";
+import type { PhoneJobCard, PhoneTone } from "@openbot/contracts/phone-link";
+import { Check, Pause, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
+import { AgentAvatar } from "../../../src/renderer-react/src/components/AgentAvatar";
+import { DEFAULT_AGENT_APPEARANCES, type MascotMood } from "../../../src/renderer-react/src/lib/agent-appearance";
 import type { LinkStatus, LinkView } from "./link";
 
 const STATUS: Record<LinkStatus, { label: string; dot: string }> = {
@@ -12,27 +15,134 @@ const STATUS: Record<LinkStatus, { label: string; dot: string }> = {
 };
 
 export const TONES: Record<PhoneTone, string> = {
-  work: "bg-blue-500/15 text-blue-200",
-  wait: "bg-amber-500/15 text-amber-200",
-  pause: "bg-orange-500/15 text-orange-200",
-  good: "bg-emerald-500/15 text-emerald-200",
-  bad: "bg-rose-500/15 text-rose-200",
-  idle: "bg-white/[0.07] text-zinc-300",
+  work: "text-sky-300",
+  wait: "text-amber-300",
+  pause: "text-orange-300",
+  good: "text-emerald-300",
+  bad: "text-rose-300",
+  idle: "text-zinc-400",
 };
+
+const MOODS: Record<PhoneTone, MascotMood> = {
+  work: "working",
+  wait: "waiting",
+  pause: "sleeping",
+  good: "done",
+  bad: "waiting",
+  idle: "idle",
+};
+
+const PROVIDERS = [
+  { name: "GPT", role: "codex" },
+  { name: "Claude", role: "claude" },
+  { name: "Antigravity", role: "antigravity" },
+] as const;
+
+export function agentRole(name: string | null | undefined): (typeof PROVIDERS)[number]["role"] | null {
+  return PROVIDERS.find((provider) => name?.startsWith(provider.name))?.role ?? null;
+}
+
+export function agentColor(name: string | null | undefined): string {
+  const role = agentRole(name);
+  return role ? DEFAULT_AGENT_APPEARANCES[role].color : "#38bdf8";
+}
+
+export function Face({
+  name,
+  size,
+  mood = "idle",
+}: {
+  name: string | null | undefined;
+  size: number;
+  mood?: MascotMood;
+}) {
+  const role = agentRole(name);
+  if (role) return <AgentAvatar agent={role} size={size} mood={mood} />;
+  return <img src="/icon-192.png" alt="" width={size} height={size} className="shrink-0 rounded-[24%]" />;
+}
+
+export function Ring({
+  percent,
+  color,
+  size,
+  width,
+  children,
+}: {
+  percent: number | null;
+  color: string;
+  size: number;
+  width: number;
+  children: React.ReactNode;
+}) {
+  const radius = (size - width) / 2;
+  const length = 2 * Math.PI * radius;
+  return (
+    <span className="relative inline-flex shrink-0 items-center justify-center" style={{ width: size, height: size }}>
+      {percent !== null && (
+        <svg width={size} height={size} aria-hidden="true" className="absolute inset-0 -rotate-90">
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={radius}
+            fill="none"
+            stroke="white"
+            strokeOpacity="0.08"
+            strokeWidth={width}
+          />
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={radius}
+            fill="none"
+            stroke={color}
+            strokeWidth={width}
+            strokeLinecap="round"
+            strokeDasharray={length}
+            strokeDashoffset={length * (1 - Math.max(1, percent) / 100)}
+            className="transition-[stroke-dashoffset] duration-700"
+          />
+        </svg>
+      )}
+      {children}
+    </span>
+  );
+}
+
+const BADGES: Partial<Record<PhoneTone, { icon: typeof Check; color: string }>> = {
+  good: { icon: Check, color: "bg-emerald-400" },
+  pause: { icon: Pause, color: "bg-orange-400" },
+  bad: { icon: TriangleAlert, color: "bg-rose-400" },
+};
+
+export function JobFace({ job, size }: { job: PhoneJobCard; size: number }) {
+  const badge = BADGES[job.tone];
+  const percent = job.tone === "work" ? job.percent : null;
+  return (
+    <Ring percent={percent} color={agentColor(job.agent)} size={size} width={3}>
+      <Face name={job.agent} size={Math.round(size * (percent === null ? 0.78 : 0.6))} mood={MOODS[job.tone]} />
+      {badge && (
+        <span
+          className={`absolute right-0 bottom-0 flex h-4 w-4 items-center justify-center rounded-full text-[#111214] ring-2 ring-[#17181b] ${badge.color}`}
+        >
+          <badge.icon className="h-2.5 w-2.5" strokeWidth={3.5} />
+        </span>
+      )}
+    </Ring>
+  );
+}
 
 export function LinkState({ status }: { status: LinkStatus }) {
   const { label, dot } = STATUS[status];
   return (
     <span className="inline-flex items-center gap-1.5 text-xs text-zinc-400" role="status">
-      <span className={`h-2 w-2 rounded-full ${dot}`} />
+      <span className={`h-1.5 w-1.5 rounded-full ${dot}`} />
       {label}
     </span>
   );
 }
 
 export function AwayNotice({ view, onRetry }: { view: LinkView; onRetry: () => void }) {
-  if (view.status === "online" || (view.status === "connecting" && !view.heardAt)) return null;
-  if (view.status === "connecting") return null;
+  if (view.status === "online" || view.status === "connecting") return null;
   const text =
     view.status === "offline"
       ? "Sem conexão com a internet. Tentando de novo sozinho."
@@ -40,31 +150,37 @@ export function AwayNotice({ view, onRetry }: { view: LinkView; onRetry: () => v
         ? "O painel foi aberto em outra tela deste celular."
         : `${view.computer} está desligado, suspenso ou com o TunaBot fechado. Volta sozinho quando ele voltar.`;
   return (
-    <div className="card flex items-center gap-3 border-orange-400/25 bg-orange-500/[0.07] p-4">
+    <div className="card flex items-center gap-3 bg-orange-500/[0.12] p-4">
       <div className="min-w-0 flex-1 space-y-1">
         <p className="text-sm text-orange-100">{text}</p>
         {view.heardAt && <p className="text-xs text-zinc-400">Última notícia {ago(view.heardAt, Date.now())}</p>}
       </div>
-      <button
-        type="button"
-        onClick={onRetry}
-        className="shrink-0 rounded-xl px-3 py-2 text-sm font-medium text-sky-300"
-      >
+      <button type="button" onClick={onRetry} className="min-h-11 shrink-0 rounded-xl px-3 text-sm font-semibold">
         Tentar
       </button>
     </div>
   );
 }
 
-export function Meter({ label, percent, note, bar }: { label: string; percent: number; note?: string; bar: string }) {
+export function Meter({
+  label,
+  percent,
+  note,
+  color,
+}: {
+  label: string;
+  percent: number;
+  note?: string;
+  color: string;
+}) {
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-2">
       <div className="flex items-baseline justify-between gap-3">
         <span className="text-sm text-zinc-300">{label}</span>
-        <span className="text-lg font-semibold tabular-nums">{percent}%</span>
+        <span className="text-sm font-semibold tabular-nums">{percent}%</span>
       </div>
       <div
-        className="h-2 overflow-hidden rounded-full bg-white/[0.08]"
+        className="h-1.5 overflow-hidden rounded-full bg-white/[0.08]"
         role="progressbar"
         aria-label={label}
         aria-valuenow={percent}
@@ -72,8 +188,8 @@ export function Meter({ label, percent, note, bar }: { label: string; percent: n
         aria-valuemax={100}
       >
         <div
-          className={`h-full rounded-full transition-[width] duration-700 ${bar}`}
-          style={{ width: `${percent}%` }}
+          className="h-full rounded-full transition-[width] duration-700"
+          style={{ width: `${percent}%`, backgroundColor: color }}
         />
       </div>
       {note && <p className="text-xs text-zinc-500">{note}</p>}

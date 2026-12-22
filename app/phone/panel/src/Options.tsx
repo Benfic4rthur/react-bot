@@ -9,17 +9,7 @@ const SUPPORT_NOTES = {
   unsupported: "Este navegador não recebe avisos.",
 } as const;
 
-export function Options({
-  link,
-  view,
-  onClose,
-  onForget,
-}: {
-  link: PhoneLink;
-  view: LinkView;
-  onClose: () => void;
-  onForget: () => void;
-}) {
+export function Options({ link, view, onForget }: { link: PhoneLink; view: LinkView; onForget: () => void }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
@@ -44,20 +34,12 @@ export function Options({
   }
 
   return (
-    <main className="safe-bottom mx-auto min-h-dvh max-w-xl space-y-5 px-4">
-      <header className="safe-top flex items-center gap-1 pb-1">
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Voltar"
-          className="-ml-2 flex h-11 w-11 items-center justify-center rounded-xl text-2xl text-zinc-300 active:bg-white/10"
-        >
-          ‹
-        </button>
-        <h1 className="text-base font-semibold">Opções</h1>
+    <main className="room-for-bar mx-auto min-h-dvh max-w-xl space-y-4 px-4">
+      <header className="safe-top pb-1">
+        <h1 className="text-[28px] font-bold leading-tight tracking-tight">Opções</h1>
       </header>
-      <section className="card space-y-3 p-4">
-        <h2 className="font-medium">Avisos no celular</h2>
+      <section className="card space-y-4 p-5">
+        <h2 className="text-[17px] font-semibold tracking-tight">Avisos no celular</h2>
         <p className="text-sm leading-relaxed text-zinc-400">
           Plano pronto, entrega para aprovar, franquia que acabou ou renovou, trabalho concluído e erro.
         </p>
@@ -92,8 +74,8 @@ export function Options({
         )}
       </section>
       {view.quota && (
-        <section className="card space-y-3 p-4" aria-label="Franquia diária do painel">
-          <h2 className="font-medium">Franquia diária do painel</h2>
+        <section className="card space-y-4 p-5" aria-label="Franquia diária do painel">
+          <h2 className="text-[17px] font-semibold tracking-tight">Franquia diária do painel</h2>
           {view.quota.used === null ? (
             <p className="text-sm text-zinc-400">{view.quota.problem ?? "Consultando…"}</p>
           ) : (
@@ -101,17 +83,17 @@ export function Options({
               label="Usado hoje"
               percent={Math.min(100, Math.round((view.quota.used / view.quota.limit) * 100))}
               note={`Cerca de ${view.quota.used.toLocaleString("pt-BR")} de ${view.quota.limit.toLocaleString("pt-BR")}. Restam ${Math.max(0, view.quota.limit - view.quota.used).toLocaleString("pt-BR")}. Renova às ${clock(view.quota.resetsAt)}.`}
-              bar="bg-sky-400"
+              color="#38bdf8"
             />
           )}
         </section>
       )}
-      <section className="card space-y-3 p-4">
-        <h2 className="font-medium">{view.computer}</h2>
+      <section className="card space-y-4 p-5">
+        <h2 className="text-[17px] font-semibold tracking-tight">{view.computer}</h2>
         <LinkState status={view.status} />
         {asking ? (
           <div className="grid grid-cols-2 gap-2">
-            <button type="button" onClick={onForget} className="btn bg-rose-500 active:bg-rose-600">
+            <button type="button" onClick={onForget} className="btn-danger">
               Esquecer
             </button>
             <button type="button" onClick={() => setAsking(false)} className="btn-quiet">

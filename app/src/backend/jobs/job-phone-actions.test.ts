@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PhoneAction } from "@openbot/contracts/phone-link";
@@ -83,6 +83,7 @@ describe("phone commands", () => {
     const { jobs, jobId, act, open } = await setup();
     const view = new JobPhoneView({
       listJobs: () => jobs.listJobs(),
+      listProjects: () => jobs.listProjects(),
       getJob: (id) => jobs.getJob(id),
       summary: (id) => jobs.db.getJobSummary(id),
       archive: () => readArchive(jobs.db.db),
@@ -95,6 +96,43 @@ describe("phone commands", () => {
     expect(reopened.getWorkspace().archive?.jobs).toEqual([jobId]);
     await runPhoneAction(reopened, { type: "restore-project", jobId });
     expect(reopened.getWorkspace().archive).toEqual({ jobs: [], projects: [] });
+  });
+
+  it("starts a job in a project, waits for the plan and leaves nothing behind when it cannot start", async () => {
+    const { jobs, jobId, act } = await setup();
+    const { projectId } = jobs.getJob(jobId).job;
+    if (!projectId) throw new Error("Missing project.");
+    await act({ type: "start", projectId, text: "Criar o rodapé" });
+    const created = jobs.listJobs().find((job) => job.id !== jobId);
+    if (!created) throw new Error("Missing job.");
+    await jobs.waitForIdle(created.id);
+    expect(jobs.getJob(created.id).job).toMatchObject({ projectId, status: "awaiting_plan_approval" });
+    await act({ type: "rename", jobId: created.id, title: "Rodapé" });
+    expect(jobs.getJob(created.id).job.title).toBe("Rodapé");
+    await expect(act({ type: "start", projectId, text: " " })).rejects.toThrow();
+    expect(jobs.listJobs()).toHaveLength(2);
+  });
+
+  it("deletes a stopped job and then its empty project, never the files", async () => {
+    const { jobs, jobId, act } = await setup();
+    const { projectId, projectPath } = jobs.getJob(jobId).job;
+    if (!projectId || !projectPath) throw new Error("Missing project.");
+    jobs.db.updateJob(jobId, { status: "running", updatedAt: new Date().toISOString() });
+    await expect(runPhoneAction(jobs, { type: "delete-job", jobId })).rejects.toThrow("Pause o trabalho");
+    jobs.db.updateJob(jobId, { status: "paused_interrupted", updatedAt: new Date().toISOString() });
+    await expect(act({ type: "project", projectId, move: "delete" })).rejects.toThrow("tem trabalhos");
+    await act({ type: "project", projectId, move: "archive" });
+    expect(readArchive(jobs.db.db)).toEqual({ jobs: [jobId], projects: [projectId] });
+    await act({ type: "project", projectId, move: "restore" });
+    expect(readArchive(jobs.db.db)).toEqual({ jobs: [], projects: [] });
+    await act({ type: "delete-job", jobId });
+    expect(jobs.listJobs()).toEqual([]);
+    await act({ type: "project", projectId, move: "archive" });
+    expect(readArchive(jobs.db.db).projects).toEqual([projectId]);
+    await act({ type: "project", projectId, move: "restore" });
+    await act({ type: "project", projectId, move: "delete" });
+    expect(jobs.listProjects()).toEqual([]);
+    expect(existsSync(join(projectPath, "README.md"))).toBe(true);
   });
 });
 

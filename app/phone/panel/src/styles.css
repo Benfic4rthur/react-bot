@@ -1,6 +1,8 @@
 @import "tailwindcss";
+@import "../../../src/renderer-react/src/mascot.css";
 @source "./";
 @source "../../../src/renderer-react/src/components/MarkdownMessage.tsx";
+@source "../../../src/renderer-react/src/components/AgentAvatar.tsx";
 
 :root {
   color-scheme: dark;
@@ -10,6 +12,10 @@ html,
 body,
 #root {
   min-height: 100%;
+}
+
+html:has(dialog[open]) {
+  overflow: hidden;
 }
 
 body {
@@ -23,6 +29,10 @@ body {
   overscroll-behavior-y: none;
 }
 
+[data-mood="working"] > span:last-child {
+  display: none;
+}
+
 @layer components {
   .safe-top {
     padding-top: max(0.75rem, env(safe-area-inset-top));
@@ -30,14 +40,59 @@ body {
   .safe-bottom {
     padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
   }
+  .room-for-bar {
+    padding-bottom: calc(6.5rem + env(safe-area-inset-bottom));
+  }
+  .bar {
+    @apply fixed inset-x-0 bottom-0 z-20 border-t border-white/[0.07] bg-[#121316]/90 backdrop-blur-xl;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
   .btn {
-    @apply flex min-h-12 items-center justify-center rounded-2xl bg-sky-500 px-5 text-base font-semibold text-white transition active:scale-[0.98] active:bg-sky-600 disabled:opacity-50;
+    @apply flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-zinc-100 px-5 text-base font-semibold text-[#111214] transition active:scale-[0.98] active:bg-white disabled:opacity-40;
   }
   .btn-quiet {
-    @apply flex min-h-12 items-center justify-center rounded-2xl border border-white/10 px-5 text-base font-medium text-zinc-100 transition active:bg-white/10 disabled:opacity-50;
+    @apply flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-white/[0.08] px-5 text-base font-medium text-zinc-100 transition active:scale-[0.98] active:bg-white/[0.14] disabled:opacity-40;
+  }
+  .btn-danger {
+    @apply flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-rose-600 px-5 text-base font-semibold text-white transition active:scale-[0.98] active:bg-rose-700 disabled:opacity-40;
+  }
+  .icon-btn {
+    @apply flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-zinc-400 transition active:bg-white/10 active:text-zinc-100;
   }
   .card {
-    @apply rounded-2xl border border-white/[0.07] bg-[#16171a];
+    @apply rounded-3xl bg-[#17181b];
+  }
+  .title-2 {
+    @apply px-1 text-[17px] font-semibold tracking-tight text-zinc-100;
+  }
+  .sheet {
+    @apply m-0 mt-auto w-full max-w-none rounded-t-[1.75rem] bg-[#1c1d21] p-0 text-zinc-100 sm:mx-auto sm:max-w-xl;
+    max-height: calc(100dvh - env(safe-area-inset-top) - 1rem);
+    animation: sheet-in 0.28s cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+  .sheet-tall {
+    @apply mt-0 rounded-none sm:rounded-b-[1.75rem];
+    max-height: 100dvh;
+    min-height: 100dvh;
+  }
+  .sheet::backdrop {
+    background: rgb(0 0 0 / 0.6);
+    animation: backdrop-in 0.2s ease-out;
+  }
+  .field {
+    @apply w-full rounded-2xl bg-black/25 px-4 py-3 text-base leading-relaxed text-zinc-100 placeholder:text-zinc-500 focus:outline-2 focus:outline-sky-400;
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes backdrop-in {
+  from {
+    opacity: 0;
   }
 }
 

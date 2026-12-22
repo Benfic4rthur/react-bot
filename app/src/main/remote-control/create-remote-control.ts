@@ -25,6 +25,7 @@ export function createRemoteControl(jobs: JobService): RemoteControl {
   const panelUrl = readPanelUrl(process.env.TUNABOT_PANEL_URL);
   const source = {
     listJobs: () => jobs.listJobs(),
+    listProjects: () => jobs.listProjects(),
     getJob: (jobId: string) => jobs.getJob(jobId),
     summary: (jobId: string) => jobs.db.getJobSummary(jobId),
     archive: () => readArchive(jobs.db.db),

@@ -104,6 +104,7 @@ export function readPushSubscription(value: unknown): PhonePushSubscription | nu
 }
 
 export const PHONE_TEXT_LIMIT = 8_000;
+export const PHONE_TITLE_LIMIT = 120;
 
 const JOB_ACTIONS = [
   "pause",
@@ -115,26 +116,51 @@ const JOB_ACTIONS = [
   "restore-job",
   "archive-project",
   "restore-project",
+  "delete-job",
 ] as const;
+
+const PROJECT_MOVES = ["archive", "restore", "delete"] as const;
 
 export type PhoneJobAction = (typeof JOB_ACTIONS)[number];
 
+export type PhoneProjectMove = (typeof PROJECT_MOVES)[number];
+
 export type PhoneAction =
+  | { type: "project"; projectId: string; move: PhoneProjectMove }
+  | { type: "start"; projectId: string; text: string }
+  | { type: "rename"; jobId: string; title: string }
   | { type: PhoneJobAction; jobId: string }
   | { type: "write"; jobId: string; mode: PhoneWriteMode; seen: string | null; text: string }
   | { type: "approve"; jobId: string; seen: string; publish: boolean };
 
 export function readPhoneAction(value: unknown): PhoneAction | null {
-  if (!isDynamicRecord(value) || !isShortText(value.jobId)) return null;
+  if (!isDynamicRecord(value)) return null;
+  if (value.type === "project") {
+    const move = PROJECT_MOVES.find((entry) => entry === value.move);
+    return move && isShortText(value.projectId) ? { type: "project", projectId: value.projectId, move } : null;
+  }
+  if (value.type === "start") {
+    const task = readText(value.text, PHONE_TEXT_LIMIT);
+    return task && isShortText(value.projectId) ? { type: "start", projectId: value.projectId, text: task } : null;
+  }
+  if (!isShortText(value.jobId)) return null;
   const { jobId, seen, text, publish, mode } = value;
   const type = JOB_ACTIONS.find((entry) => entry === value.type);
   if (type) return { type, jobId };
+  if (value.type === "rename") {
+    const title = readText(value.title, PHONE_TITLE_LIMIT);
+    return title ? { type: "rename", jobId, title } : null;
+  }
   if (value.type === "approve")
     return isShortText(seen) && typeof publish === "boolean" ? { type: "approve", jobId, seen, publish } : null;
   if (value.type !== "write" || !isString(text) || !text.trim() || text.length > PHONE_TEXT_LIMIT) return null;
   if (seen !== null && !isShortText(seen)) return null;
   const known = WRITE_MODES.find((entry) => entry === mode);
   return known ? { type: "write", jobId, mode: known, seen, text: text.trim() } : null;
+}
+
+function readText(value: unknown, limit: number): string | null {
+  return isString(value) && value.length <= limit ? value.trim() || null : null;
 }
 
 function isShortText(value: unknown): value is string {
@@ -209,6 +235,16 @@ export interface PhoneJobCard {
   percent: number | null;
   updatedAt: string;
   archived?: "job" | "project" | null;
+  projectId?: string | null;
+  agent?: string | null;
+  stageLabel?: string | null;
+}
+
+export interface PhoneProject {
+  id: string;
+  name: string;
+  archived: boolean;
+  jobCount: number;
 }
 
 export interface PhoneJobStep {
@@ -249,6 +285,7 @@ export type PhoneUpdate =
       pushKey: string;
       pushOn: boolean;
       jobs: PhoneJobCard[];
+      projects?: PhoneProject[];
       commands?: boolean;
       quota?: PhoneQuota | null;
     }

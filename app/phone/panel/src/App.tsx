@@ -1,8 +1,9 @@
 import { type PairingCode, readPairingLink } from "@openbot/contracts/phone-link";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { JobList } from "./JobList";
+import { Home, type Tab, TabBar } from "./Home";
 import { JobScreen } from "./JobScreen";
 import { forgetLink, PhoneLink, readSavedLink, type SavedLink } from "./link";
+import { type Menu, MenuSheet } from "./Menus";
 import { Options } from "./Options";
 import { turnPushOff } from "./push";
 import { Welcome } from "./Welcome";
@@ -16,6 +17,8 @@ function takeAddress(): { code: PairingCode | null; jobId: string | null } {
 }
 
 const opened = takeAddress();
+
+const NOTE_MS = 6_000;
 
 export function App() {
   const [saved, setSaved] = useState<SavedLink | null>(readSavedLink);
@@ -41,11 +44,14 @@ function Connected({ saved, onForget }: { saved: SavedLink; onForget: () => void
   const [link] = useState(() => new PhoneLink(saved));
   const view = useSyncExternalStore(link.subscribe, link.snapshot);
   const [jobId, setJobId] = useState<string | null>(opened.jobId);
-  const [options, setOptions] = useState(false);
+  const [tab, setTab] = useState<Tab>("jobs");
+  const [menu, setMenu] = useState<Menu | null>(null);
+  const [note, setNote] = useState<{ text: string } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
   const show = useCallback((id: string) => {
     if (history.state?.job) history.replaceState({ job: id }, "");
     else history.pushState({ job: id }, "");
-    setOptions(false);
+    setMenu(null);
     setJobId(id);
     scrollTo(0, 0);
   }, []);
@@ -58,7 +64,16 @@ function Connected({ saved, onForget }: { saved: SavedLink; onForget: () => void
   useEffect(() => link.watch(jobId), [link, jobId]);
 
   useEffect(() => {
-    const back = () => setJobId(null);
+    if (!note) return;
+    const timer = setTimeout(() => setNote(null), NOTE_MS);
+    return () => clearTimeout(timer);
+  }, [note]);
+
+  useEffect(() => {
+    const back = () => {
+      setMenu(null);
+      setJobId(null);
+    };
     const asked = (event: MessageEvent) => {
       if (typeof event.data?.jobId === "string" && event.data.jobId) show(event.data.jobId);
     };
@@ -87,7 +102,61 @@ function Connected({ saved, onForget }: { saved: SavedLink; onForget: () => void
         </button>
       </main>
     );
-  if (options) return <Options link={link} view={view} onClose={() => setOptions(false)} onForget={onForget} />;
-  if (jobId) return <JobScreen link={link} view={view} jobId={jobId} onBack={leave} onRetry={link.retry} />;
-  return <JobList view={view} onOpen={show} onOptions={() => setOptions(true)} onRetry={link.retry} />;
+  const done = (text: string) => {
+    setMenu(null);
+    setNote({ text });
+  };
+  const pickTab = (next: Tab) => {
+    setTab(next);
+    scrollTo(0, 0);
+  };
+  const waiting = (view.jobs ?? []).filter((job) => job.needsYou && !job.archived).length;
+  return (
+    <>
+      {jobId ? (
+        <JobScreen
+          link={link}
+          view={view}
+          jobId={jobId}
+          onBack={leave}
+          onRetry={link.retry}
+          onMenu={setMenu}
+          onDone={done}
+        />
+      ) : (
+        <>
+          {tab === "options" ? (
+            <Options link={link} view={view} onForget={onForget} />
+          ) : (
+            <Home
+              tab={tab}
+              view={view}
+              onOpen={show}
+              onMenu={setMenu}
+              onOptions={() => pickTab("options")}
+              onRetry={link.retry}
+            />
+          )}
+          <TabBar tab={tab} waiting={waiting} onTab={pickTab} />
+        </>
+      )}
+      {menu && (
+        <MenuSheet
+          key={menu.type}
+          menu={menu}
+          tools={{ link, view, onDone: done, onClose: closeMenu }}
+          onOpen={jobId ? null : show}
+          onDeleted={(id) => id === jobId && leave()}
+          onNew={(project) => setMenu({ type: "new", project })}
+        />
+      )}
+      <div aria-live="polite" className="pointer-events-none fixed inset-x-4 bottom-24 z-30 flex justify-center">
+        {note && (
+          <p className="mb-[env(safe-area-inset-bottom)] rounded-2xl bg-zinc-100 px-4 py-3 text-sm font-medium text-[#111214] shadow-xl">
+            {note.text}
+          </p>
+        )}
+      </div>
+    </>
+  );
 }

@@ -82,6 +82,24 @@ function approval(detail: JobDetail): PhoneApproval | null {
 }
 
 export async function runPhoneAction(jobs: JobService, action: PhoneAction): Promise<void> {
+  if (action.type === "project") {
+    const { projectId, move } = action;
+    if (move === "delete") jobs.deleteProject(projectId);
+    else jobs.setArchived({ kind: "project", ids: [projectId], archived: move === "archive" });
+    if (move === "restore")
+      jobs.setArchived({ kind: "job", ids: jobs.listJobs({ projectId }).map((job) => job.id), archived: false });
+    return;
+  }
+  if (action.type === "start") {
+    const { id } = jobs.createJob({ projectId: action.projectId }).job;
+    try {
+      await jobs.confirmJobStart({ jobId: id, taskDescription: action.text });
+    } catch (error) {
+      jobs.deleteJob(id);
+      throw error;
+    }
+    return;
+  }
   const { jobId } = action;
   const detail = jobs.getJob(jobId);
   const { job } = detail;
@@ -123,6 +141,14 @@ export async function runPhoneAction(jobs: JobService, action: PhoneAction): Pro
       return;
     case "send-again":
       jobs.retryTaskPublish(jobId);
+      return;
+    case "rename":
+      jobs.renameJob({ jobId, title: action.title });
+      return;
+    case "delete-job":
+      if (job.status === "running") throw new Error("Pause o trabalho antes de apagar.");
+      if (job.githubPublishStatus === "publishing") throw new Error("Espere o envio ao GitHub terminar.");
+      jobs.deleteJob(jobId);
       return;
     case "archive-job":
     case "restore-job":

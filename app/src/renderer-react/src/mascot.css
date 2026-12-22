@@ -1,0 +1,161 @@
+@keyframes rb-avatar-bob {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  25% {
+    transform: translateY(-2.2px) rotate(-3deg);
+  }
+  75% {
+    transform: translateY(-1.6px) rotate(3deg);
+  }
+}
+
+@keyframes rb-avatar-eyes-work {
+  0%,
+  100% {
+    transform: translate(0px, 0px);
+  }
+  20% {
+    transform: translate(-1.4px, -0.4px);
+  }
+  50% {
+    transform: translate(1.4px, -0.4px);
+  }
+  80% {
+    transform: translate(0px, 0.5px);
+  }
+}
+
+@keyframes rb-avatar-blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  96% {
+    transform: scaleY(0.12);
+  }
+}
+
+@keyframes rb-avatar-halo {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.16);
+  }
+}
+
+@keyframes rb-sleep-breathe {
+  0%,
+  100% {
+    transform: translateY(0px) scaleY(1) scaleX(1);
+  }
+  50% {
+    transform: translateY(0.8px) scaleY(0.95) scaleX(1.03);
+  }
+}
+
+@keyframes rb-sleep-drool {
+  0%,
+  100% {
+    transform: scaleY(0.88);
+    opacity: 0.85;
+  }
+  55% {
+    transform: scaleY(1.18);
+    opacity: 1;
+  }
+}
+
+@keyframes rb-sleep-zzz {
+  0% {
+    opacity: 0;
+    transform: translate(0px, 2px) scale(0.55) rotate(-8deg);
+  }
+  20% {
+    opacity: 0.95;
+  }
+  75% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(11px, -15px) scale(1.15) rotate(10deg);
+  }
+}
+
+.rb-avatar-working {
+  animation: rb-avatar-bob 1.25s ease-in-out infinite;
+}
+
+.rb-avatar-sleeping {
+  transform-origin: center bottom;
+  animation: rb-sleep-breathe 2.8s ease-in-out infinite;
+}
+
+.rb-avatar-drool {
+  transform-origin: 21px 22px;
+  animation: rb-sleep-drool 2.8s ease-in-out infinite;
+}
+
+.rb-sleep-z {
+  position: absolute;
+  pointer-events: none;
+  font-weight: 800;
+  line-height: 1;
+  color: #bae6fd;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+  animation: rb-sleep-zzz 2.4s ease-out infinite;
+  user-select: none;
+}
+
+.rb-sleep-z-1 {
+  top: -2px;
+  right: 0px;
+  font-size: 8px;
+  animation-delay: 0s;
+}
+
+.rb-sleep-z-2 {
+  top: -4px;
+  right: -3px;
+  font-size: 10px;
+  animation-delay: 0.8s;
+}
+
+.rb-sleep-z-3 {
+  top: -6px;
+  right: -5px;
+  font-size: 11px;
+  animation-delay: 1.6s;
+}
+
+.rb-avatar-eyes-working {
+  animation: rb-avatar-eyes-work 1.6s ease-in-out infinite;
+}
+
+.rb-avatar-eyes-idle {
+  transform-origin: center;
+  animation: rb-avatar-blink 5.4s ease-in-out infinite;
+}
+
+.rb-avatar-halo {
+  animation: rb-avatar-halo 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rb-avatar-working,
+  .rb-avatar-sleeping,
+  .rb-avatar-drool,
+  .rb-sleep-z,
+  .rb-avatar-eyes-working,
+  .rb-avatar-eyes-idle,
+  .rb-avatar-halo {
+    animation: none;
+  }
+}
