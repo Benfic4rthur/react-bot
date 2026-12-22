@@ -2,6 +2,7 @@ import type { PhoneJobCard, PhoneJobView, PhoneMessage } from "@openbot/contract
 import { Check, ChevronDown, ChevronLeft, Ellipsis } from "lucide-react";
 import { useState } from "react";
 import { MarkdownMessage } from "../../../src/renderer-react/src/components/MarkdownMessage";
+import { QuotaChip } from "./AgentQuota";
 import { splitAgentNote } from "./agent-note";
 import { HeatChip, HotNotice, PowerNotice } from "./Computer";
 import { JobBar } from "./JobBar";
@@ -61,6 +62,7 @@ export function JobScreen({
             <LinkState status={view.status} />
           )}
         </div>
+        <QuotaChip view={view} job={card ?? null} onOpen={() => card && onMenu({ type: "quota", jobId: card.id })} />
         <HeatChip view={view} onOpen={() => onMenu({ type: "computer" })} />
         <button
           type="button"

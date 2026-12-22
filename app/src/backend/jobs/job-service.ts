@@ -78,6 +78,7 @@ import {
   type SetProjectGitHubRepoInput,
   splitJobMessageAttachments,
 } from "@openbot/contracts/ipc-jobs";
+import type { PhoneAgentQuota } from "@openbot/contracts/phone-link";
 import type { DynamicRecord } from "@openbot/contracts/runtime-values";
 import { markOnce, readArchive, saveArchive } from "./job-archive";
 import {
@@ -4883,6 +4884,10 @@ export class JobService {
     const previous = this.#networkWaits.get(jobId);
     if (previous) clearTimeout(previous);
     this.#networkWaits.set(jobId, setTimeout(check, 30_000));
+  }
+
+  async readQuotaLeft(providerId: AgentProviderId, model: string | null): Promise<PhoneAgentQuota | null> {
+    return (await this.#executorFor("openbot_live").readQuotaLeft?.(providerId, model)) ?? null;
   }
 
   stopAllNow(): number {

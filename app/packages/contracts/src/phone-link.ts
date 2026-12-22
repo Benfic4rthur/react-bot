@@ -299,6 +299,16 @@ export interface PhoneMeter {
   note: string;
 }
 
+export interface PhoneQuotaWindow {
+  left: number;
+  renewsAt: string | null;
+}
+
+export interface PhoneAgentQuota {
+  fiveHours: PhoneQuotaWindow | null;
+  week: PhoneQuotaWindow | null;
+}
+
 export interface PhoneJobCard {
   id: string;
   title: string;
@@ -312,6 +322,7 @@ export interface PhoneJobCard {
   projectId?: string | null;
   agent?: string | null;
   stageLabel?: string | null;
+  agentQuota?: PhoneAgentQuota | null;
 }
 
 export interface PhoneProject {

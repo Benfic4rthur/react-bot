@@ -18,6 +18,7 @@ import {
   jobProviderDisplayName,
 } from "@openbot/contracts/ipc";
 import type { JobLiveActivity, JobQuotaSpend, JobTurnUsage } from "@openbot/contracts/ipc-jobs";
+import type { PhoneAgentQuota } from "@openbot/contracts/phone-link";
 import { type DynamicRecord, isDynamicRecord } from "@openbot/contracts/runtime-values";
 import type { JobSessionMap } from "./job-database";
 import { git } from "./job-git";
@@ -123,6 +124,7 @@ export interface GitHubPublishStageContext extends JobStageContext {
 export interface JobStageExecutor {
   getProviderAvailability(): JobProviderAvailability[];
   hasQuota?(providerId: AgentProviderId, model: string | null): boolean;
+  readQuotaLeft?(providerId: AgentProviderId, model: string | null): Promise<PhoneAgentQuota | null>;
   runGptPlan(ctx: JobStageContext): Promise<GptPlanStageOutput>;
   runClaudeImplement(ctx: JobStageContext): Promise<ClaudeImplementStageOutput>;
   runAntigravityReview(ctx: JobStageContext): Promise<AntigravityReviewStageOutput>;
@@ -560,6 +562,7 @@ export class LocalSandboxStageExecutor implements JobStageExecutor {
 export interface OpenBotLiveBridge {
   getProviderStatuses(): AgentProviderStatus[];
   hasQuota?(providerId: AgentProviderId, model: string | null): boolean;
+  readQuotaLeft?(providerId: AgentProviderId, model: string | null): Promise<PhoneAgentQuota | null>;
   getAvailableModels?(): JobModelOption[];
   runIsolatedProviderTurn(input: {
     jobId: string;
@@ -595,6 +598,10 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
 
   hasQuota(providerId: AgentProviderId, model: string | null): boolean {
     return this.#bridge.hasQuota?.(providerId, model) ?? true;
+  }
+
+  async readQuotaLeft(providerId: AgentProviderId, model: string | null): Promise<PhoneAgentQuota | null> {
+    return (await this.#bridge.readQuotaLeft?.(providerId, model)) ?? null;
   }
 
   getProviderAvailability(): JobProviderAvailability[] {

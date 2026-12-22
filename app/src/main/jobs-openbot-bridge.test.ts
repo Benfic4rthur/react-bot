@@ -1005,6 +1005,26 @@ describe("createOpenBotLiveBridge", () => {
     expect(result.usage?.newTokens).toBe(14_250);
     expect(result.usage?.providerId).toBe("antigravity");
   });
+
+  it("reports what is left of the five hours and the week, with the renewal date", async () => {
+    const { service, folders } = createFakeEnvironment({
+      usage: {
+        limits: [
+          {
+            id: "claude",
+            primary: { usedPercent: 79.4, windowDurationMins: 300, resetsAt: 1_798_000_000 },
+            secondary: { usedPercent: 94, windowDurationMins: 10_080, resetsAt: null },
+          },
+        ],
+      },
+    });
+    const bridge = createOpenBotLiveBridge(service, folders);
+    expect(await bridge.readQuotaLeft?.("claude", null)).toEqual({
+      fiveHours: { left: 21, renewsAt: new Date(1_798_000_000_000).toISOString() },
+      week: { left: 6, renewsAt: null },
+    });
+    expect(await bridge.readQuotaLeft?.("codex", null)).toBeNull();
+  });
 });
 
 class FakeLifecycleFailure extends Error {

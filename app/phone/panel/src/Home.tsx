@@ -1,6 +1,7 @@
 import type { PhoneJobCard, PhoneProject } from "@openbot/contracts/phone-link";
 import { ChevronRight, Ellipsis, Folder, ListTodo, Plus, Settings } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { QuotaChip, workingCard } from "./AgentQuota";
 import { HeatChip, HotNotice, PowerNotice } from "./Computer";
 import type { LinkView, PhoneLink } from "./link";
 import { jobCount, type Menu } from "./Menus";
@@ -61,12 +62,13 @@ export function Home({
 }: ListProps & { link: PhoneLink; tab: "jobs" | "projects"; onOptions: () => void; onRetry: () => void }) {
   const canStart = (view.projects ?? []).some((project) => !project.archived);
   const loading = view.jobs === null && (view.status === "connecting" || view.status === "online");
+  const working = workingCard(view);
   const suggestPush = view.status === "online" && !view.pushOn && pushSupport() === "ready";
   return (
     <main className="room-for-bar mx-auto min-h-dvh max-w-xl px-4">
-      <header className="safe-top sticky top-0 z-10 -mx-4 flex items-center gap-3 bg-[#0e0f11]/90 px-4 pb-3 backdrop-blur-xl">
+      <header className="safe-top sticky top-0 z-10 -mx-4 flex items-center gap-2 bg-[#0e0f11]/90 px-4 pb-3 backdrop-blur-xl">
         <div className="min-w-0 flex-1">
-          <h1 className="text-[28px] font-bold leading-tight tracking-tight">
+          <h1 className="truncate text-[28px] font-bold leading-tight tracking-tight max-[374px]:text-xl">
             {tab === "jobs" ? "Trabalhos" : "Projetos"}
           </h1>
           <p className="flex items-center gap-2 text-xs text-zinc-500">
@@ -74,6 +76,7 @@ export function Home({
             <span className="truncate">{view.computer}</span>
           </p>
         </div>
+        <QuotaChip view={view} job={working} onOpen={() => working && onMenu({ type: "quota", jobId: working.id })} />
         <HeatChip view={view} onOpen={() => onMenu({ type: "computer" })} />
         {canStart && (
           <button

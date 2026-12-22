@@ -6,6 +6,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.103.0",
+    date: "22/12/2026",
+    items: [
+      "O topo do painel do celular mostra a franquia de 5 horas e da semana do agente que está trabalhando.",
+      "Toque nela para ver quando cada uma renova.",
+    ],
+  },
+  {
     version: "0.102.0",
     date: "22/12/2026",
     items: [

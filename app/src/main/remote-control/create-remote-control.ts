@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import type { AgentProviderId } from "@openbot/contracts/agent-providers";
 import { PHONE_LINK_MAX_MESSAGE, PHONE_REPLACED_CODE } from "@openbot/contracts/phone-link";
 import { createOpenBotLogger, toLogValue } from "@openbot/logging";
 import { app, Notification, powerMonitor, powerSaveBlocker, shell } from "electron";
@@ -14,6 +15,7 @@ import type { JobService } from "../../backend/jobs/job-service";
 import { safeStorageCipher } from "../account-service-access";
 import { showRetainedNotification } from "../desktop-notifications";
 import { sessionFetch } from "../session-fetch";
+import { AgentQuotas } from "./agent-quotas";
 import { readCloudflareUsage } from "./cloudflare-quota";
 import { findCoreTemp, installCoreTemp, readCoreTemp } from "./core-temp";
 import { RemoteControl } from "./remote-control-service";
@@ -29,12 +31,14 @@ const logger = createOpenBotLogger("remote-control");
 
 export function createRemoteControl(jobs: JobService): RemoteControl {
   const panelUrl = readPanelUrl(process.env.TUNABOT_PANEL_URL);
+  const quotas = new AgentQuotas((providerId, model) => jobs.readQuotaLeft(providerId, model));
   const source = {
     listJobs: () => jobs.listJobs(),
     listProjects: () => jobs.listProjects(),
     getJob: (jobId: string) => jobs.getJob(jobId),
     summary: (jobId: string) => jobs.db.getJobSummary(jobId),
     archive: () => readArchive(jobs.db.db),
+    quota: (providerId: AgentProviderId, model: string | null) => quotas.latest(providerId, model),
   };
   let blocker: number | null = null;
   const remote = new RemoteControl({

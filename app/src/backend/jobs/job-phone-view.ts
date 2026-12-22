@@ -1,4 +1,4 @@
-import { isAgentProvider } from "@openbot/contracts/agent-providers";
+import { type AgentProviderId, isAgentProvider } from "@openbot/contracts/agent-providers";
 import {
   type JobAgentRole,
   type JobArchive,
@@ -8,6 +8,7 @@ import {
   type JobStatus,
   type JobSummary,
   jobProviderDisplayName,
+  roleForStage,
 } from "@openbot/contracts/ipc-jobs";
 import {
   actorForStage,
@@ -18,6 +19,7 @@ import {
   plainMarkdownPreview,
 } from "@openbot/contracts/job-view";
 import type {
+  PhoneAgentQuota,
   PhoneJobCard,
   PhoneJobView,
   PhoneMessage,
@@ -68,6 +70,7 @@ export interface PhoneJobSource {
   getJob(jobId: string): JobDetail;
   summary(jobId: string): JobSummary | null;
   archive(): JobArchive;
+  quota?(providerId: AgentProviderId, model: string | null): PhoneAgentQuota | null;
 }
 
 export class JobPhoneView {
@@ -158,7 +161,14 @@ export class JobPhoneView {
       needsYou: ["awaiting_confirmation", "awaiting_plan_approval", "awaiting_approval", "failed"].includes(job.status),
       percent: progress?.whole.percent ?? null,
       updatedAt: job.updatedAt,
+      agentQuota: this.#agentQuota(job),
     };
+  }
+
+  #agentQuota(job: JobSummary): PhoneAgentQuota | null {
+    const role = job.currentStage ? roleForStage(job.currentStage) : null;
+    if (job.status !== "running" || job.executionMode !== "openbot_live" || !role) return null;
+    return this.#source.quota?.(job.roleAssignments[role], job.roleModelConfigs[role].model) ?? null;
   }
 
   #progress(detail: JobDetail): { whole: PhoneMeter; stage: PhoneMeter } {

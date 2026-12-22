@@ -29,6 +29,7 @@ import type {
   JobQuotaSpend,
   JobTurnUsage,
 } from "@openbot/contracts/ipc-jobs";
+import type { PhoneQuotaWindow } from "@openbot/contracts/phone-link";
 import type { CauseCode } from "@openbot/telemetry";
 import type { Effect } from "effect";
 import type { FailureSignal } from "../backend/agent/failure-signal";
@@ -76,6 +77,10 @@ const LIVE_USAGE_INTERVAL_MS = 2_000;
 const LIVE_ACTIVITY_LIMIT = 6;
 const LIVE_ACTIVITY_MAX_CHARS = 220;
 
+const FIVE_HOURS_MINUTES = 300;
+const WEEK_MINUTES = 10_080;
+const FIRST_MILLISECOND_STAMP = 100_000_000_000;
+
 interface QuotaReading {
   usedPercent: number;
   resetsAt: number | null;
@@ -96,6 +101,16 @@ async function readQuotaWindows(
     windows.set(window.windowDurationMins, { usedPercent: window.usedPercent, resetsAt: window.resetsAt });
   }
   return windows.size > 0 ? windows : null;
+}
+
+function quotaLeft(reading: QuotaReading | undefined): PhoneQuotaWindow | null {
+  if (!reading) return null;
+  const { usedPercent, resetsAt } = reading;
+  const at = resetsAt !== null && resetsAt < FIRST_MILLISECOND_STAMP ? resetsAt * 1_000 : resetsAt;
+  return {
+    left: Math.max(0, Math.min(100, Math.round(100 - usedPercent))),
+    renewsAt: at === null ? null : new Date(at).toISOString(),
+  };
 }
 
 function eventAgentId(event: AgentEvent): string | null {
@@ -664,6 +679,13 @@ export function createOpenBotLiveBridge(
         supportedReasoningEfforts: [...model.supportedReasoningEfforts],
         ...(model.listing ? { listing: model.listing } : {}),
       }));
+    },
+
+    async readQuotaLeft(providerId, model) {
+      const windows = await readQuotaWindows(service, providerId, model);
+      const fiveHours = quotaLeft(windows?.get(FIVE_HOURS_MINUTES));
+      const week = quotaLeft(windows?.get(WEEK_MINUTES));
+      return fiveHours || week ? { fiveHours, week } : null;
     },
 
     hasQuota(providerId, model) {

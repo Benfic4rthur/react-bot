@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { AgentProviderId } from "@openbot/contracts/agent-providers";
 import type { JobStatus } from "@openbot/contracts/ipc-jobs";
 import { afterEach, describe, expect, it } from "vitest";
 import { readArchive } from "./job-archive";
@@ -39,7 +40,13 @@ function setup() {
       metadata,
       createdAt: new Date().toISOString(),
     });
-  return { source, id: job.id, move, say };
+  const live = (implement: AgentProviderId) =>
+    jobs.db.updateJob(job.id, {
+      executionMode: "openbot_live",
+      roleAssignments: { ...job.roleAssignments, implement },
+      updatedAt: new Date().toISOString(),
+    });
+  return { source, id: job.id, move, say, live };
 }
 
 describe("phone view", () => {
@@ -57,6 +64,27 @@ describe("phone view", () => {
     const { messages } = view.job(id);
     expect(messages.at(-1)?.text.startsWith("59 ")).toBe(true);
     expect(JSON.stringify(messages).length).toBeLessThan(120_000);
+  });
+});
+
+describe("quota of the working agent", () => {
+  it("follows the agent of the running stage and disappears when the job stops", () => {
+    const { source, id, move, live } = setup();
+    const asked: string[] = [];
+    const quota = (providerId: string) => {
+      asked.push(providerId);
+      return { fiveHours: { left: 21, renewsAt: null }, week: { left: 6, renewsAt: null } };
+    };
+    const view = new JobPhoneView({ ...source, quota });
+    move("running");
+    expect(view.cards()[0]?.agentQuota).toBeNull();
+    live("claude");
+    expect(view.cards()[0]?.agentQuota?.fiveHours?.left).toBe(21);
+    live("codex");
+    expect(view.job(id).view.agentQuota?.week?.left).toBe(6);
+    expect(asked).toEqual(["claude", "codex"]);
+    move("paused_interrupted");
+    expect(view.cards()[0]?.agentQuota).toBeNull();
   });
 });
 

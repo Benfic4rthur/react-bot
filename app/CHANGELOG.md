@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.103.0] - 2026-12-22
+
+### Added
+
+- **Franquia do agente no celular:** o topo do painel mostra, ao lado da temperatura, quanto resta das 5 horas e da semana do agente que está trabalhando. Se outro agente assume, o número passa a ser o dele. Toque para ver quando cada uma renova.
+
 ## [0.102.0] - 2026-12-22
 
 ### Added
