@@ -74,6 +74,16 @@
 
 <br />
 
+**Remote Control — Follow Your Jobs on the Phone / Acompanhe os Trabalhos pelo Celular**  
+<img src="app/assets/tunabot-remote-control-phone-preview.png" alt="TunaBot phone panel with the list of jobs, the live progress of a job, a delivery waiting for approval and the notification options" width="100%" />
+
+<br />
+
+**Remote Control — Connect by QR Code and See Who Is Connected / Conecte por QR Code e Veja Quem Está Conectado**  
+<img src="app/assets/tunabot-remote-control-preview.png" alt="TunaBot Settings with the Remote Control section open, showing the QR code, the allowed phone, its status and the disconnect button" width="100%" />
+
+<br />
+
 **Settings — Agent, Model, Effort & Backup per Role, Connected Providers, Avatars and Voice**  
 <img src="app/assets/tunabot-settings-preview.png" alt="TunaBot Settings with the agent, model, effort and backup of each role, automatic effort escalation and connected providers" width="100%" />
 
