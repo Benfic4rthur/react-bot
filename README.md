@@ -49,6 +49,11 @@
 
 <br />
 
+**Live Progress — Whole Job and Current Stage, Task List, What the Agent Is Doing Now & Safe Pause**  
+<img src="app/assets/tunabot-progress-preview.png" alt="TunaBot job in progress: the agent works on task 5 of 9, with the whole-job and stage percentages, time, tokens and the safe pause button" width="100%" />
+
+<br />
+
 **Onboarding — Study an Existing Project (Local Folder or GitHub), Own or Collaborative**  
 <img src="app/assets/tunabot-onboarding-preview.png" alt="TunaBot Onboarding form with a GitHub repository, collaborative project choice, AI policy confirmation and the locked branch-per-task with pull request policy" width="100%" />
 
@@ -59,13 +64,18 @@
 
 <br />
 
-**Maintenance — Task Branch, Pull Request Feedback & Audit**  
-<img src="app/assets/tunabot-maintenance-pr-audit-preview.png" alt="TunaBot maintenance job with the project Git policy, task branch, pull request with requested changes and the audit report" width="100%" />
+**Maintenance — Task Branch & Pull Request Feedback**  
+<img src="app/assets/tunabot-maintenance-pr-preview.png" alt="TunaBot maintenance job with the project Git policy, the task branch and a pull request with requested changes" width="100%" />
 
 <br />
 
-**Settings — Connected Providers, Animated Avatars, Read Aloud, Voice Dictation & GitHub Integration**  
-<img src="app/assets/tunabot-settings-preview.png" alt="TunaBot Settings with connected providers, avatar customization, read-aloud voice and voice dictation options" width="100%" />
+**Audit — Findings with Evidence, File and Line, Ready to Fix**  
+<img src="app/assets/tunabot-audit-preview.png" alt="TunaBot audit window with the report history and two findings showing severity, evidence, impact and how to verify" width="100%" />
+
+<br />
+
+**Settings — Agent, Model, Effort & Backup per Role, Connected Providers, Avatars and Voice**  
+<img src="app/assets/tunabot-settings-preview.png" alt="TunaBot Settings with the agent, model, effort and backup of each role, automatic effort escalation and connected providers" width="100%" />
 
 </div>
 
@@ -78,7 +88,7 @@
 TunaBot is a personal, noncommercial derivative of [OpenBot](https://github.com/openbot-hub/openbot). It embeds OpenBot's local Electron engine, SQLite WAL persistence, native OS folder picker, GitHub OAuth connector, and multi-provider agent runtime while delivering a **React 19** workspace built around **Projects** and **Jobs**.
 
 - **Strict isolation by project and job:** Tasks in one local folder stay completely separated from tasks in another folder. Every new job keeps its own conversation, timeline, changed files, test results, code review, and approval history — even when two jobs target the same folder. Protected stages on Windows (Onboarding, planning, audit, memory refresh, and task worktrees) run **GPT Codex**, **Claude Code**, and **Antigravity** inside a native **Windows isolator** (`TunaBotConfine.exe`): they write only in the task folder, and your personal folders, credentials and other projects stay closed to them while they work. Every permission goes back to normal at the end. Node, npm, Git and `localhost` work inside it. Windows cannot protect exFAT, FAT or network drives: TunaBot warns you and forbids the agents to touch them.
-- **Standalone desktop app:** Does not require OpenBot to be installed or running. All data lives separately in `%APPDATA%\TunaBot\tunabot-jobs.db`.
+- **Standalone desktop app:** Does not require OpenBot to be installed or running. All data lives separately in `%APPDATA%\TunaBot\tunabot-jobs.db` (installations that came from ReactBot keep using `%APPDATA%\ReactBot`).
 
 ### 5-stage workflow with configurable agent roles
 
@@ -118,14 +128,18 @@ Requires the GitHub CLI (`gh`) installed and signed in. Details and limitations:
 ### Key features
 
 - **Live dual-window quota monitoring:** Displays both **5h session** and **Weekly (7d)** quotas for GPT/Codex and Claude Code, plus **Antigravity** model group windows, with official provider logos inside concentric quota rings on the left rail.
-- **GitHub OAuth for public & private repositories:** Connect your GitHub account inside **Settings**, authorize public or private repos, link a repository per project or per job, and decide on Final Approval whether to keep changes local or let the agent autonomously pick the safest commit/branch/PR strategy (never destructive `--force` pushes).
+- **Live progress:** The job card shows what the agent is doing now (reading, editing, testing, running a command), its task list, the percentage of the whole job and of the current stage, and a tally of edits, commands and tests.
+- **Backup agent when the quota runs out:** Choose a backup agent, model and effort for each role. If the main agent runs out of quota, the backup takes over with the context of what is done and what is left. When the quota comes back, the main agent takes the role again.
+- **Automatic effort escalation:** Each fix round raises the implementer's effort by one level (medium → high → extra high). The reviewer's effort goes up when the evaluation finds critical risks or recurring regressions. You can turn it off in **Settings**.
+- **Safe pause and resume:** **Pausar com segurança** (safe pause) stops the job as soon as the agent finishes its current task. Progress is saved to disk all the time, so a power cut or a restart does not start the stage over. If the internet drops, the job pauses and resumes by itself when the connection is back (up to 2 hours).
+- **GitHub OAuth for public & private repositories:** Connect your GitHub account inside **Settings**, authorize public or private repos, link a repository per project or per job, and decide on Final Approval whether to keep changes local or let the agent autonomously pick the safest commit/branch/PR strategy (never destructive `--force` pushes). In projects with a Git policy, TunaBot itself publishes and follows that policy.
 - **Customizable animated avatars & approval sound:** Customize the color, silhouette, and expression of GPT, Claude, Antigravity, and **your own Approval avatar** (mascot drawing, uploaded photo, or initials). Active agents animate while working, idle agents snooze with cartoon `z Z Z` and drool, and an optional periodic chime notifies you whenever a job is waiting for your approval.
-- **Automatic updates via GitHub Releases:** TunaBot checks for updates on startup and from **Settings**. The updater runs without a terminal and verifies the installed version. Installations in Program Files use the installer and may require Windows administrator approval. Other installations prefer the ZIP package.
-- **Fast workspace management:** All projects and drafts appear in the left sidebar; right-click any job card or sidebar item to open/configure or delete with smart confirmation guards.
+- **Automatic updates via GitHub Releases:** TunaBot checks for updates on startup, every 30 minutes and from **Settings**. The updater runs without a terminal and verifies the installed version. Installations in Program Files use the installer and may require Windows administrator approval. Other installations prefer the ZIP package.
+- **Fast workspace management:** All projects and drafts appear in the left sidebar; right-click any job card or sidebar item to open, configure, archive or delete it. Deleting asks for confirmation. Archived jobs and projects stay under **Arquivados** (archived).
 - **Built-in preview of local sites:** When an agent answers with a local address such as `http://localhost:5173`, the page opens in a panel next to the conversation, with Reload, "Open in external browser" and Close. Agents start the project server and give the address when you ask to see the result.
 - **Attachments:** Attach PDFs, Word files, spreadsheets, images and other files with the paperclip, drag and drop, or Ctrl+V. Click any attachment to preview it inside the app, before or after sending. Large files show a progress bar. You can attach files before choosing a folder: they are kept in an app folder for that job and deleted with the job.
-- **Read aloud and voice dictation (offline):** The Listen button reads any answer with a local voice (no emojis read out). The microphone next to the paperclip writes what you say into the text box while you talk (Parakeet, runs on your computer). In **Settings > Ditado por voz** (voice dictation) you choose whether you send the request yourself or it is sent after 3 seconds of silence.
-- **Time, tokens and quota per request:** While agents work, the strip above the text box shows the time since your request and the tokens spent so far. The last answer of each request shows the total next to Listen: time, tokens and how much of the 5h and weekly quotas it used.
+- **Read aloud and voice dictation (offline):** The Listen button reads any answer with a local voice (no emojis read out). The microphone next to the paperclip writes what you say into the text box while you talk (Parakeet, runs on your computer). In **Settings > Ditado por voz** (voice dictation) you choose whether you send the request yourself or it is sent after 4 seconds of silence.
+- **Time, tokens and quota per request:** While agents work, the strip above the text box shows the time since your request and the tokens spent so far. The last answer of each request shows the total next to Listen: time, tokens and how much of the 5h and weekly quotas it used. In maintenance jobs, each task gets its own summary with the time the agents really worked.
 - **Clean job screen, your choice:** By default the job screen is minimal: stages in one line, one Simulation / Real agents toggle, and Copy, Listen and usage on older answers show up on mouse-over. In **Settings > Tela do trabalho** (job screen) you can switch to **Detalhada** (detailed) to see everything, with no restart.
 - **Flowcharts drawn in the answer:** Mermaid flowcharts appear as boxes and arrows, with a **Ver código** (view code) button; Listen reads them as sentences.
 - **What's new:** **Settings > Novidades** (what's new) lists, in plain words, what changed in each version.
@@ -160,7 +174,7 @@ Helper script on Windows: `.\scripts\run-tunabot.ps1 -Action dev|build|start|tes
 O TunaBot é uma derivação pessoal e não comercial do [OpenBot](https://github.com/openbot-hub/openbot). Ele embute o motor local Electron/Node/SQLite, o seletor nativo de pastas, o conector GitHub OAuth e os provedores de agentes do OpenBot em uma interface **React 19** focada em **Projetos** e **Trabalhos**.
 
 - **Isolamento total por projeto e por trabalho:** Tarefas em pastas diferentes nunca se misturam, e cada novo trabalho mantém conversa, linha do tempo, arquivos alterados, testes, revisão e aprovação independentes — mesmo dentro da mesma pasta. No Windows, as etapas protegidas (Onboarding, planejamento, auditoria, memória e worktrees de tarefa) executam **GPT Codex**, **Claude Code** e **Antigravity** dentro de um **isolador nativo do Windows** (`TunaBotConfine.exe`): eles gravam só na pasta da tarefa, e suas pastas pessoais, credenciais e outros projetos ficam fechados enquanto eles trabalham. No fim, todas as permissões voltam ao normal. Node, npm, Git e `localhost` funcionam lá dentro. O Windows não consegue proteger discos exFAT, FAT ou de rede: o TunaBot avisa e proíbe os agentes de mexer neles.
-- **Aplicativo Windows independente:** Não precisa do OpenBot original instalado ou aberto. Possui identidade própria (`local.arthur.tunabot`), pasta de instalação própria (`%LOCALAPPDATA%\Programs\TunaBot`), dados isolados (`%APPDATA%\TunaBot\tunabot-jobs.db`), atalhos e bandeja próprios.
+- **Aplicativo Windows independente:** Não precisa do OpenBot original instalado ou aberto. Possui identidade própria (`local.arthur.tunabot`), pasta de instalação própria (`%LOCALAPPDATA%\Programs\TunaBot`), dados isolados (`%APPDATA%\TunaBot\tunabot-jobs.db`; quem veio do ReactBot continua na pasta `%APPDATA%\ReactBot`), atalhos e bandeja próprios.
 
 ### Fluxo em 5 etapas com agentes configuráveis
 
@@ -200,14 +214,18 @@ Requer o GitHub CLI (`gh`) instalado e autenticado. Detalhes e limitações: [On
 ### Destaques
 
 - **Franquias ao vivo (5h + Semanal):** Mostra simultaneamente as janelas de **5h** e **Semanal (7d)** do GPT/Codex e do Claude Code, além dos grupos de modelos do **Antigravity**, com os **logos oficiais dos provedores** nos anéis duplos do canto inferior esquerdo.
-- **GitHub com repositórios públicos e privados:** Faça login com sua conta do GitHub em **Configurações**, libere seus repositórios públicos ou privados, vincule por projeto ou por trabalho e escolha na aprovação final se quer manter local ou deixar o agente escolher a estratégia mais segura de commit/branch/PR (sem `--force`).
+- **Progresso ao vivo:** O cartão do trabalho mostra o que o agente faz agora (lendo, editando, testando, rodando um comando), a lista de tarefas dele, o percentual do trabalho inteiro e da etapa atual, e um placar de edições, comandos e testes.
+- **Agente reserva quando a franquia acaba:** Escolha agente, modelo e esforço reserva para cada papel. Se a franquia do principal acabar, a reserva assume com o contexto do que já foi feito e do que falta. Quando a franquia volta, o principal reassume.
+- **Escalonamento automático de esforço:** A cada rodada de correção, o esforço da implementação sobe 1 nível (médio → alto → extra alto). O da revisão sobe quando a avaliação aponta riscos críticos ou regressões recorrentes. Dá para desligar em **Configurações**.
+- **Pausar com segurança e retomar:** O botão **Pausar com segurança** para o trabalho assim que o agente termina a tarefa atual. O progresso é gravado em disco o tempo todo: queda de luz ou reinício não faz a etapa recomeçar do zero. Se a internet cair, o trabalho pausa e retoma sozinho quando ela voltar (até 2 horas).
+- **GitHub com repositórios públicos e privados:** Faça login com sua conta do GitHub em **Configurações**, libere seus repositórios públicos ou privados, vincule por projeto ou por trabalho e escolha na aprovação final se quer manter local ou deixar o agente escolher a estratégia mais segura de commit/branch/PR (sem `--force`). Em projetos com política Git, quem publica é o próprio TunaBot, seguindo essa política.
 - **Rostinhos animados, bots dormindo (`Zzz`), seu avatar e aviso sonoro:** Personalize cor, formato e expressão de cada agente e do **seu avatar na etapa de Aprovação** (desenho, foto própria ou inicial). O agente ativo anima enquanto trabalha, os bots em espera cochilam babando com `z Z Z` saindo da cabeça, e o **aviso sonoro periódico configurável** alerta quando chegar a sua vez de aprovar.
-- **Atualizações automáticas via GitHub Releases:** O TunaBot procura novas versões ao iniciar e em **Configurações**. O atualizador roda sem abrir o terminal e verifica a versão instalada. Em Arquivos de Programas, ele usa o instalador e o Windows pode pedir autorização de administrador. Nas demais pastas, ele dá preferência ao ZIP.
-- **Gestão rápida na barra lateral e menu de botão direito:** Trabalhos e rascunhos aparecem direto na barra lateral, com botão de **Configurações** acessível também dentro de cada trabalho e exclusão via botão direito com confirmação inteligente.
+- **Atualizações automáticas via GitHub Releases:** O TunaBot procura novas versões ao iniciar, a cada 30 minutos e em **Configurações**. O atualizador roda sem abrir o terminal e verifica a versão instalada. Em Arquivos de Programas, ele usa o instalador e o Windows pode pedir autorização de administrador. Nas demais pastas, ele dá preferência ao ZIP.
+- **Gestão rápida na barra lateral e menu de botão direito:** Trabalhos e rascunhos aparecem direto na barra lateral, com botão de **Configurações** acessível também dentro de cada trabalho e, no botão direito, as opções de arquivar ou excluir (a exclusão pede confirmação). O que você arquiva fica no filtro **Arquivados**.
 - **Prévia do site local dentro do app:** Quando o agente responde com um endereço local, como `http://localhost:5173`, a página abre num painel ao lado da conversa, com Recarregar, "Abrir no navegador externo" e Fechar. Se você pedir para ver o resultado, o agente inicia o servidor do projeto e passa o endereço.
 - **Anexos:** Anexe PDF, Word, planilhas, imagens e outros arquivos pelo clipe, arrastando ou com Ctrl+V. Clique em qualquer anexo para ver a prévia dentro do app, antes ou depois de enviar. Arquivos grandes mostram barra de progresso. Dá para anexar antes de escolher a pasta: os anexos ficam numa pasta do app para aquele trabalho e são apagados junto com ele.
-- **Leitura em voz e ditado (sem internet):** O botão Ouvir lê qualquer resposta com uma voz local (sem ler emojis). O microfone ao lado do clipe escreve na caixa o que você fala, enquanto você fala (Parakeet, roda no seu computador). Em **Configurações > Ditado por voz** você escolhe se envia o pedido você mesmo ou se ele é enviado após 3 segundos de silêncio.
-- **Tempo, tokens e franquia por pedido:** Enquanto os agentes trabalham, a faixa acima da caixa de texto mostra o tempo desde o seu pedido e os tokens gastos até agora. A última resposta de cada pedido mostra o total ao lado do Ouvir: tempo, tokens e quanto gastou das franquias de 5h e semanal.
+- **Leitura em voz e ditado (sem internet):** O botão Ouvir lê qualquer resposta com uma voz local (sem ler emojis). O microfone ao lado do clipe escreve na caixa o que você fala, enquanto você fala (Parakeet, roda no seu computador). Em **Configurações > Ditado por voz** você escolhe se envia o pedido você mesmo ou se ele é enviado após 4 segundos de silêncio.
+- **Tempo, tokens e franquia por pedido:** Enquanto os agentes trabalham, a faixa acima da caixa de texto mostra o tempo desde o seu pedido e os tokens gastos até agora. A última resposta de cada pedido mostra o total ao lado do Ouvir: tempo, tokens e quanto gastou das franquias de 5h e semanal. Na manutenção, cada tarefa ganha o próprio resumo, com o tempo real dos agentes trabalhando.
 - **Tela do trabalho limpa, do seu jeito:** Por padrão a tela é minimalista: etapas numa linha só, um botão único Simulação / Agentes reais, e Copiar, Ouvir e o gasto das respostas antigas aparecem ao passar o mouse. Em **Configurações > Tela do trabalho** dá para escolher **Detalhada** e ver tudo, sem reiniciar.
 - **Fluxogramas desenhados na resposta:** Fluxogramas mermaid aparecem como caixas e setas, com o botão **Ver código**; o Ouvir lê o fluxograma em frases.
 - **Novidades:** Em **Configurações > Novidades** você vê, em poucas palavras, o que mudou em cada versão.
