@@ -1,7 +1,5 @@
-import { execFile } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { promisify } from "node:util";
 import {
   type AgentProviderId,
   type AgentProviderStatus,
@@ -22,8 +20,8 @@ import {
 import type { JobLiveActivity, JobQuotaSpend, JobTurnUsage } from "@openbot/contracts/ipc-jobs";
 import { type DynamicRecord, isDynamicRecord } from "@openbot/contracts/runtime-values";
 import type { JobSessionMap } from "./job-database";
+import { git } from "./job-git";
 
-const execFileAsync = promisify(execFile);
 const PORTUGUESE_PROGRESS_RULE =
   "Idioma: escreva em português do Brasil todas as mensagens de andamento, comentários intermediários, itens da sua lista de tarefas e a resposta final. Nomes de arquivos, comandos, código e termos técnicos ficam como estão.\n\nLista de tarefas: antes de ler ou editar qualquer arquivo, crie sua lista de tarefas (todo list) com todos os passos desta etapa, cada um curto e concreto, e mantenha a lista atualizada: marque cada tarefa como em andamento ao começar e como concluída ao terminar. Se descobrir um passo novo, acrescente à lista. O TunaBot usa essa lista para mostrar o progresso real ao usuário.";
 
@@ -44,6 +42,7 @@ export interface JobStageContext {
   correctionNotes: string[];
   handoffNote?: string | null;
   workspaceNote?: string | null;
+  confirmWorkspace?: () => Promise<void>;
   changedFiles: JobChangedFile[];
   testResults: JobTestResult[];
   latestReview: JobReviewReport | null;
@@ -168,45 +167,26 @@ async function readPackageSummary(projectPath: string): Promise<{ name?: string;
   }
 }
 
-async function readGitChangedFiles(projectPath: string): Promise<
-  Array<{
-    filePath: string;
-    changeType: "added" | "modified" | "deleted";
-    summary: string;
-    diffPreview: string | null;
-  }>
-> {
-  try {
-    const { stdout } = await execFileAsync("git", ["status", "--porcelain"], {
-      cwd: projectPath,
-      timeout: 5_000,
-    });
-    const lines = stdout
-      .split(/\r?\n/u)
-      .map((line) => line.trimEnd())
-      .filter((line) => line.length >= 4);
-    if (lines.length === 0) return [];
-    const diffStat = await execFileAsync("git", ["diff", "--stat"], {
-      cwd: projectPath,
-      timeout: 5_000,
-    })
-      .then((result) => result.stdout.trim())
-      .catch(() => null);
-    return lines.slice(0, 30).map((line) => {
-      const code = line.slice(0, 2);
-      const filePath = line.slice(3).trim();
-      const changeType: "added" | "modified" | "deleted" =
-        code.includes("?") || code.includes("A") ? "added" : code.includes("D") ? "deleted" : "modified";
-      return {
-        filePath,
-        changeType,
-        summary: `Alteração detectada via git (${code.trim() || "M"}) em ${filePath}`,
-        diffPreview: diffStat,
-      };
-    });
-  } catch {
-    return [];
-  }
+async function readGitChangedFiles(projectPath: string): Promise<ClaudeImplementStageOutput["changedFiles"]> {
+  const [status, edited, stat] = await Promise.all([
+    git(projectPath, ["status", "--porcelain", "--no-renames", "-z"]),
+    git(projectPath, ["diff", "--name-only", "--no-renames", "-z", "HEAD"]),
+    git(projectPath, ["diff", "--stat", "HEAD"]),
+  ]);
+  if (status.code !== 0) return [];
+  const editedPaths = new Set(edited.stdout.split("\0"));
+  return status.stdout
+    .split("\0")
+    .filter((entry) => entry.length >= 4)
+    .map((entry) => ({ code: entry.slice(0, 2), filePath: entry.slice(3) }))
+    .filter(({ code, filePath }) => code === "??" || edited.code !== 0 || editedPaths.has(filePath))
+    .slice(0, 30)
+    .map(({ code, filePath }) => ({
+      filePath,
+      changeType: code.includes("?") || code.includes("A") ? "added" : code.includes("D") ? "deleted" : "modified",
+      summary: `Alteração detectada via git (${code.trim()}) em ${filePath}`,
+      diffPreview: stat.stdout.trim() || null,
+    }));
 }
 
 function waitAbortable(ms: number, signal: AbortSignal): Promise<void> {
@@ -397,6 +377,7 @@ export class LocalSandboxStageExecutor implements JobStageExecutor {
       { round: ctx.round, target: primaryTarget, providerId: ctx.providerId },
     );
 
+    await ctx.confirmWorkspace?.();
     const gitFiles = await readGitChangedFiles(ctx.projectPath);
     const changedFiles =
       gitFiles.length > 0
@@ -686,14 +667,14 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         repoHint,
         `Tarefa confirmada pelo usuário: ${ctx.job.taskDescription}`,
         `Investigue apenas a pasta acima (sem alterar arquivos ainda). Converse com o usuário em português para alinhar o que precisa ser feito: se houver dúvida, ambiguidade ou mais de um caminho, faça perguntas objetivas e sugira opções. Quando o escopo estiver claro, apresente um plano objetivo de implementação e testes. A execução ficará pausada aguardando o usuário responder para ajustar o plano ou clicar em "Aprovar plano e enviar para implementação".`,
-        `Se o pedido for apenas uma pergunta, análise, explicação, checagem, acompanhamento ou cadastro para manutenção futura, comece a sua mensagem final com a linha exata "${NOTHING_TO_DO_MARKER}" e, na linha seguinte, responda diretamente ao usuário em português com os resultados (ou uma pergunta se faltar contexto). Não implemente, não sugira que já alterou arquivos e não proponha plano nem peça aprovação para ajustes extras que o usuário não pediu (se notar algo desatualizado, apenas mencione como observação).`,
+        `A linha "${NOTHING_TO_DO_MARKER}" encerra a tarefa sem implementar nada: nunca a escreva quando o pedido exigir mudança em arquivos, mesmo que você ainda não tenha alterado nada. Só se o pedido for apenas uma pergunta, análise, explicação, checagem, acompanhamento ou cadastro para manutenção futura, comece a sua mensagem final com a linha exata "${NOTHING_TO_DO_MARKER}" e, na linha seguinte, responda diretamente ao usuário em português com os resultados (ou uma pergunta se faltar contexto). Não implemente, não sugira que já alterou arquivos e não proponha plano nem peça aprovação para ajustes extras que o usuário não pediu (se notar algo desatualizado, apenas mencione como observação).`,
         PREVIEW_HINT,
       ]
         .filter(Boolean)
         .join("\n"),
     );
     const parsed = parseNothingToDoReply(reply);
-    const nothingToDo = parsed.nothingToDo;
+    const nothingToDo = parsed.nothingToDo && !asksToApprovePlan(parsed.body);
     const planMarkdown = parsed.body;
     return {
       summary: firstLine(planMarkdown, `Plano gerado por ${ctx.providerLabel} para ${ctx.projectName}.`),
@@ -735,6 +716,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         .filter(Boolean)
         .join("\n"),
     );
+    await ctx.confirmWorkspace?.();
     const gitFiles = await readGitChangedFiles(ctx.projectPath);
     const failedHint = /\b(fail|failed|falhou|erro nos testes)\b/iu.test(reply);
     return {
@@ -909,6 +891,10 @@ const PREVIEW_HINT =
 
 const STANDALONE_NOTHING_TO_DO_LINE = /^[\s*`'"_#-]*NADA A FAZER[\s*`'"_.:!-]*$/iu;
 const INLINE_NOTHING_TO_DO_PREFIX = /^[\s*`'"_]*NADA A FAZER[\s*`'"_]*[:—–-]\s*(.+)$/iu;
+
+export function asksToApprovePlan(reply: string): boolean {
+  return /\bplano\b/iu.test(reply) && /\baprov/iu.test(reply);
+}
 
 export function parseNothingToDoReply(reply: string): { nothingToDo: boolean; body: string } {
   const lines = reply.split(/\r?\n/u);

@@ -174,12 +174,8 @@ import {
 } from "./protocol";
 import { checkAnthropicApiKey, checkGeminiApiKey } from "./provider-api-key-checks";
 import { type ProviderClientOperationError, providerCall, providerFailure } from "./provider-client-effects";
+import { prepareWindowsConfinedAntigravityHome, prepareWindowsConfinedCodexHome } from "./windows-confined-homes";
 import { windowsPowerShellPathEnv } from "./windows-powershell-path";
-import {
-  prepareWindowsConfinedAntigravityHome,
-  prepareWindowsConfinedCodexHome,
-  prepareWindowsConfinedTempDir,
-} from "./windows-process-confinement";
 
 interface ProviderCliCommand {
   readonly argv: readonly string[];
@@ -427,40 +423,25 @@ function confineAntigravityTarget(
   const sourceEnv = { ...process.env, ...context.accountEnvironment };
   importAntigravityToken(antigravityAppDataDir(sourceEnv));
   const confinedHome = prepareWindowsConfinedAntigravityHome(antigravityGeminiHome(sourceEnv));
-  const providedTemp = tempEnv?.TEMP?.trim() || null;
-  const confinedTemp = providedTemp ? null : prepareWindowsConfinedTempDir();
-  const cleanup = () => {
-    confinedHome.cleanup();
-    confinedTemp?.cleanup();
-  };
+  const temporaryFolder = tempEnv?.TEMP?.trim();
   try {
     const geminiFlag = `${GEMINI_DIR_FLAG}${confinedHome.root}`;
     const hasGeminiFlag = target.args.some((arg) => arg.startsWith(GEMINI_DIR_FLAG));
     const rewrittenArgs = hasGeminiFlag
       ? target.args.map((arg) => (arg.startsWith(GEMINI_DIR_FLAG) ? geminiFlag : arg))
       : [...target.args, geminiFlag];
-    const statePaths: ProviderStatePaths = {
-      writable: [
-        ...confinedHome.statePaths.writable,
-        ...(providedTemp ? [providedTemp] : confinedTemp ? [confinedTemp.path] : []),
-      ],
-      protected: confinedHome.statePaths.protected,
-    };
+    const statePaths = { ...confinedHome.statePaths, ...(temporaryFolder ? { temporaryFolder } : {}) };
     const confined = confineSpawnTarget({ ...target, args: rewrittenArgs }, confinement, statePaths);
     return {
       ...confined,
-      extraEnv: {
-        ...confined.extraEnv,
-        GEMINI_HOME: confinedHome.root,
-        ...(confinedTemp ? { TEMP: confinedTemp.path, TMP: confinedTemp.path, TMPDIR: confinedTemp.path } : {}),
-      },
+      extraEnv: { ...confined.extraEnv, GEMINI_HOME: confinedHome.root },
       cleanup: () => {
         confined.cleanup?.();
-        cleanup();
+        confinedHome.cleanup();
       },
     };
   } catch (error) {
-    cleanup();
+    confinedHome.cleanup();
     throw error;
   }
 }
@@ -945,7 +926,7 @@ export const BUILT_IN_PROVIDER_DRIVERS: readonly BuiltInProviderDriver[] = [
     },
     resolveCli: resolveCodexCli,
     createClient: (cli, requestTimeoutMs, context, confinement) => {
-      const { SSL_CERT_FILE: _openBotRoots, ...serverEnvironment } = context.serverEnvironment ?? {};
+      const { SSL_CERT_FILE: openBotRoots, ...serverEnvironment } = context.serverEnvironment ?? {};
       const variables = context.providerEnvironment?.("codex") ?? {};
       const overrides = codexVariableOverrides(variables);
       const baseEnv = {
@@ -954,38 +935,27 @@ export const BUILT_IN_PROVIDER_DRIVERS: readonly BuiltInProviderDriver[] = [
         ...context.accountEnvironment,
         ...variables,
       };
+      const confinedCertificates: Record<string, string> =
+        openBotRoots && !["SSL_CERT_FILE", "SSL_CERT_DIR"].some((name) => name in variables)
+          ? { SSL_CERT_FILE: openBotRoots }
+          : {};
       const confineCodex =
         confinement && process.platform === "win32"
           ? (target: SpawnTarget): SpawnTarget => {
               const sourceCodexDir = codexHomeDirectory({ ...process.env, ...baseEnv });
               const confinedHome = prepareWindowsConfinedCodexHome(sourceCodexDir);
-              const confinedTemp = prepareWindowsConfinedTempDir();
-              const cleanup = () => {
-                confinedHome.cleanup();
-                confinedTemp.cleanup();
-              };
               try {
-                const statePaths: ProviderStatePaths = {
-                  writable: [...confinedHome.statePaths.writable, confinedTemp.path],
-                  protected: confinedHome.statePaths.protected,
-                };
-                const confined = confineSpawnTarget(target, confinement, statePaths);
+                const confined = confineSpawnTarget(target, confinement, confinedHome.statePaths);
                 return {
                   ...confined,
-                  extraEnv: {
-                    ...confined.extraEnv,
-                    CODEX_HOME: confinedHome.root,
-                    TEMP: confinedTemp.path,
-                    TMP: confinedTemp.path,
-                    TMPDIR: confinedTemp.path,
-                  },
+                  extraEnv: { ...confined.extraEnv, ...confinedCertificates, CODEX_HOME: confinedHome.root },
                   cleanup: () => {
                     confined.cleanup?.();
-                    cleanup();
+                    confinedHome.cleanup();
                   },
                 };
               } catch (error) {
-                cleanup();
+                confinedHome.cleanup();
                 throw error;
               }
             }

@@ -64,7 +64,7 @@ export interface LiveBridgeAgentService
   off(event: "failure", listener: (failure: FailureSignal) => void): unknown;
 }
 
-export type LiveBridgeAgentFolders = Pick<AgentFolders, "add">;
+export type LiveBridgeAgentFolders = Pick<AgentFolders, "add" | "addTaskFolder">;
 
 const LIVE_TURN_IDLE_TIMEOUT_MS = 15 * 60 * 1_000;
 const POST_TURN_LIMIT_WAIT_MS = 150;
@@ -747,7 +747,9 @@ export function createOpenBotLiveBridge(
                 allowNewChat: false,
               }),
             );
-          const folderChange = await folders.add(agentId, input.projectPath);
+          const folderChange = input.protectedWorkspace
+            ? await folders.addTaskFolder(agentId, input.projectPath)
+            : await folders.add(agentId, input.projectPath);
           if (folderChange.outcome === "refused") {
             throw new Error(
               `Não foi possível vincular a pasta "${input.projectPath}" ao agente ${label} (${folderChange.refusal}).`,
@@ -923,6 +925,7 @@ export function createOpenBotLiveBridge(
           }
           if (event.type === "error" && event.agentId === activeAgentId && event.message.trim().length > 0) {
             lastErrorMessage = event.message.trim();
+            if (event.code === "delivery_start_failed" && !turnStarted) finish("failed");
             return;
           }
           if (event.type === "turn-progress" && event.agentId === activeAgentId) {

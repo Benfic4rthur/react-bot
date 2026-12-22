@@ -143,10 +143,12 @@ function runTarget(target: SpawnTarget, cwd: string, env: NodeJS.ProcessEnv) {
           encoding: "utf8",
         },
         (error, stdout) => {
+          target.cleanup?.();
           resume(error ? Effect.fail(error) : Effect.succeed(stdout));
         },
       );
     } catch (error) {
+      target.cleanup?.();
       resume(Effect.fail(error instanceof Error ? error : new Error(String(error))));
     }
   });

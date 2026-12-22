@@ -91,10 +91,12 @@ import {
   changesAgainstBase,
   cloneRepository,
   commitAll,
+  commitHooks,
   folderIsEmptyOrMissing,
   git,
   headSha,
   inspectRepository,
+  isWorktreeOf,
   memoryState,
   parseGitHubRepo,
   projectFolderName,
@@ -153,6 +155,7 @@ export interface JobServiceOptions {
   githubApi?: JobGitHubApi;
   cloneRepository?: (fullName: string, destination: string) => Promise<void>;
   worktreeRoot?: string;
+  unprotectedDrives?: () => Promise<string[]>;
   onNotice?: (notice: JobWorkNotice) => void;
   dbPath: string;
   protectedRoots?: readonly string[];
@@ -164,6 +167,13 @@ export interface JobServiceOptions {
 }
 
 const DEFAULT_MAX_REVISION_ROUNDS = 3;
+const HEADLINE_LIMIT = 100;
+const WINDOWS_COMMAND_RULE =
+  process.platform === "win32"
+    ? "No PowerShell, chame npm.cmd, npx.cmd e pnpm.cmd: o Windows costuma bloquear as versões .ps1 desses comandos."
+    : null;
+const DIRECT_FOLDER_RULE =
+  "Trabalhe somente na pasta do projeto. O Git dela fica só para leitura enquanto você trabalha: use git status, diff, log e show à vontade, mas não rode git add, commit, stash, checkout, merge, rebase, reset ou push. O commit só acontece depois da aprovação do usuário.";
 
 export const WORKFLOW_ROLE_LABELS: Record<JobWorkflowRole, string> = {
   plan: "Coordenação e planejamento",
@@ -195,6 +205,7 @@ export class JobService {
   readonly #networkWaits = new Map<string, ReturnType<typeof setTimeout>>();
   readonly #work: JobWorkStore;
   readonly #worktreeRoot: string;
+  readonly #unprotectedDrives: () => Promise<string[]>;
   readonly #github: JobGitHubApi;
   readonly #clone: (fullName: string, destination: string) => Promise<void>;
   #onNotice: ((notice: JobWorkNotice) => void) | null;
@@ -214,6 +225,7 @@ export class JobService {
     this.#worktreeRoot =
       options.worktreeRoot ??
       join(options.dbPath === ":memory:" ? tmpdir() : dirname(options.dbPath), "tunabot-worktrees");
+    this.#unprotectedDrives = options.unprotectedDrives ?? (() => Promise.resolve([]));
     this.#github = options.githubApi ?? createGhApi();
     this.#clone = options.cloneRepository ?? cloneRepository;
     this.#onNotice = options.onNotice ?? null;
@@ -1783,6 +1795,8 @@ export class JobService {
         const { projectName } = job;
         const executor = this.#executorFor(job.executionMode);
         const workspace = await this.#taskWorkspace(job, stage);
+        const protectedWorkspace = workspace.path !== job.projectPath || job.jobKind === "maintenance";
+        const driveRule = protectedWorkspace ? await this.#driveRule(job) : null;
         if (signal.aborted || this.#disposed) return;
         const makeContext = (stageRole: JobWorkflowRole): JobStageContext => {
           const providerId = job.roleAssignments[stageRole];
@@ -1791,8 +1805,9 @@ export class JobService {
             job,
             projectName,
             projectPath: workspace.path,
-            workspaceNote: workspace.note,
-            protectedWorkspace: workspace.path !== job.projectPath || job.jobKind === "maintenance",
+            workspaceNote: [workspace.note, driveRule].filter(Boolean).join("\n\n") || null,
+            confirmWorkspace: () => this.#confirmTaskFolder(job, workspace.path),
+            protectedWorkspace,
             round: job.revisionRound,
             stageRole,
             providerId,
@@ -2189,6 +2204,7 @@ export class JobService {
           }
 
           const reviewed = this.#work.currentBranch(jobId);
+          await this.#confirmTaskFolder(job, workspace.path);
           const tree =
             reviewed && reviewed.worktreePath === workspace.path ? await publicationTree(workspace.path) : null;
           const parent = tree ? await headSha(workspace.path) : null;
@@ -2802,7 +2818,11 @@ export class JobService {
       throw new Error("Configure a propriedade e a política Git antes de implementar.");
     if (policy?.ownership === "collaborative" && policy.strategy !== "branch_pr" && stage !== "gpt_plan")
       throw new Error("A implementação colaborativa requer uma branch isolada e um remoto GitHub.");
-    if (!policy || !usesTaskBranch(policy.strategy) || !job.projectPath) return { path: basePath, note: knowledge };
+    if (!policy || !usesTaskBranch(policy.strategy) || !job.projectPath) {
+      const rules =
+        job.jobKind === "maintenance" && stage !== "gpt_plan" ? [DIRECT_FOLDER_RULE, WINDOWS_COMMAND_RULE] : [];
+      return { path: basePath, note: [knowledge, ...rules].filter(Boolean).join("\n\n") || null };
+    }
     let branch = this.#work.currentBranch(job.id);
     if (branch && (branch.state === "merged" || branch.state === "closed")) {
       this.#work.releaseBranch(branch.id);
@@ -2816,9 +2836,14 @@ export class JobService {
       branch = await this.#createTaskBranch(job, policy);
     }
     const path = await this.#ensureWorktree(branch, job.projectPath);
+    const hooks = await commitHooks(path);
     const rules = [
       `Esta tarefa trabalha na branch "${branch.branch}" (base ${branch.baseRef}), numa pasta isolada: ${path}`,
       "Trabalhe somente nesta pasta. Não troque de branch e não rode git commit, merge, rebase, reset, stash ou push: o TunaBot faz o commit e a publicação depois da aprovação do usuário.",
+      hooks
+        ? `Este projeto confere o código na hora do commit (${hooks}), e o commit do TunaBot não roda esses ganchos. Antes de terminar, rode você os mesmos comandos deles (formatação, lint, testes) e deixe os arquivos já corrigidos.`
+        : null,
+      WINDOWS_COMMAND_RULE,
       policy.ownership === "collaborative"
         ? `Projeto colaborativo: siga as convenções do repositório${policy.contributionNotes ? ` (${policy.contributionNotes})` : ""}. Nunca altere a branch-base nem branches de outras pessoas.`
         : null,
@@ -2826,6 +2851,22 @@ export class JobService {
       .filter(Boolean)
       .join("\n");
     return { path, note: [knowledge, rules].filter(Boolean).join("\n\n") };
+  }
+
+  async #driveRule(job: JobSummary): Promise<string | null> {
+    const drives = job.executionMode === "openbot_live" ? await this.#unprotectedDrives() : [];
+    if (drives.length === 0) return null;
+    const names = drives.join(", ");
+    const known = this.db.listTimelineEvents(job.id).some((event) => event.metadata.unprotectedDrives === names);
+    if (!known)
+      this.#notice(
+        job.id,
+        null,
+        `Atenção: ${names} fica fora da proteção`,
+        "O Windows não controla permissões nesse disco (formato exFAT, FAT ou unidade de rede), então o isolador não consegue bloquear os agentes ali. Eles recebem a ordem de não ler nem gravar nele. Se guarda algo insubstituível, como backups, desconecte o disco durante a tarefa.",
+        { unprotectedDrives: names },
+      );
+    return `Fora da pasta deste projeto, nunca leia, liste, grave ou apague nada em ${names}: são discos pessoais do usuário.`;
   }
 
   #knowledgeNote(job: JobSummary): string | null {
@@ -2925,20 +2966,28 @@ export class JobService {
     if ((await realpath(dirname(path))) !== dirname(join(root, relativePath)) || existsSync(path))
       throw new Error("Caminho de tarefa ocupado ou redirecionado.");
   }
+  async #confirmTaskFolder(job: JobSummary, path: string): Promise<void> {
+    const branch = this.#work.currentBranch(job.id);
+    if (branch && job.projectPath && branch.worktreePath === path)
+      await this.#verifyWorktree(job.projectPath, branch, path);
+  }
+
   async #verifyWorktree(repo: string, branch: JobTaskBranch, path: string) {
     const root = await realpath(this.#worktreeRoot);
     const actual = await realpath(path);
     if (!actual.startsWith(root + (process.platform === "win32" ? "\\" : "/")) || actual === (await realpath(repo)))
       throw new Error("Pasta da tarefa fora da área isolada.");
-    const [original, linked, head, top, ancestor] = await Promise.all([
-      git(repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"]),
+    const original = await git(repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+    if (original.code !== 0 || !(await isWorktreeOf(path, original.stdout.trim())))
+      throw new Error("A pasta da tarefa aponta para outro repositório Git (worktree trocado). Operação bloqueada.");
+    const [linked, head, top, ancestor] = await Promise.all([
       git(path, ["rev-parse", "--path-format=absolute", "--git-common-dir"]),
       git(path, ["symbolic-ref", "--quiet", "--short", "HEAD"]),
       git(path, ["rev-parse", "--show-toplevel"]),
       git(path, ["merge-base", "--is-ancestor", branch.baseSha, "HEAD"]),
     ]);
     if (
-      [original, linked, head, top, ancestor].some((r) => r.code !== 0) ||
+      [linked, head, top, ancestor].some((r) => r.code !== 0) ||
       original.stdout.trim() !== linked.stdout.trim() ||
       head.stdout.trim() !== branch.branch ||
       (await realpath(top.stdout.trim())) !== actual ||
@@ -3441,6 +3490,7 @@ export class JobService {
         )
           throw new Error("Esta análise requer uma cópia isolada. Cancele e reinicie a análise.");
         const prompt = phase.prompt(await this.#flowPromptInput(job, flow, workdir));
+        const driveRule = await this.#driveRule(job);
         if (signal.aborted || this.#disposed || !this.#work.getFlow(jobId)) return;
         if (!prompt) {
           this.#work.saveFlow({
@@ -3497,7 +3547,7 @@ export class JobService {
           throw new Error("Análise antiga sem isolamento. Cancele e reinicie em uma cópia protegida.");
         const reply = await executor.runRoleTurn(
           { ...ctx, protectedWorkspace: true },
-          prompt,
+          [prompt, driveRule].filter(Boolean).join("\n\n"),
           `${flow.kind}${flow.auditId ? `-${flow.auditId}` : ""}`,
         );
         if (signal.aborted || this.#disposed) return;
@@ -3800,6 +3850,15 @@ export class JobService {
           { skippedSecretFiles: commit.skippedSecretFiles },
         );
       }
+      const hooks = commit.sha ? await commitHooks(workdir) : null;
+      if (hooks)
+        this.#notice(
+          jobId,
+          "user_approval",
+          `Commit feito sem os ganchos do projeto (${hooks})`,
+          "Eles poderiam mudar o que você aprovou. O agente recebeu a ordem de rodar as mesmas verificações antes, e o CI do repositório continua conferindo.",
+          { skippedCommitHooks: hooks },
+        );
       const sha = commit.sha ?? (await headSha(workdir));
       const ahead = await git(workdir, ["rev-list", "--count", `${branch.baseRef}..HEAD`]);
       if (!sha || ahead.code !== 0) throw new Error("Não foi possível confirmar os commits da tarefa.");
@@ -4091,7 +4150,7 @@ export class JobService {
     if (!branch.worktreePath || !existsSync(branch.worktreePath)) return;
     try {
       await this.#verifyWorktree(repo, branch, branch.worktreePath);
-      if ((await statusPorcelain(branch.worktreePath)).length > 0) return;
+      if ((await statusPorcelain(branch.worktreePath)).length > 0 || this.#disposed) return;
     } catch {
       return;
     }
@@ -4100,6 +4159,7 @@ export class JobService {
     } catch {
       return;
     }
+    if (this.#disposed) return;
     this.#work.setBranchWorktree(branch.id, null, this.#now());
   }
 
@@ -4794,13 +4854,20 @@ function taskHeadline(job: JobSummary): string {
     .map((line) => line.trim())
     .find((line) => line.length > 0 && !/^(Corrigir \d+ problema|Resolver o feedback do pull request)/u.test(line));
   const source = firstLine ?? job.taskDescription.split(/\r?\n/u)[0] ?? job.title;
-  return (
-    source
-      .replace(/\bAB#\d+\b|\b[A-Z][A-Z0-9]{1,9}-\d+\b|(?:^|\s)#\d{2,}\b/gu, " ")
-      .replace(/\s+/gu, " ")
-      .trim()
-      .slice(0, 120) || job.title
-  );
+  const text = source
+    .replace(/\bAB#\d+\b|\b[A-Z][A-Z0-9]{1,9}-\d+\b|(?:^|\s)#\d{2,}\b/gu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+  return shortTitle(text) || job.title;
+}
+
+function shortTitle(text: string): string {
+  const sentence = /^.{20,}?[.!?](?=\s|$)/u.exec(text)?.[0].replace(/\.$/u, "") ?? text;
+  if (sentence.length <= HEADLINE_LIMIT) return sentence;
+  const start = sentence.slice(0, HEADLINE_LIMIT);
+  const pause = [...start.matchAll(/(?<=[\p{L}\p{N})])[:;,]\s/gu)].at(-1)?.index ?? 0;
+  const end = pause >= 20 ? pause : start.lastIndexOf(" ");
+  return end > 0 ? start.slice(0, end) : start;
 }
 
 function sanitizeForPullRequest(text: string, paths: readonly (string | null)[]): string {

@@ -27,6 +27,7 @@ function createFakeEnvironment(options?: {
   folderOutcome?: "added" | "refused";
   turnStatus?: "completed" | "failed" | "interrupted";
   errorMessage?: string;
+  startFailure?: string;
   failureCause?: CauseCode;
   requeueOnTurnEnd?: boolean;
   emitUsageLimitAfterMs?: { delayMs: number; resetsAt: number | null; provider?: "codex" | "claude" | "antigravity" };
@@ -265,6 +266,15 @@ function createFakeEnvironment(options?: {
         });
       }
       queueMicrotask(() => {
+        if (options?.startFailure) {
+          emitter.emit("event", {
+            type: "error",
+            agentId: input.agentId,
+            code: "delivery_start_failed",
+            message: options.startFailure,
+          });
+          return;
+        }
         if (shouldFailThisSend && options?.emitUsageChanged) {
           emitter.emit("event", {
             type: "usage-changed",
@@ -345,31 +355,30 @@ function createFakeEnvironment(options?: {
     off: (event: "event" | "failure", listener: BridgeListener) => emitter.off(event, listener),
   };
 
-  const folders: LiveBridgeAgentFolders = {
-    add: async (agentId: string, path: string) => {
-      callOrder.push(`folders.add:${agentId}:${path}`);
-      if (options?.folderOutcome === "refused") {
-        return {
-          outcome: "refused" as const,
-          path,
-          refusal: "missing" as const,
-          list: { workspace: path, shared: path, folders: [], excluded: [] },
-        };
-      }
-      const targetAgent = agents.find((entry) => entry.id === agentId);
-      if (targetAgent) {
-        const nextFolders = [...(targetAgent.additionalFolders ?? [])];
-        if (!nextFolders.includes(path)) nextFolders.push(path);
-        targetAgent.additionalFolders = nextFolders;
-      }
+  const attach = (kind: "add" | "addTaskFolder") => async (agentId: string, path: string) => {
+    callOrder.push(`folders.${kind}:${agentId}:${path}`);
+    if (options?.folderOutcome === "refused") {
       return {
-        outcome: "added" as const,
+        outcome: "refused" as const,
         path,
-        replaced: [],
-        list: { workspace: path, shared: path, folders: [{ path, found: true }], excluded: [] },
+        refusal: "missing" as const,
+        list: { workspace: path, shared: path, folders: [], excluded: [] },
       };
-    },
+    }
+    const targetAgent = agents.find((entry) => entry.id === agentId);
+    if (targetAgent) {
+      const nextFolders = [...(targetAgent.additionalFolders ?? [])];
+      if (!nextFolders.includes(path)) nextFolders.push(path);
+      targetAgent.additionalFolders = nextFolders;
+    }
+    return {
+      outcome: "added" as const,
+      path,
+      replaced: [],
+      list: { workspace: path, shared: path, folders: [{ path, found: true }], excluded: [] },
+    };
   };
+  const folders: LiveBridgeAgentFolders = { add: attach("add"), addTaskFolder: attach("addTaskFolder") };
 
   return {
     service,
@@ -441,7 +450,7 @@ describe("createOpenBotLiveBridge", () => {
   it.runIf(process.platform === "win32")(
     "allows Antigravity with workspace access when TunaBotConfine.exe is available on Windows",
     async () => {
-      const { service, folders, updatedInputs, sentPrompts } = createFakeEnvironment();
+      const { service, folders, callOrder, updatedInputs, sentPrompts } = createFakeEnvironment();
       const bridge = createOpenBotLiveBridge(service, folders);
       const result = await bridge.runIsolatedProviderTurn({
         jobId: "job_test_confined",
@@ -455,6 +464,7 @@ describe("createOpenBotLiveBridge", () => {
       });
       expect(result.agentId).toBe("agent_1");
       expect(updatedInputs[0]?.access).toBe("workspace");
+      expect(callOrder).toContain("folders.addTaskFolder:agent_1:C:\\demo");
       expect(sentPrompts).toEqual([{ agentId: "agent_1", text: "Revisão isolada" }]);
     },
   );
@@ -529,6 +539,23 @@ describe("createOpenBotLiveBridge", () => {
       }),
     ).rejects.toThrow("Não foi possível vincular a pasta");
     expect(deletedAgents).toEqual(["agent_1"]);
+  });
+
+  it("ends the turn with the real reason when the agent cannot start", async () => {
+    const { service, folders } = createFakeEnvironment({ startFailure: "Isolamento bloqueado: pasta do sistema." });
+    const bridge = createOpenBotLiveBridge(service, folders);
+
+    await expect(
+      bridge.runIsolatedProviderTurn({
+        jobId: "job_1234567890",
+        role: "implement",
+        providerId: "claude",
+        projectName: "SampleApp",
+        projectPath: "C:\\temp\\sample-app",
+        prompt: "Estuda o projeto.",
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toThrow("Isolamento bloqueado: pasta do sistema.");
   });
 
   it("surfaces agent error details when a live turn fails for a generic reason", async () => {

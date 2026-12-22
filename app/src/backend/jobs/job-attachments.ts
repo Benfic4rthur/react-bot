@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { JOB_ATTACHMENTS_HEADER, type JobMessageAttachment } from "@openbot/contracts/ipc-jobs";
+import { clearPath } from "../safe-removal";
 
 const ATTACHMENTS_FOLDER = [".tunabot", "anexos"] as const;
 
@@ -66,5 +67,5 @@ export function deleteJobAttachments(projectFolder: string, paths: readonly stri
 export function deleteAttachmentFolder(root: string, folder: string): void {
   const target = resolve(folder);
   if (dirname(target) !== resolve(root)) return;
-  rmSync(target, { recursive: true, force: true });
+  clearPath(target);
 }

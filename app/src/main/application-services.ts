@@ -157,6 +157,12 @@ import { StorageUsageScanner, StorageUsageService } from "../backend/storage-usa
 import { TeamChatStore } from "../backend/team-chat-store";
 import { UserBrowsingLog } from "../backend/user-browsing-log";
 import { UserFilesBytes } from "../backend/user-files-bytes";
+import { configureWindowsConfinement } from "../backend/windows-confinement-folders";
+import {
+  recoverWindowsConfinement,
+  releaseWindowsConfinement,
+  unprotectedDrives,
+} from "../backend/windows-process-confinement";
 import { setWindowsProcessTreeLauncher } from "../backend/windows-process-tree";
 import { WORKFLOW_FOLDERS_FILE, WorkflowFoldersStore } from "../backend/workflow-folders-store";
 import { clearFlatBackground } from "../backend/workflows/flat-background";
@@ -811,6 +817,7 @@ const TEARDOWN_ORDER = {
   storageUsage: 109,
   service: 110,
   processLauncher: 110.25,
+  isolatedAgents: 110.3,
   cuaDriver: 110.5,
   mcpOAuth: 111,
   analytics: 112,
@@ -1292,6 +1299,19 @@ export async function createApplicationServices({
   quitting,
 }: ApplicationServiceContext): Promise<ApplicationServices> {
   performance.mark("openbot:services.start");
+  const taskFolders = join(app.getPath("userData"), "tunabot-worktrees");
+  configureWindowsConfinement({
+    base: join(app.getPath("userData"), "tunabot-isolado"),
+    tasks: taskFolders,
+    vaults: ["logs", "provider-state"].map((name) => join(app.getPath("userData"), name)),
+    certificates: join(app.getPath("userData"), AGENT_CERTIFICATES_FILE),
+  });
+  void recoverWindowsConfinement([
+    taskFolders,
+    join(app.getPath("appData"), "OpenBot", "provider-runtimes"),
+    join(app.getPath("userData"), "provider-state"),
+  ]);
+  teardown.push(TEARDOWN_ORDER.isolatedAgents, "the folder permissions of isolated agents", releaseWindowsConfinement);
   teardown.push(
     TEARDOWN_ORDER.providerLog,
     "the provider log",
@@ -3900,11 +3920,13 @@ export async function createApplicationServices({
   );
   const agentAdminSettings = createAgentAdminSettings({ agents: service, approvalAutomation });
   const agentDefaultsSettings = createAgentDefaultsSettings({ agents: service, agentDefaults, busyMessageMode });
-  const agentFolders = createAgentFolders({ service, userDataPath: app.getPath("userData") });
+  const agentFolders = createAgentFolders({ service, userDataPath: app.getPath("userData"), taskFolders });
   const jobs = new JobService({
     dbPath: resolveJobsDatabase(app.getPath("userData"), (message, error) => logger.warn(message, toLogValue(error)))
       .databasePath,
     protectedRoots: [app.getPath("userData"), dirname(service.sharedRoot)],
+    worktreeRoot: taskFolders,
+    unprotectedDrives,
     defaultExecutionMode: "openbot_live",
     liveExecutor: new OpenBotLiveStageExecutor(createOpenBotLiveBridge(service, agentFolders)),
   });

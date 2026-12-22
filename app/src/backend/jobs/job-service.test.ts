@@ -120,7 +120,14 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
     }
   });
 
-  it("mostra a resposta de análise sem chamar a implementação", async () => {
+  it.each([
+    ["mostra a resposta de análise sem chamar a implementação", "A configuração está em package.json.", "completed"],
+    [
+      "aguarda a aprovação quando a resposta marcada traz um plano",
+      "Plano para aprovação:\n1. Validar o e-mail.\nA execução fica pausada até você aprová-lo.",
+      "awaiting_plan_approval",
+    ],
+  ])("%s", async (_name, answer, status) => {
     const env = createTempWorkspace();
     const roles: string[] = [];
     const liveExecutor = new OpenBotLiveStageExecutor({
@@ -133,7 +140,7 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
         })),
       runIsolatedProviderTurn: async ({ role }) => {
         roles.push(role);
-        return { agentId: "planner", replyText: "NADA A FAZER\nA configuração está em package.json." };
+        return { agentId: "planner", replyText: `NADA A FAZER\n${answer}` };
       },
     });
     const service = new JobService({ dbPath: env.dbPath, liveExecutor });
@@ -144,8 +151,8 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       await service.waitForIdle(jobId);
       const result = service.getJob(jobId);
       expect(roles).toEqual(["plan"]);
-      expect(result.job.status).toBe("completed");
-      expect(result.timeline.at(-1)?.body).toBe("A configuração está em package.json.");
+      expect(result.job.status).toBe(status);
+      expect(result.timeline.some((event) => event.body === answer)).toBe(true);
     } finally {
       await service.dispose();
     }

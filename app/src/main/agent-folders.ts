@@ -25,6 +25,7 @@ import { oneAtATimePerKey } from "./ipc/one-at-a-time";
 export interface AgentFoldersDependencies {
   service: Pick<AgentService, "listAgents" | "updateAgent" | "sharedRoot">;
   userDataPath: string;
+  taskFolders?: string;
 }
 
 export async function isDirectory(path: string): Promise<boolean> {
@@ -108,7 +109,7 @@ export async function isProtectedFolder(
   );
 }
 
-export function createAgentFolders({ service, userDataPath }: AgentFoldersDependencies) {
+export function createAgentFolders({ service, userDataPath, taskFolders }: AgentFoldersDependencies) {
   let disks: { at: number; list: Promise<AgentFolderBrowseEntry[]> } | null = null;
   function currentVolumes(): Promise<AgentFolderBrowseEntry[]> {
     if (!disks || Date.now() - disks.at > VOLUMES_TTL_MS) disks = { at: Date.now(), list: volumes() };
@@ -150,10 +151,17 @@ export function createAgentFolders({ service, userDataPath }: AgentFoldersDepend
     return isProtectedFolder(path, roots, service.sharedRoot, userDataPath);
   }
 
+  async function isTaskFolder(path: string): Promise<boolean> {
+    if (!taskFolders) return false;
+    const root = await realFolder(taskFolders);
+    return path !== root && folderInside(root, path);
+  }
+
   async function checkAdd(
     agent: AgentSummary | null,
     picked: string,
     others: readonly string[],
+    forTask = false,
   ): Promise<AgentFolderCheck> {
     if (!(await isDirectory(picked))) return { outcome: "refused", path: picked, refusal: "missing" };
     const path = await realFolder(picked);
@@ -165,7 +173,8 @@ export function createAgentFolders({ service, userDataPath }: AgentFoldersDepend
       ? agentFolderCoverage(path, { workspace, shared, folders: others })
       : newAgentFolderCoverage(path, shared, others);
     if (coverage) return { outcome: "covered", path, coverage };
-    if (await isProtected(path, workspace ? [workspace, shared] : [shared]))
+    const ownTaskFolder = forTask && (await isTaskFolder(path));
+    if (!ownTaskFolder && (await isProtected(path, workspace ? [workspace, shared] : [shared])))
       return { outcome: "refused", path, refusal: "protected" };
     if (others.filter((folder) => !folderInside(path, folder)).length >= AGENT_FOLDER_LIMIT)
       return { outcome: "refused", path, refusal: "limit" };
@@ -184,11 +193,16 @@ export function createAgentFolders({ service, userDataPath }: AgentFoldersDepend
     return checks;
   }
 
-  async function addNow(agentId: string, picked: string, replace?: string): Promise<AgentFolderChange> {
+  async function addNow(
+    agentId: string,
+    picked: string,
+    replace?: string,
+    forTask = false,
+  ): Promise<AgentFolderChange> {
     const agent = requireAgent(agentId);
     const current = agent.additionalFolders ?? [];
     const others = current.filter((folder) => folder !== replace);
-    const checked = await checkAdd(agent, picked, others);
+    const checked = await checkAdd(agent, picked, others, forTask);
     if (checked.outcome !== "ready") return { ...checked, list: await list(agent) };
     const path = checked.path;
     const kept = others.filter((folder) => !folderInside(path, folder));
@@ -231,6 +245,8 @@ export function createAgentFolders({ service, userDataPath }: AgentFoldersDepend
       agentId === null ? checkAll(null, picked) : oneAtATime(agentId, () => checkAll(requireAgent(agentId), picked)),
     add: (agentId: string, picked: string, replace?: string) =>
       oneAtATime(agentId, () => addNow(agentId, picked, replace)),
+    addTaskFolder: (agentId: string, picked: string) =>
+      oneAtATime(agentId, () => addNow(agentId, picked, undefined, true)),
     remove: (agentId: string, path: string) =>
       oneAtATime(agentId, async (): Promise<AgentFolderChange> => {
         const agent = requireAgent(agentId);

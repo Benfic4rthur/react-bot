@@ -34,6 +34,16 @@ Decisões técnicas, estado final e limitações da evolução do TunaBot para t
 8. A memória fica no banco, ligada ao projeto e ao commit. Arquivar o Onboarding não apaga a memória.
 9. "Abrir projeto de manutenção" cria uma única manutenção, sem branch e sem execução. Se ela já existe, o botão abre a existente.
 
+### Isolador do Windows
+
+- **Onde vale:** Onboarding, planejamento, auditoria, memória e tarefas com branch própria. Uma tarefa que trabalha direto na pasta do projeto, sem política Git, não é isolada.
+- **Como funciona:** `TunaBotConfine.exe` abre o agente com baixa integridade e dentro de um Job Object. Se o TunaBot fecha, todos os processos do agente terminam juntos.
+- **Gravação:** só na pasta da tarefa e nas pastas temporárias do próprio agente. A pasta `.git` é só leitura.
+- **Leitura:** pastas pessoais, credenciais, dados do TunaBot e outros projetos ficam fechados enquanto há agente trabalhando. As permissões voltam ao normal no fim. Depois de um encerramento forçado, elas voltam na próxima abertura.
+- **Ferramentas:** Node, npm, Git, Git Bash e servidores em `localhost` funcionam lá dentro. O npm não recebe o login de registros privados.
+- **Login dos agentes:** cada agente usa uma pasta de configuração descartável, com o próprio login. A sua configuração não muda.
+- **Falha fechada:** sem o isolador, a etapa não começa, e o motivo aparece no trabalho.
+
 ### Política Git na manutenção
 
 - **Projeto próprio** tem quatro opções, com branch base configurável:
@@ -73,7 +83,8 @@ Decisões técnicas, estado final e limitações da evolução do TunaBot para t
   - Testes realizados;
   - Ticket;
   - Observação.
-- O corpo do PR não leva caminhos locais nem o nome dos agentes. Arquivos com cara de segredo (`.env`, chaves) ficam fora do commit.
+- O corpo do PR não leva caminhos locais nem o nome dos agentes. Arquivos com cara de segredo (`.env`, chaves) ficam fora do commit. Modelos como `.env.example` entram normalmente.
+- O commit leva exatamente a árvore de arquivos aprovada. Os ganchos de commit do projeto (husky, lefthook, pre-commit) não rodam nele, porque poderiam mudar o que foi aprovado. Os agentes recebem a ordem de rodar as mesmas verificações antes, e o trabalho registra esse aviso.
 - **Quando o TunaBot consulta o PR:**
   - ao abrir o app;
   - ao abrir o trabalho;
@@ -97,7 +108,7 @@ Decisões técnicas, estado final e limitações da evolução do TunaBot para t
 
 ## Testes feitos
 
-- `bun scripts/tunabot-work-flows-e2e.ts`: 48 de 48 casos passaram. Usa repositórios Git descartáveis com remoto local e uma API do GitHub simulada. Cobre:
+- `bun scripts/tunabot-work-flows-e2e.ts`: 71 de 71 casos passaram. Aceita `collab`, `own` ou `guarded` para rodar só uma das três partes, que podem rodar ao mesmo tempo. Usa repositórios Git descartáveis com remoto local e uma API do GitHub simulada. Cobre:
   - migração de banco antigo;
   - Onboarding local e por clone;
   - bloqueio de clone por cima de pasta existente;
@@ -118,7 +129,16 @@ Decisões técnicas, estado final e limitações da evolução do TunaBot para t
   - cancelamento da auditoria;
   - Onboarding retomado depois de reiniciar;
   - estratégias "branch atual" e "branch com push";
-  - fluxo normal de nova tarefa.
+  - fluxo normal de nova tarefa;
+  - `.env` bloqueado e `.env.example` aceito;
+  - projeto com ganchos de commit;
+  - pasta da tarefa apontando para outro repositório;
+  - disco sem permissões.
+- `src/backend/windows-process-confinement.test.ts`: 15 de 15. Abre processos de verdade no isolador, inclusive Claude Code, Codex e Antigravity instalados.
+- **Agentes reais** (projeto de teste e repositório privado de teste no GitHub):
+  - Onboarding completo, com as 6 fases;
+  - duas tarefas com plano, implementação, revisão e avaliação;
+  - commit, push e pull request.
 - Vitest dos serviços de trabalho, da bandeja, do IPC, do preload, do renderer e dos contratos: 637 testes passaram.
 - Typecheck de `tsconfig.node.json` e `tsconfig.react.json` sem erros. Biome sem erros nos arquivos alterados.
 - **Interface real** (build de produção, perfil de teste separado):
@@ -134,4 +154,9 @@ Decisões técnicas, estado final e limitações da evolução do TunaBot para t
 - A worktree da tarefa não traz as dependências instaladas (`node_modules` etc.). O agente pode precisar instalá-las.
 - Pasta sem Git: a regra de somente leitura vale só pelo prompt, porque não há como conferir pelo Git.
 - A publicação é real mesmo no modo simulação: ela faz commit e push de verdade na branch da tarefa.
-- Nenhum teste foi feito contra um repositório remoto real de terceiros. A validação usou remotos locais e a API simulada.
+- Nenhum teste foi feito contra um repositório remoto de terceiros.
+- **O isolador não cobre tudo:**
+  - discos exFAT, FAT ou de rede não têm permissões, então só há o aviso e a ordem aos agentes;
+  - o cofre de credenciais do Windows continua acessível aos processos do agente;
+  - o agente pode listar os nomes dos itens nas pastas que levam até a pasta da tarefa e ler arquivos comuns do sistema;
+  - duas tarefas isoladas ao mesmo tempo não ficam separadas uma da outra para leitura.

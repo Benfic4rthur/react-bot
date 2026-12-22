@@ -1,10 +1,12 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
-import { lstat, mkdtemp, readdir, rm, stat } from "node:fs/promises";
+import { lstat, mkdtemp, readdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import type { DynamicRecord } from "@openbot/contracts/runtime-values";
+import { removeFolder } from "../safe-removal";
+import { isSecretFile } from "../secret-files";
 
 export type ParsedJson = DynamicRecord | readonly ParsedJson[] | string | number | boolean | null;
 
@@ -21,9 +23,6 @@ export interface ProcessResult {
 const PROCESS_TIMEOUT_MS = 120_000;
 const CLONE_TIMEOUT_MS = 30 * 60_000;
 const OUTPUT_LIMIT = 8 * 1024 * 1024;
-
-const SECRET_FILE_PATTERN =
-  /(^|\/)(\.env(\..+)?|.*\.pem|.*\.key|.*\.p12|.*\.pfx|id_rsa.*|id_ed25519.*|\.npmrc|\.pypirc|credentials(\.json)?|secrets?\.(json|ya?ml|toml))$/iu;
 
 const CONTRIBUTION_FILES = [
   "CONTRIBUTING.md",
@@ -101,8 +100,10 @@ export function runProcess(
   });
 }
 
+const OWN_GIT_SETTINGS = ["-c", "core.quotepath=false", "-c", "core.hooksPath=/dev/null"];
+
 export async function git(cwd: string, args: readonly string[], timeoutMs?: number): Promise<ProcessResult> {
-  return runProcess("git", ["-c", "core.quotepath=false", ...args], { cwd, ...(timeoutMs ? { timeoutMs } : {}) });
+  return runProcess("git", [...OWN_GIT_SETTINGS, ...args], { cwd, ...(timeoutMs ? { timeoutMs } : {}) });
 }
 
 async function gitText(cwd: string, args: readonly string[]): Promise<string | null> {
@@ -311,8 +312,22 @@ export async function addDetachedWorktree(repo: string, path: string, sha: strin
   );
 }
 
+export async function isWorktreeOf(folder: string, commonDir: string): Promise<boolean> {
+  try {
+    const link = join(folder, ".git");
+    const target = (await lstat(link)).isFile()
+      ? /^gitdir: (.+)/u.exec(await readFile(link, "utf8"))?.[1]?.trim()
+      : null;
+    if (!target) return false;
+    return dirname(await realpath(resolve(folder, target))) === (await realpath(join(commonDir, "worktrees")));
+  } catch {
+    return false;
+  }
+}
+
 export async function removeWorktree(repo: string, path: string): Promise<void> {
   await gitOrThrow(repo, ["worktree", "remove", path], "Não foi possível remover a pasta de trabalho.");
+  await removeFolder(path);
 }
 
 export async function changesAgainstBase(
@@ -336,7 +351,7 @@ export interface CommitOutcome {
 export async function commitAll(cwd: string, message: string): Promise<CommitOutcome> {
   const lines = await statusPorcelain(cwd);
   const paths = lines.map((line) => line.slice(3).replace(/^"|"$/gu, "").split(" -> ").at(-1) ?? "").filter(Boolean);
-  const secretFiles = paths.filter((path) => SECRET_FILE_PATTERN.test(path.replaceAll("\\", "/")));
+  const secretFiles = paths.filter(isSecretFile);
   const allowed = paths.filter((path) => !secretFiles.includes(path));
   if (allowed.length === 0) return { sha: null, skippedSecretFiles: secretFiles, committedFiles: [] };
   await gitOrThrow(cwd, ["add", "-A", "--", ...allowed], "Falha ao preparar os arquivos do commit");
@@ -349,6 +364,34 @@ export async function commitAll(cwd: string, message: string): Promise<CommitOut
     committedFiles: staged.split(/\r?\n/u).filter(Boolean),
   };
 }
+
+async function pushLargeFiles(cwd: string, branch: string): Promise<void> {
+  const attributes = [".gitattributes", "*/.gitattributes"];
+  if ((await git(cwd, ["grep", "-q", "filter=lfs", "HEAD", "--", ...attributes])).code !== 0) return;
+  await gitOrThrow(cwd, ["lfs", "push", "origin", branch], "Falha ao enviar os arquivos grandes (LFS)", 10 * 60_000);
+}
+
+const HOOK_TOOLS: ReadonlyArray<readonly [file: string, name: string]> = [
+  [".husky", "husky"],
+  ["lefthook.yml", "lefthook"],
+  [".lefthook.yml", "lefthook"],
+  [".pre-commit-config.yaml", "pre-commit"],
+  [".githooks", ".githooks"],
+  [".simple-git-hooks.json", "simple-git-hooks"],
+];
+
+export async function commitHooks(folder: string): Promise<string | null> {
+  const tool = HOOK_TOOLS.find(([file]) => existsSync(join(folder, file)));
+  if (tool) return tool[1];
+  const common = await gitText(folder, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+  if (!common) return null;
+  const configured = await gitText(folder, ["config", "--local", "--get", "core.hooksPath"]);
+  if (configured) return configured;
+  const names = await readdir(join(common, "hooks")).catch(() => []);
+  return names.some((name) => COMMIT_HOOKS.has(name)) ? ".git/hooks" : null;
+}
+
+const COMMIT_HOOKS = new Set(["pre-commit", "prepare-commit-msg", "commit-msg", "pre-push"]);
 
 export async function pushTaskBranch(
   cwd: string,
@@ -365,6 +408,7 @@ export async function pushTaskBranch(
   if (protectedBranches.includes(branch)) {
     throw new Error(`Publicação bloqueada: "${branch}" é a branch-base ou uma branch protegida deste projeto.`);
   }
+  await pushLargeFiles(cwd, branch);
   await gitOrThrow(
     cwd,
     ["push", "origin", `${approvedSha ?? "refs/heads/" + branch}:refs/heads/${branch}`],
@@ -433,10 +477,6 @@ export function ghErrorMessage(result: ProcessResult): string {
   return text.slice(0, 400) || `gh saiu com código ${result.code}`;
 }
 
-export function isSecretFile(path: string): boolean {
-  return SECRET_FILE_PATTERN.test(path.replaceAll("\\", "/"));
-}
-
 // Freeze the exact proposed tree without changing the user's staging area.
 export async function publicationTree(cwd: string) {
   const dir = await mkdtemp(join(tmpdir(), "tunabot-index-"));
@@ -444,16 +484,16 @@ export async function publicationTree(cwd: string) {
   try {
     const paths = await git(cwd, ["ls-files", "--others", "--exclude-standard", "--modified", "--deleted", "-z"]);
     const staged = await git(cwd, ["diff", "--cached", "--name-only", "-z"]);
-    if (
-      [paths, staged].some(
-        (result) =>
-          result.code !== 0 || result.stdout.length >= OUTPUT_LIMIT || result.stdout.split("\0").some(isSecretFile),
-      )
-    )
-      throw new Error("Verifique os arquivos sensíveis ou o volume das alterações antes de publicar.");
+    if ([paths, staged].some((result) => result.code !== 0 || result.stdout.length >= OUTPUT_LIMIT))
+      throw new Error("Não foi possível listar todas as alterações desta tarefa. Verifique o volume de arquivos.");
+    const secrets = new Set([paths, staged].flatMap((result) => result.stdout.split("\0").filter(isSecretFile)));
+    if (secrets.size > 0)
+      throw new Error(
+        `A tarefa mexeu em arquivo que costuma guardar senha: ${[...secrets].join(", ")}. Desfaça ou ignore esse arquivo no Git antes de aprovar.`,
+      );
     let tree = "";
     for (const args of [["read-tree", "HEAD"], ["add", "-A", "--", "."], ["write-tree"]]) {
-      const result = await runProcess("git", args, { cwd, indexFile });
+      const result = await runProcess("git", [...OWN_GIT_SETTINGS, ...args], { cwd, indexFile });
       if (result.code !== 0) throw new Error("Não foi possível validar o conteúdo para aprovação.");
       tree = result.stdout.trim();
     }

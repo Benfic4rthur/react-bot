@@ -1,9 +1,11 @@
 import { cp, lstat, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { basename, join, resolve, sep } from "node:path";
-import { git, isSecretFile } from "./job-git";
+import { isSecretFile } from "../secret-files";
+import { SNAPSHOT_FOLDER_NAME } from "../windows-confinement-folders";
+import { git } from "./job-git";
 
 export async function discardSnapshot(root: string, dir: string) {
-  const parent = resolve(root, "analise");
+  const parent = resolve(root, SNAPSHOT_FOLDER_NAME);
   if (
     !resolve(dir).startsWith(parent + sep) ||
     !/^snapshot-[a-zA-Z0-9]{6}$/.test(basename(dir)) ||
@@ -18,7 +20,7 @@ export async function discardSnapshot(root: string, dir: string) {
 // Copy file content, never the source .git directory, hooks, hard links or symlinks.
 export async function snapshot(root: string, source: string, sha: string | null, base?: string | null) {
   const repo = await realpath(source);
-  const parent = resolve(root, "analise");
+  const parent = resolve(root, SNAPSHOT_FOLDER_NAME);
   if (parent === repo || parent.startsWith(repo + sep))
     throw new Error("Escolha uma pasta de análise fora do projeto.");
   await mkdir(parent, { recursive: true });

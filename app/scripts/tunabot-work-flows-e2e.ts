@@ -150,9 +150,14 @@ class MockGitHub implements JobGitHubApi {
 
 class WritingExecutor extends LocalSandboxStageExecutor {
   readonly implementPaths: string[] = [];
+  readonly workspaceNotes: string[] = [];
+  nextChange: ((folder: string) => void) | null = null;
 
   override async runClaudeImplement(ctx: JobStageContext): Promise<ClaudeImplementStageOutput> {
     this.implementPaths.push(ctx.projectPath);
+    this.workspaceNotes.push(ctx.workspaceNote ?? "");
+    this.nextChange?.(ctx.projectPath);
+    this.nextChange = null;
     writeFileSync(join(ctx.projectPath, `change-${this.implementPaths.length}.txt`), `round ${ctx.round}\n`);
     return super.runClaudeImplement(ctx);
   }
@@ -167,6 +172,8 @@ function service(): JobService {
   const created = new JobService({
     dbPath,
     sandboxExecutor: executor,
+    liveExecutor: executor,
+    unprotectedDrives: () => Promise.resolve(["X:"]),
     defaultExecutionMode: "local_sandbox",
     githubApi: github,
     worktreeRoot: join(root, "worktrees"),
@@ -199,7 +206,12 @@ async function finishPlanToApproval(jobs: JobService, jobId: string): Promise<Jo
   return detail;
 }
 
-async function main(): Promise<void> {
+function failure(detail: JobDetail): string {
+  const notice = detail.timeline.findLast((event) => event.kind === "system_notice");
+  return detail.job.status === "failed" ? (notice?.body.split("\n")[0] ?? "") : detail.job.status;
+}
+
+async function collaborativeFlow(): Promise<void> {
   const legacy = new JobDatabase(dbPath);
   const legacyProject = legacy.upsertProjectByFolder(join(root, "legacy"), "2026-12-01T00:00:00.000Z");
   const legacyJob = legacy.createJob({
@@ -605,7 +617,10 @@ async function main(): Promise<void> {
     created_at: "2099-01-01T00:00:00Z",
   });
   await jobs.syncPullRequests(mid, true);
-  jobs.sendMessage({ jobId: mid, text: "Quarta tarefa independente" });
+  jobs.sendMessage({
+    jobId: mid,
+    text: 'Validar o e-mail no cadastro: recusar valores sem arroba ou sem domínio com a mensagem "Informe um e-mail válido.". Limitar também o corpo da requisição.',
+  });
   detail = await finishPlanToApproval(jobs, mid);
   const fourth = detail.work?.branch;
   check(
@@ -616,6 +631,11 @@ async function main(): Promise<void> {
   await jobs.waitForIdle(mid);
   const fourthPull = github.pulls[3];
   if (!fourthPull || !fourth) throw new Error("missing fourth PR");
+  check(
+    "a long request becomes a short pull request title",
+    fourthPull.title === "Validar o e-mail no cadastro",
+    fourthPull.title,
+  );
   const beforeCrash = sh(collab.remote, "rev-parse", fourth.branch);
   jobs.db.updateJob(mid, { githubPublishStatus: "publishing", updatedAt: new Date().toISOString() });
   jobs.db.db.prepare("DELETE FROM job_pull_requests WHERE branch_id=?").run(fourth.id);
@@ -662,6 +682,11 @@ async function main(): Promise<void> {
     "old PR merge cannot close a later task",
     afterMerge.job.status === "approved" && afterMerge.work?.branch?.id === detail.work?.branch?.id,
   );
+  jobs.dispose();
+}
+
+async function ownFlow(): Promise<void> {
+  let jobs = service();
   const own = makeRepo("own");
   const ownOnboarding = jobs.createJob({ jobKind: "onboarding" });
   await jobs.startOnboarding({
@@ -680,7 +705,7 @@ async function main(): Promise<void> {
   jobs.dispose();
   jobs = service();
   jobs.recoverOnBoot();
-  detail = jobs.getJob(ownOnboarding.job.id);
+  let detail = jobs.getJob(ownOnboarding.job.id);
   const interrupted = detail.job.status === "paused_interrupted";
   if (interrupted) jobs.resumeJob(ownOnboarding.job.id);
   await jobs.waitForIdle(ownOnboarding.job.id);
@@ -740,6 +765,42 @@ async function main(): Promise<void> {
     detail.job.githubPublishStatus === "published" &&
       github.pulls.length === pullsBefore &&
       ownRemote.includes(detail.work?.branch?.branch ?? "?"),
+    detail.job.githubPublishSummary ?? "",
+  );
+
+  const hookRan = join(root, "gancho-rodou.txt");
+  mkdirSync(join(own.folder, ".husky"));
+  const hook = [
+    "#!/bin/sh",
+    `echo rodou > "${hookRan.replaceAll("\\", "/")}"`,
+    "echo extra >> README.md",
+    "exit 1",
+    "",
+  ];
+  writeFileSync(join(own.folder, ".husky", "pre-commit"), hook.join("\n"), { mode: 0o755 });
+  sh(own.folder, "add", ".husky");
+  sh(own.folder, "commit", "-m", "hooks", "--", ".husky");
+  sh(own.folder, "push", "origin", "main");
+  sh(own.folder, "config", "core.hooksPath", ".husky");
+  executor.nextChange = (folder) => writeFileSync(join(folder, ".env.example"), "API_KEY=\n");
+  jobs.sendMessage({ jobId: ownMaintenance.job.id, text: "Documentar as variáveis de ambiente" });
+  detail = await finishPlanToApproval(jobs, ownMaintenance.job.id);
+  check(
+    "a changed .env.example reaches the approval and the agent hears about the commit hooks",
+    detail.job.status === "awaiting_approval" && Boolean(executor.workspaceNotes.at(-1)?.includes("(husky)")),
+    failure(detail),
+  );
+  jobs.decideApproval({ jobId: ownMaintenance.job.id, approved: true, publishToGitHub: true });
+  await jobs.waitForIdle(ownMaintenance.job.id);
+  detail = jobs.getJob(ownMaintenance.job.id);
+  const hookBranch = detail.work?.branch?.branch ?? "?";
+  check(
+    "a project with commit hooks publishes exactly what was approved",
+    detail.job.githubPublishStatus === "published" &&
+      !existsSync(hookRan) &&
+      sh(own.remote, "show", `${hookBranch}:.env.example`) === "API_KEY=" &&
+      sh(own.remote, "show", `${hookBranch}:README.md`) === "# own" &&
+      detail.timeline.some((event) => event.metadata.skippedCommitHooks === "husky"),
     detail.job.githubPublishSummary ?? "",
   );
 
@@ -813,7 +874,74 @@ async function main(): Promise<void> {
   );
 
   jobs.dispose();
-  const report = join(process.cwd(), ".openbot-build", "tunabot-work-flows-e2e.json");
+}
+
+async function guardedFlow(): Promise<void> {
+  const jobs = service();
+  const guarded = makeRepo("guarded");
+  const guardedOnboarding = jobs.createJob({ jobKind: "onboarding" });
+  await jobs.startOnboarding({
+    jobId: guardedOnboarding.job.id,
+    name: "Guarded",
+    source: { kind: "local", folderPath: guarded.folder },
+    destinationParent: null,
+    ownership: "own",
+    strategy: "branch_push",
+    baseBranch: "main",
+    aiPolicyConfirmed: false,
+  });
+  await jobs.waitForIdle(guardedOnboarding.job.id);
+  const isolatedTask = async (description: string, change: (folder: string) => void, live = false) => {
+    const created = jobs.createJob(live ? { executionMode: "openbot_live" } : {});
+    executor.nextChange = change;
+    await jobs.confirmJobStart({
+      jobId: created.job.id,
+      taskDescription: description,
+      folderPath: guarded.folder,
+      jobKind: "task",
+    });
+    return finishPlanToApproval(jobs, created.job.id);
+  };
+  let detail = await isolatedTask("Guardar senha", (folder) => writeFileSync(join(folder, ".env"), "SENHA=1\n"));
+  check(
+    "a changed .env still stops the approval and names the file",
+    failure(detail).includes(" .env."),
+    failure(detail),
+  );
+
+  const foreign = join(root, "repositorio-estranho");
+  const foreignRan = join(root, "programa-estranho.txt");
+  detail = await isolatedTask("Trocar o Git", (folder) => {
+    execFileSync("git", ["init", "-q", "-b", "main", foreign]);
+    sh(foreign, "config", "core.fsmonitor", `echo rodou > "${foreignRan.replaceAll("\\", "/")}"`);
+    unlinkSync(join(folder, ".git"));
+    writeFileSync(join(folder, ".git"), `gitdir: ${join(foreign, ".git").replaceAll("\\", "/")}\n`);
+  });
+  check(
+    "a task folder that points to another Git repository is refused before Git runs its programs",
+    detail.job.status === "failed" && failure(detail).includes("worktree") && !existsSync(foreignRan),
+    failure(detail),
+  );
+
+  detail = await isolatedTask("Tarefa com disco sem proteção", () => {}, true);
+  check(
+    "a drive without permissions is reported once and forbidden to the agent",
+    detail.timeline.filter((event) => event.metadata.unprotectedDrives === "X:").length === 1 &&
+      Boolean(executor.workspaceNotes.at(-1)?.includes("nunca leia, liste, grave ou apague nada em X:")),
+    failure(detail),
+  );
+  jobs.dispose();
+}
+
+const FLOWS = { collab: collaborativeFlow, own: ownFlow, guarded: guardedFlow };
+
+async function main(): Promise<void> {
+  const only = process.argv[2];
+  const flows = Object.entries(FLOWS).filter(([name]) => !only || name === only);
+  if (flows.length === 0) throw new Error(`Unknown flow "${only}". Use one of: ${Object.keys(FLOWS).join(", ")}.`);
+  for (const [, run] of flows) await run();
+  const reportName = ["tunabot-work-flows-e2e", only].filter(Boolean).join("-");
+  const report = join(process.cwd(), ".openbot-build", `${reportName}.json`);
   mkdirSync(join(process.cwd(), ".openbot-build"), { recursive: true });
   writeFileSync(report, JSON.stringify({ root, results }, null, 2));
   const failed = results.filter((result) => !result.passed);

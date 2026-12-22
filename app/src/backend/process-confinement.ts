@@ -23,6 +23,8 @@ export interface ProviderStatePaths {
   readonly writableContents?: readonly string[];
   readonly lockFolders?: readonly string[];
   readonly lockFilesIn?: readonly string[];
+  readonly ownHome?: boolean;
+  readonly temporaryFolder?: string;
 }
 
 export interface SpawnTarget {
@@ -467,8 +469,6 @@ const PROJECT_SETTINGS = [
   ".github/agents",
 ];
 
-const WINDOWS_GIT_PROTECTED = [".git/hooks", ".git/config"];
-
 export function confineSpawnTarget(
   target: SpawnTarget,
   confinement: ProcessConfinement,
@@ -487,9 +487,7 @@ export function confineSpawnTarget(
     }
     const windowsProtected = [
       ...state.protected,
-      ...confinement.writableRoots.flatMap((root) =>
-        [...PROJECT_SETTINGS, ...WINDOWS_GIT_PROTECTED].map((name) => join(root, name)),
-      ),
+      ...confinement.writableRoots.flatMap((root) => [...PROJECT_SETTINGS, ".git"].map((name) => join(root, name))),
     ];
     const forbiddenWorkspace = confinement.writableRoots.find((root) => isForbiddenWindowsWritableRoot(root));
     if (forbiddenWorkspace) {
@@ -514,11 +512,17 @@ export function confineSpawnTarget(
         writableRoots,
         protectedPaths: windowsProtected,
         denyAllPaths: excluded,
+        taskFolder: confinement.writableRoots.at(-1),
+        ownHome: state.ownHome,
+        temporaryFolder: state.temporaryFolder,
       });
       return {
         ...confined,
         ...(target.extraEnv ? { extraEnv: target.extraEnv } : {}),
-        ...(target.cleanup ? { cleanup: target.cleanup } : {}),
+        cleanup: () => {
+          confined.cleanup?.();
+          target.cleanup?.();
+        },
       };
     } catch (error) {
       throw new ProcessConfinementUnavailableError(error instanceof Error ? error.message : String(error));

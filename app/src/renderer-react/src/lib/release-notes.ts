@@ -6,6 +6,16 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.93.3",
+    date: "21/12/2026",
+    items: [
+      "O Onboarding com agentes reais funciona do começo ao fim. Antes, parava na primeira fase.",
+      "Os agentes isolados rodam Node, npm, Git e sites locais. Eles gravam só na pasta da tarefa e não abrem suas pastas pessoais nem outros projetos.",
+      "Projetos com ganchos de commit ou com .env.example publicam sem travar, e o commit leva exatamente o que você aprovou.",
+      "Se um agente não abre, o TunaBot avisa na hora. Discos que o Windows não consegue proteger, como HD externo em exFAT, ganham um aviso no trabalho.",
+    ],
+  },
+  {
     version: "0.93.2",
     date: "21/12/2026",
     items: ["Na atualização, um atum nada enchendo a faixa de água no lugar da barra verde."],

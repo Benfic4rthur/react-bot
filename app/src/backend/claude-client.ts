@@ -198,11 +198,11 @@ import {
 } from "./provider-client-effects";
 import type { ReadProviderHistory } from "./provider-history";
 import { endProcessGroupOnExit, PROVIDER_PROCESS_GROUP } from "./provider-process-group";
+import { prepareWindowsConfinedClaudeConfig } from "./windows-confined-homes";
 import {
   buildWindowsConfineSpawnTarget,
   canConfineWindowsProcesses,
-  prepareWindowsConfinedClaudeConfig,
-  prepareWindowsConfinedTempDir,
+  type WindowsConfineTargetOptions,
 } from "./windows-process-confinement";
 
 const CLAUDE_WINDOWS_PROTECTED_SUBPATHS = [
@@ -214,8 +214,7 @@ const CLAUDE_WINDOWS_PROTECTED_SUBPATHS = [
   ".opencode",
   ".vscode",
   ".idea",
-  ".git/hooks",
-  ".git/config",
+  ".git",
 ] as const;
 
 const execFileAsync = promisify(execFile);
@@ -2129,20 +2128,14 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
       );
     }
     const windowsConfinedState = windowsConfined
-      ? {
-          config: prepareWindowsConfinedClaudeConfig(
-            configDirectory,
-            stateDirectory ? join(stateDirectory, "claude-confined-state") : undefined,
-            config.persistSession ? threadId : undefined,
-          ),
-          temp: prepareWindowsConfinedTempDir(),
-        }
+      ? prepareWindowsConfinedClaudeConfig(
+          configDirectory,
+          stateDirectory ? join(stateDirectory, "claude-confined-state") : undefined,
+          config.persistSession ? threadId : undefined,
+        )
       : null;
     const cleanupConfinement: Effect.Effect<void> = windowsConfinedState
-      ? Effect.sync(() => {
-          windowsConfinedState.temp.cleanup();
-          if (!config.persistSession) windowsConfinedState.config.cleanup();
-        })
+      ? Effect.sync(() => windowsConfinedState.cleanup())
       : Effect.void;
     const sandbox =
       config.workspaceOnly && !windowsConfined
@@ -2218,7 +2211,7 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
     };
     const stderr = new ClaudeStderrTail();
     const windowsWorkspaceRoots = windowsConfinedState
-      ? [...new Set([config.cwd, ...config.additionalDirectories, ...config.writeAreas].filter(Boolean))]
+      ? [...new Set([config.cwd, ...config.additionalDirectories].filter(Boolean))]
       : [];
     const windowsReadOnlyRoots = windowsConfinedState
       ? [
@@ -2234,19 +2227,18 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
               options,
               stderr,
               {
-                writableRoots: [
-                  ...windowsWorkspaceRoots,
-                  ...windowsConfinedState.config.statePaths.writable,
-                  windowsConfinedState.temp.path,
-                ],
+                writableRoots: [...windowsWorkspaceRoots, ...windowsConfinedState.statePaths.writable],
                 readOnlyRoots: windowsReadOnlyRoots,
                 protectedPaths: [
-                  ...windowsConfinedState.config.statePaths.protected,
+                  ...windowsConfinedState.statePaths.protected,
                   ...windowsWorkspaceRoots.flatMap((root) =>
                     CLAUDE_WINDOWS_PROTECTED_SUBPATHS.map((entry) => join(root, entry)),
                   ),
                 ],
                 denyAllPaths: config.excludedFolders,
+                taskFolder: config.additionalDirectories.at(-1) ?? config.cwd,
+                ownHome: true,
+                cwd: options.cwd,
               },
               this.#launchProcess,
             ),
@@ -2297,14 +2289,7 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
         CLAUDE_CODE_ENABLE_TODO_TOOLS: "1",
         CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
         ...(handoff ? { CLAUDE_CODE_TERMINAL_MCP_TOOLS: claudeTerminalTools(config.channelTools).join(",") } : {}),
-        ...(windowsConfinedState
-          ? {
-              CLAUDE_CONFIG_DIR: windowsConfinedState.config.root,
-              TEMP: windowsConfinedState.temp.path,
-              TMP: windowsConfinedState.temp.path,
-              TMPDIR: windowsConfinedState.temp.path,
-            }
-          : {}),
+        ...(windowsConfinedState ? { CLAUDE_CONFIG_DIR: windowsConfinedState.root } : {}),
       },
     };
     const claudeQuery = yield* providerSync(() => this.#createQuery({ prompt: input, options: queryOptions })).pipe(
@@ -4832,28 +4817,20 @@ function spawnClaudeThroughLauncher(
 function spawnClaudeWindowsConfined(
   { command, args, cwd, env, signal }: SpawnOptions,
   stderr: ClaudeStderrTail,
-  confinement: {
-    readonly writableRoots: readonly string[];
-    readonly readOnlyRoots: readonly string[];
-    readonly protectedPaths: readonly string[];
-    readonly denyAllPaths: readonly string[];
-  },
+  confinement: WindowsConfineTargetOptions,
   launchProcess: ProcessLaunch | undefined,
 ): SpawnedProcess {
-  const direct = cliSpawnTarget(command, args);
-  const confined = buildWindowsConfineSpawnTarget(direct, {
-    writableRoots: confinement.writableRoots,
-    readOnlyRoots: confinement.readOnlyRoots,
-    protectedPaths: confinement.protectedPaths,
-    denyAllPaths: confinement.denyAllPaths,
-    cwd,
-  });
+  const confined = buildWindowsConfineSpawnTarget(cliSpawnTarget(command, args), confinement);
+  const cleanup = () => confined.cleanup?.();
   if (launchProcess) {
-    return spawnClaudeThroughLauncher(
+    const launched = spawnClaudeThroughLauncher(
       { command: confined.command, args: confined.args, cwd, env, signal },
       stderr,
       launchProcess,
     );
+    launched.once("exit", cleanup);
+    launched.once("error", cleanup);
+    return launched;
   }
   const child = spawn(confined.command, confined.args, {
     cwd,
@@ -4862,6 +4839,8 @@ function spawnClaudeWindowsConfined(
     windowsHide: true,
     windowsVerbatimArguments: confined.windowsVerbatimArguments,
   });
+  child.once("exit", cleanup);
+  child.once("error", cleanup);
   child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk));
   child.stderr.on("error", () => {});
   const abort = () => child.kill();

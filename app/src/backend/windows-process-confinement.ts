@@ -1,10 +1,26 @@
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, parse, resolve } from "node:path";
-import type { ProviderStatePaths, SpawnTarget } from "./process-confinement";
+import { basename, dirname, join, parse, resolve } from "node:path";
+import { isPathInside } from "./path-containment";
+import type { SpawnTarget } from "./process-confinement";
+import { clearPath, removeFolder } from "./safe-removal";
+import { SECRET_FILE_NAMES } from "./secret-files";
+import { prepareWindowsConfinedTempDir } from "./windows-confined-homes";
+import { type ConfinedTools, confinedTools, gitForWindows } from "./windows-confined-tools";
+import {
+  confinedTaskFolders,
+  confinementCertificates,
+  confinementFolder,
+  confinementVaults,
+  isAnalysisCopy,
+  lowIntegrityContainers,
+} from "./windows-confinement-folders";
 
 const CONFINE_HELPER_NAME = "TunaBotConfine.exe";
+const UNUSED_TOOL_HOME_MS = 7 * 24 * 60 * 60_000;
+const DRIVE_CHECK_TIMEOUT_MS = 15_000;
 
 const PERSONAL_USER_FOLDERS = [
   "Desktop",
@@ -38,10 +54,7 @@ export function resolveWindowsConfineHelper(env: NodeJS.ProcessEnv = process.env
   candidates.push(join(process.cwd(), "app", "out-react", CONFINE_HELPER_NAME));
   candidates.push(resolve(__dirname, "..", "..", "out-react", CONFINE_HELPER_NAME));
   candidates.push(resolve(__dirname, "..", "..", "..", "out-react", CONFINE_HELPER_NAME));
-  for (const candidate of candidates) {
-    if (existsSync(candidate)) return candidate;
-  }
-  return null;
+  return candidates.find((candidate) => existsSync(candidate)) ?? null;
 }
 
 export function canConfineWindowsProcesses(
@@ -91,8 +104,7 @@ export function isForbiddenWindowsWritableRoot(
 
   if (forbidden.has(lower)) return true;
   const winDir = normalizeWinPath(env.SystemRoot ?? "C:\\Windows").toLowerCase();
-  if (lower.startsWith(`${winDir}\\`)) return true;
-  return false;
+  return lower.startsWith(`${winDir}\\`);
 }
 
 export interface WindowsConfineTargetOptions {
@@ -100,22 +112,94 @@ export interface WindowsConfineTargetOptions {
   readonly readOnlyRoots?: readonly string[] | undefined;
   readonly protectedPaths: readonly string[];
   readonly denyAllPaths?: readonly string[] | undefined;
+  readonly taskFolder?: string | undefined;
+  readonly ownHome?: boolean | undefined;
+  readonly temporaryFolder?: string | undefined;
   readonly cwd?: string | undefined;
-  readonly configDir?: string | undefined;
 }
 
-function inferExecutableReadOnlyRoots(command: string, env: NodeJS.ProcessEnv): string[] {
-  const trimmed = command.trim();
-  if (!trimmed || !existsSync(trimmed)) return [];
-  const normExe = normalizeWinPath(trimmed);
-  const exeDir = dirname(normExe);
-  const parentDir = dirname(exeDir);
-  // Managed provider runtimes live under .../provider-runtimes/<provider>/<arch>/<version>/bin/<exe>
-  if (exeDir.toLowerCase().endsWith("\\bin") && parentDir.toLowerCase().includes("\\provider-runtimes\\")) {
-    return isForbiddenWindowsWritableRoot(parentDir, env) ? [normExe] : [parentDir];
+function uniqueWindowsPaths(paths: readonly string[]): string[] {
+  const found = new Map<string, string>();
+  for (const path of paths) {
+    if (!path.trim()) continue;
+    const normal = normalizeWinPath(path);
+    if (!found.has(normal.toLowerCase())) found.set(normal.toLowerCase(), normal);
   }
-  if (!isForbiddenWindowsWritableRoot(normExe, env)) return [normExe];
-  return [];
+  return [...found.values()];
+}
+
+function allowedFolders(paths: readonly string[], action: "escrita" | "leitura", env: NodeJS.ProcessEnv): string[] {
+  const folders = uniqueWindowsPaths(paths);
+  const forbidden = folders.find((folder) => isForbiddenWindowsWritableRoot(folder, env));
+  if (forbidden) {
+    throw new Error(
+      `Isolamento bloqueado: não é permitido liberar ${action} em pasta pessoal ou do sistema (${forbidden}).`,
+    );
+  }
+  return folders;
+}
+
+function executableFolders(command: string, env: NodeJS.ProcessEnv): string[] {
+  if (!command.trim() || !existsSync(command)) return [];
+  const executable = normalizeWinPath(command);
+  const folder = dirname(executable);
+  const runtime = dirname(folder);
+  const managed = basename(folder).toLowerCase() === "bin" && runtime.toLowerCase().includes("\\provider-runtimes\\");
+  if (managed && !isForbiddenWindowsWritableRoot(runtime, env)) return [runtime];
+  return isForbiddenWindowsWritableRoot(executable, env) ? [] : [executable];
+}
+
+function runHelper(helper: string, args: readonly string[]): Promise<void> {
+  return new Promise((done) => {
+    execFile(helper, [...args], { windowsHide: true }, () => done());
+  });
+}
+
+function recoverFolderPermissions(helper: string): Promise<void> {
+  const tasks = confinedTaskFolders();
+  return runHelper(helper, ["--sweep", ...(tasks ? [tasks] : [])]);
+}
+
+let agentStarted = false;
+
+function writeRequest(
+  target: SpawnTarget,
+  options: WindowsConfineTargetOptions,
+  tools: ConfinedTools,
+  temporaryFolder: string,
+  env: NodeJS.ProcessEnv,
+): string {
+  const folders = allowedFolders([...options.writableRoots, ...tools.writable, temporaryFolder], "escrita", env);
+  const writableRoots = folders.filter((folder) => !isAnalysisCopy(folder));
+  for (const folder of writableRoots) mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const readOnlyRoots = allowedFolders(
+    [...(options.readOnlyRoots ?? []), ...folders.filter(isAnalysisCopy), ...executableFolders(target.command, env)],
+    "leitura",
+    env,
+  );
+  const request = join(confinementFolder("pedidos"), `pedido-${randomUUID()}.json`);
+  const payload = {
+    command: target.command,
+    args: target.args,
+    verbatimArguments: target.windowsVerbatimArguments,
+    ...(options.cwd ? { cwd: normalizeWinPath(options.cwd) } : {}),
+    writableRoots,
+    readOnlyRoots: uniqueWindowsPaths([...readOnlyRoots, ...tools.readable, ...confinementCertificates()]),
+    protectedPaths: uniqueWindowsPaths(options.protectedPaths).filter((path) =>
+      writableRoots.some((root) => isPathInside(root, path)),
+    ),
+    denyAllPaths: uniqueWindowsPaths(options.denyAllPaths ?? []),
+    vaults: uniqueWindowsPaths([...tools.vaults, ...confinementVaults()]),
+    privateRoots: [normalizeWinPath(homedir())],
+    lowContainers: lowIntegrityContainers(),
+    environment: { ...tools.environment, TEMP: temporaryFolder, TMP: temporaryFolder, TMPDIR: temporaryFolder },
+    secretNames: SECRET_FILE_NAMES,
+    ...tools.git,
+    closeDriveFolders: true,
+    deleteConfigAfterRead: true,
+  };
+  writeFileSync(request, JSON.stringify(payload), { encoding: "utf8", mode: 0o600 });
+  return request;
 }
 
 export function buildWindowsConfineSpawnTarget(
@@ -129,198 +213,67 @@ export function buildWindowsConfineSpawnTarget(
       "O isolador nativo do Windows (TunaBotConfine.exe) não foi encontrado. Recompile ou reinstale o TunaBot para executar agentes com isolamento seguro.",
     );
   }
-
-  const writableRoots: string[] = [];
-  for (const rawRoot of options.writableRoots) {
-    const trimmed = rawRoot.trim();
-    if (!trimmed) continue;
-    const normalized = normalizeWinPath(trimmed);
-    if (isForbiddenWindowsWritableRoot(normalized, env)) {
-      throw new Error(
-        `Isolamento bloqueado: não é permitido liberar escrita em pasta pessoal ou do sistema (${normalized}).`,
-      );
-    }
-    if (!existsSync(normalized)) {
-      mkdirSync(normalized, { recursive: true, mode: 0o700 });
-    }
-    if (!writableRoots.some((item) => item.toLowerCase() === normalized.toLowerCase())) {
-      writableRoots.push(normalized);
-    }
+  const taskFolder = options.taskFolder ?? options.writableRoots[0];
+  if (!taskFolder) throw new Error("Isolamento bloqueado: nenhuma pasta foi autorizada para o agente.");
+  allowedFolders(options.writableRoots, "escrita", env);
+  const temporary = options.temporaryFolder ? null : prepareWindowsConfinedTempDir();
+  try {
+    const tools = confinedTools({ taskFolder, ownHome: options.ownHome === true, env, home: homedir() });
+    const temporaryFolder = options.temporaryFolder ?? temporary?.path ?? tmpdir();
+    const request = writeRequest(target, options, tools, temporaryFolder, env);
+    agentStarted = true;
+    return {
+      command: helper,
+      args: ["--config", request],
+      windowsVerbatimArguments: false,
+      cleanup: () => {
+        clearPath(request);
+        temporary?.cleanup();
+        void recoverFolderPermissions(helper);
+      },
+    };
+  } catch (error) {
+    temporary?.cleanup();
+    throw error;
   }
+}
 
-  const readOnlyRoots: string[] = [];
-  for (const rawRo of [...(options.readOnlyRoots ?? []), ...inferExecutableReadOnlyRoots(target.command, env)]) {
-    const trimmed = rawRo?.trim();
-    if (!trimmed) continue;
-    const normalized = normalizeWinPath(trimmed);
-    if (isForbiddenWindowsWritableRoot(normalized, env)) {
-      throw new Error(
-        `Isolamento bloqueado: não é permitido liberar leitura em pasta pessoal ou do sistema (${normalized}).`,
-      );
-    }
-    if (!readOnlyRoots.some((item) => item.toLowerCase() === normalized.toLowerCase())) {
-      readOnlyRoots.push(normalized);
-    }
-  }
-
-  const protectedPaths = [...new Set(options.protectedPaths.map((entry) => normalizeWinPath(entry)).filter(Boolean))];
-  const denyAllPaths = [
-    ...new Set((options.denyAllPaths ?? []).map((entry) => normalizeWinPath(entry)).filter(Boolean)),
+function leftoversOfThisApp(): string[] {
+  const inside = (...names: string[]) => {
+    const folder = confinementFolder(...names);
+    return readdirSync(folder).map((name) => join(folder, name));
+  };
+  const gitCopy = gitForWindows(process.env)?.gitCopy;
+  const unusedSince = Date.now() - UNUSED_TOOL_HOME_MS;
+  return [
+    ...inside("pedidos"),
+    ...inside("aberto", "estado"),
+    ...inside("aberto", "temp"),
+    ...inside("aberto", "casa").filter((folder) => statSync(folder).mtimeMs < unusedSince),
+    ...inside().filter((folder) => basename(folder).startsWith("git-") && folder !== gitCopy),
   ];
-
-  const configBase = options.configDir ?? join(tmpdir(), "tunabot-confine-configs");
-  mkdirSync(configBase, { recursive: true, mode: 0o700 });
-  const configPath = join(configBase, `confine-${randomUUID()}.json`);
-  const payload = {
-    command: target.command,
-    args: [...target.args],
-    ...(options.cwd ? { cwd: normalizeWinPath(options.cwd) } : {}),
-    writableRoots,
-    readOnlyRoots,
-    protectedPaths,
-    denyAllPaths,
-    deleteConfigAfterRead: true,
-  };
-  writeFileSync(configPath, JSON.stringify(payload), { encoding: "utf8", mode: 0o600 });
-
-  return {
-    command: helper,
-    args: ["--config", configPath],
-    windowsVerbatimArguments: false,
-  };
 }
 
-export interface IsolatedProviderHome {
-  readonly root: string;
-  readonly statePaths: ProviderStatePaths;
-  readonly cleanup: () => void;
+export async function recoverWindowsConfinement(oldFolders: readonly string[]): Promise<void> {
+  const helper = resolveWindowsConfineHelper();
+  if (process.platform !== "win32" || !helper) return;
+  const leftovers = leftoversOfThisApp();
+  await recoverFolderPermissions(helper);
+  for (const folder of leftovers) await removeFolder(folder);
+  await runHelper(helper, ["--forget-containers", ...oldFolders]);
 }
 
-function copyIfExists(source: string, destination: string): void {
-  if (!existsSync(source)) return;
-  mkdirSync(dirname(destination), { recursive: true, mode: 0o700 });
-  copyFileSync(source, destination);
+export async function releaseWindowsConfinement(): Promise<void> {
+  const helper = resolveWindowsConfineHelper();
+  if (agentStarted && helper) await recoverFolderPermissions(helper);
 }
 
-/**
- * Creates a disposable, TunaBot-owned Gemini/Antigravity state directory so the
- * Windows Low-Integrity process never needs write access or ACL changes on the
- * user's real ~/.gemini directory.
- */
-export function prepareWindowsConfinedAntigravityHome(
-  sourceGeminiHome: string,
-  baseTempDir: string = join(tmpdir(), "tunabot-confined-state"),
-): IsolatedProviderHome {
-  mkdirSync(baseTempDir, { recursive: true, mode: 0o700 });
-  const root = join(baseTempDir, `antigravity-${randomUUID()}`);
-  const acp = join(root, "antigravity-acp");
-  const artifacts = join(root, "artifacts");
-  const projects = join(root, "config", "projects");
-  mkdirSync(acp, { recursive: true, mode: 0o700 });
-  mkdirSync(artifacts, { recursive: true, mode: 0o700 });
-  mkdirSync(projects, { recursive: true, mode: 0o700 });
-
-  copyIfExists(join(sourceGeminiHome, "oauth_creds.json"), join(root, "oauth_creds.json"));
-  copyIfExists(join(sourceGeminiHome, "google_accounts.json"), join(root, "google_accounts.json"));
-  const sourceAcp = join(sourceGeminiHome, "antigravity-acp");
-  copyIfExists(join(sourceAcp, "antigravity-oauth-token"), join(acp, "antigravity-oauth-token"));
-  copyIfExists(join(sourceAcp, "acp_token.json"), join(acp, "acp_token.json"));
-  copyIfExists(join(sourceAcp, "cache", "acp-auth-state.json"), join(acp, "cache", "acp-auth-state.json"));
-  copyIfExists(join(sourceAcp, "settings.json"), join(acp, "settings.json"));
-  copyIfExists(join(sourceAcp, "trusted_workspaces.json"), join(acp, "trusted_workspaces.json"));
-
-  return {
-    root,
-    statePaths: {
-      writable: [acp, artifacts, projects],
-      protected: [join(acp, "settings.json"), join(acp, "trusted_workspaces.json")],
-    },
-    cleanup: () => {
-      try {
-        rmSync(root, { recursive: true, force: true });
-      } catch {}
-    },
-  };
-}
-
-/**
- * Creates a disposable, TunaBot-owned Claude config directory so Claude Code
- * running under Windows Low Integrity never needs ACL changes on ~/.claude.
- */
-export function prepareWindowsConfinedClaudeConfig(
-  sourceClaudeDir: string,
-  baseTempDir: string = join(tmpdir(), "tunabot-confined-state"),
-  persistentKey?: string,
-): IsolatedProviderHome {
-  mkdirSync(baseTempDir, { recursive: true, mode: 0o700 });
-  const safeKey = persistentKey?.replace(/[^A-Za-z0-9_-]/gu, "_").slice(0, 80);
-  const root = join(baseTempDir, safeKey ? `claude-thread-${safeKey}` : `claude-${randomUUID()}`);
-  mkdirSync(root, { recursive: true, mode: 0o700 });
-
-  copyIfExists(join(sourceClaudeDir, ".credentials.json"), join(root, ".credentials.json"));
-  copyIfExists(join(sourceClaudeDir, "settings.json"), join(root, "settings.json"));
-  if (existsSync(join(sourceClaudeDir, ".claude.json"))) {
-    copyIfExists(join(sourceClaudeDir, ".claude.json"), join(root, ".claude.json"));
-  } else {
-    copyIfExists(join(homedir(), ".claude.json"), join(root, ".claude.json"));
-  }
-
-  return {
-    root,
-    statePaths: {
-      writable: [root],
-      protected: [join(root, "settings.json")],
-    },
-    cleanup: () => {
-      try {
-        rmSync(root, { recursive: true, force: true });
-      } catch {}
-    },
-  };
-}
-
-export function prepareWindowsConfinedCodexHome(
-  sourceCodexDir: string,
-  baseTempDir: string = join(tmpdir(), "tunabot-confined-state"),
-): IsolatedProviderHome {
-  mkdirSync(baseTempDir, { recursive: true, mode: 0o700 });
-  const root = join(baseTempDir, `codex-${randomUUID()}`);
-  mkdirSync(root, { recursive: true, mode: 0o700 });
-
-  copyIfExists(join(sourceCodexDir, "auth.json"), join(root, "auth.json"));
-  copyIfExists(join(sourceCodexDir, "config.toml"), join(root, "config.toml"));
-
-  return {
-    root,
-    statePaths: {
-      writable: [root],
-      protected: [join(root, "config.toml")],
-    },
-    cleanup: () => {
-      try {
-        rmSync(root, { recursive: true, force: true });
-      } catch {}
-    },
-  };
-}
-
-/**
- * Creates a disposable private temp directory dedicated to a single confined
- * Windows process so the global %TEMP% folder is never modified.
- */
-export function prepareWindowsConfinedTempDir(baseTempDir: string = join(tmpdir(), "tunabot-confined-temp")): {
-  path: string;
-  cleanup: () => void;
-} {
-  mkdirSync(baseTempDir, { recursive: true, mode: 0o700 });
-  const dir = join(baseTempDir, `tmp-${randomUUID()}`);
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  return {
-    path: dir,
-    cleanup: () => {
-      try {
-        rmSync(dir, { recursive: true, force: true });
-      } catch {}
-    },
-  };
+export function unprotectedDrives(): Promise<string[]> {
+  const helper = resolveWindowsConfineHelper();
+  if (process.platform !== "win32" || !helper) return Promise.resolve([]);
+  return new Promise((done) => {
+    execFile(helper, ["--open-drives"], { windowsHide: true, timeout: DRIVE_CHECK_TIMEOUT_MS }, (error, stdout) =>
+      done(error ? [] : stdout.split(/\r?\n/u).flatMap((line) => line.trim().replace(/\\$/u, "") || [])),
+    );
+  });
 }

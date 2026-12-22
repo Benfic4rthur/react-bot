@@ -6,6 +6,26 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.93.3] - 2026-12-21
+
+### Fixed
+
+- **Onboarding, auditoria e planejamento com agentes reais:** a cópia de estudo ficava numa pasta que os agentes eram proibidos de abrir, e a primeira fase falhava. As 6 fases do Onboarding agora terminam com GPT Codex, Claude Code e Antigravity.
+- **Isolador do Windows refeito** (`TunaBotConfine.exe`, processo de baixa integridade + Job Object, no lugar do AppContainer): Node, npm, Git, Git Bash e servidores em `localhost` funcionam dentro dele. Os agentes só gravam na pasta da tarefa. Pastas pessoais, credenciais e outros projetos ficam fechados enquanto eles trabalham, e as permissões voltam ao normal no fim, também depois de um encerramento forçado. As sobras do isolador antigo são removidas sozinhas.
+- A pasta `.git` do projeto é só leitura para os agentes, e o TunaBot confere se a pasta da tarefa ainda pertence ao repositório certo antes de rodar o Git nela.
+- Mudar `.env.example` não bloqueia mais a aprovação. Um `.env` de verdade continua bloqueando, e o aviso diz o nome do arquivo.
+- Projetos com ganchos de commit (husky, lefthook, pre-commit) publicam exatamente o que foi aprovado: o commit do TunaBot não roda os ganchos, e os agentes recebem a ordem de rodar as mesmas verificações antes.
+- A limpeza das pastas de trabalho não segue mais atalhos de pasta (junctions), que podiam levar a apagar os arquivos originais.
+- Quando um agente não abre, o trabalho avisa na hora, em vez de esperar sem dizer nada.
+- Uma resposta com plano e "nada a fazer" ao mesmo tempo encerrava a tarefa sem pedir a aprovação do plano.
+- Os agentes isolados usam os certificados do Windows. Em computadores com antivírus que inspeciona a conexão, o Codex perdia cerca de 7 segundos por resposta.
+- O título do pull request termina numa frase inteira, sem cortar a palavra no meio.
+- A lista de arquivos alterados mostra só os arquivos com conteúdo diferente.
+
+### Changed
+
+- O isolador não consegue proteger discos sem controle de permissões (exFAT, FAT ou rede). O TunaBot avisa no trabalho e proíbe os agentes de mexer neles.
+
 ## [0.93.2] - 2026-12-21
 
 ### Changed
