@@ -35,7 +35,6 @@ import {
   PauseCircle,
   Pencil,
   Play,
-  Plus,
   RotateCcw,
   ShieldCheck,
   Square,
@@ -125,6 +124,8 @@ interface JobWorkspacePageProps {
     roleModelConfigs: JobRoleModelConfigs;
     githubRepoFullName?: string | null;
     githubRepoPrivate?: boolean | null;
+    attachments?: JobMessageAttachment[];
+    onStarted: () => void;
   }) => void;
   onApprovePlan: () => void;
   onDismissPlan: () => void;
@@ -154,6 +155,25 @@ const DETAILS_AGENTS_STORAGE_KEY = "reactbot.detailsAgentsOpen";
 const DETAILS_FILES_STORAGE_KEY = "reactbot.detailsFilesOpen";
 const DETAILS_TESTS_STORAGE_KEY = "reactbot.detailsTestsOpen";
 const DETAILS_REVIEWS_STORAGE_KEY = "reactbot.detailsReviewsOpen";
+
+function taskDraftKey(jobId: string): string {
+  return `tunabot.task-draft.${jobId}`;
+}
+
+function readTaskDraft(jobId: string): string | null {
+  try {
+    return window.sessionStorage.getItem(taskDraftKey(jobId));
+  } catch {
+    return null;
+  }
+}
+
+function writeTaskDraft(jobId: string, text: string | null): void {
+  try {
+    if (text === null) window.sessionStorage.removeItem(taskDraftKey(jobId));
+    else window.sessionStorage.setItem(taskDraftKey(jobId), text);
+  } catch {}
+}
 
 function readStoredBoolean(key: string, fallback: boolean): boolean {
   try {
@@ -274,7 +294,13 @@ export function JobWorkspacePage({
     };
   }, [detail.job.id]);
   const { job, stageRuns, timeline, changedFiles, testResults, reviews, approvals, providerStatus } = detail;
-  const [composerText, setComposerText] = useState("");
+  const isPreStart = job.status === "awaiting_intake" || job.status === "awaiting_confirmation";
+  const [composerText, setComposerText] = useState(() =>
+    isPreStart ? (readTaskDraft(job.id) ?? (job.draftTask || job.taskDescription)) : "",
+  );
+  useEffect(() => {
+    writeTaskDraft(job.id, isPreStart ? composerText : null);
+  }, [job.id, isPreStart, composerText]);
   const attachmentDraft = useJobAttachmentDraft();
   const [sendingAttachments, setSendingAttachments] = useState<{ name: string; size: number } | null>(null);
   useEffect(() => {
@@ -290,7 +316,8 @@ export function JobWorkspacePage({
   const dictation = useDictation((text) => setComposerText(dictationBase.current + text), {
     silenceSeconds: dictationSendMode === "silence" ? DICTATION_SILENCE_SECONDS : null,
     onFinished: (reason, finalText) => {
-      const shouldSend = pendingSendAfterDictation.current || (reason === "silence" && finalText.length > 0);
+      const shouldSend =
+        !isPreStart && (pendingSendAfterDictation.current || (reason === "silence" && finalText.length > 0));
       pendingSendAfterDictation.current = false;
       if (shouldSend) setAutoSendNonce(Date.now());
     },
@@ -313,7 +340,6 @@ export function JobWorkspacePage({
     if (dictation.phase === "idle") dictationBase.current = composerText.trim() ? `${composerText.trimEnd()} ` : "";
     dictation.toggle();
   };
-  const [draftTaskInput, setDraftTaskInput] = useState(job.draftTask || job.taskDescription);
   const [jobKind, setJobKind] = useState<JobKind>(job.jobKind);
   const [maintenanceTitle, setMaintenanceTitle] = useState("");
   const [nextInNewBranch, setNextInNewBranch] = useState(false);
@@ -465,10 +491,6 @@ export function JobWorkspacePage({
   }
 
   useEffect(() => {
-    setDraftTaskInput(job.draftTask || job.taskDescription);
-  }, [job.draftTask, job.taskDescription]);
-
-  useEffect(() => {
     setJobKind(job.jobKind);
   }, [job.jobKind]);
 
@@ -486,7 +508,6 @@ export function JobWorkspacePage({
   const publishing = job.githubPublishStatus === "publishing";
   const isLockedApprovedCreation = job.jobKind === "task" && job.status === "approved" && !publishing;
   const currentRuns = stageRuns.slice(stageRuns.map((run) => run.stage).lastIndexOf("gpt_plan"));
-  const isPreStart = job.status === "awaiting_intake" || job.status === "awaiting_confirmation";
   const isInterrupted = job.status === "paused_interrupted" || job.status === "failed";
   const isAwaitingApproval = job.status === "awaiting_approval";
   const selectedFolder = job.draftFolderPath ?? job.projectPath ?? "";
@@ -502,15 +523,18 @@ export function JobWorkspacePage({
   const unavailableRoles = findUnavailableAssignedRoles(job.roleAssignments, providerStatus);
   const isMaintenanceDraft = jobKind === "maintenance";
   const isOnboardingDraft = jobKind === "onboarding";
+  const isTaskIntake = isPreStart && !isOnboardingDraft;
   const offerNewBranch =
     job.jobKind === "maintenance" &&
     Boolean(detail.work?.branch) &&
     detail.work?.branch?.state === "active" &&
     (job.status === "approved" || job.status === "completed");
+  const inputPending = dictation.phase !== "idle" || attachmentDraft.reading.length > 0;
+  const hasTask = composerText.trim().length > 0 || attachmentDraft.attachments.length > 0;
   const canConfirm =
     isPreStart &&
     selectedFolder.trim().length > 0 &&
-    (isMaintenanceDraft ? true : draftTaskInput.trim().length > 0 && unavailableRoles.length === 0) &&
+    (isMaintenanceDraft || (hasTask && !inputPending && unavailableRoles.length === 0)) &&
     !busy;
 
   const agentConfigPanel = (
@@ -613,6 +637,54 @@ export function JobWorkspacePage({
     return completed ? "done" : "pending";
   }
 
+  function clearInput() {
+    dictationBase.current = "";
+    setComposerText("");
+    attachmentDraft.clear();
+  }
+
+  function showSendingProgress() {
+    const attachments = attachmentDraft.attachments;
+    const totalSize = attachments.reduce((sum, attachment) => sum + attachment.size, 0);
+    if (totalSize < PROGRESS_MIN_BYTES) return;
+    setSendingAttachments({
+      name: attachments.length === 1 ? (attachments[0]?.name ?? "") : `${attachments.length} anexos`,
+      size: totalSize,
+    });
+  }
+
+  function handleConfirmStart() {
+    const attachments = isMaintenanceDraft ? [] : attachmentDraft.attachments;
+    if (attachments.length > 0) showSendingProgress();
+    onConfirmStart({
+      jobKind,
+      title: isMaintenanceDraft ? maintenanceTitle.trim() || undefined : undefined,
+      taskDescription: isMaintenanceDraft ? "" : composerText.trim(),
+      folderPath: selectedFolder,
+      executionMode: job.executionMode,
+      roleAssignments: job.roleAssignments,
+      roleModelConfigs: job.roleModelConfigs,
+      githubRepoFullName: job.githubRepoFullName,
+      githubRepoPrivate: job.githubRepoPrivate,
+      ...(attachments.length > 0
+        ? { attachments: attachments.map(({ name, dataBase64 }) => ({ name, dataBase64 })) }
+        : {}),
+      onStarted: clearInput,
+    });
+  }
+
+  function acceptPastedFiles(event: React.ClipboardEvent) {
+    if (event.clipboardData.files.length === 0) return;
+    event.preventDefault();
+    void attachmentDraft.addFiles(filesFromClipboard(event.clipboardData));
+  }
+
+  function acceptDroppedFiles(event: React.DragEvent) {
+    if (event.dataTransfer.files.length === 0) return;
+    event.preventDefault();
+    void attachmentDraft.addFiles(filesFromClipboard(event.dataTransfer));
+  }
+
   function handleSend(event: React.FormEvent) {
     event.preventDefault();
     if (dictation.phase === "recording") {
@@ -629,25 +701,115 @@ export function JobWorkspacePage({
     if ((!trimmed && attachments.length === 0) || busy || publishing || attachmentDraft.reading.length > 0) return;
     setFilter("conversation");
     dictationBase.current = "";
-    const totalSize = attachments.reduce((sum, attachment) => sum + attachment.size, 0);
-    if (totalSize >= PROGRESS_MIN_BYTES) {
-      setSendingAttachments({
-        name: attachments.length === 1 ? (attachments[0]?.name ?? "") : `${attachments.length} anexos`,
-        size: totalSize,
-      });
-    }
+    showSendingProgress();
     onSendMessage(
       trimmed,
-      () => {
-        dictationBase.current = "";
-        setComposerText("");
-        attachmentDraft.clear();
-      },
+      clearInput,
       attachments.length > 0 ? attachments.map(({ name, dataBase64 }) => ({ name, dataBase64 })) : undefined,
       offerNewBranch && nextInNewBranch ? { newBranch: true } : undefined,
     );
     setNextInNewBranch(false);
   }
+
+  const inputTools = (
+    <>
+      {dictation.available && (
+        <button
+          type="button"
+          onClick={toggleDictation}
+          disabled={busy || publishing || dictation.phase === "preparing" || dictation.phase === "finishing"}
+          aria-label={dictation.phase === "recording" ? "Parar ditado" : "Ditar por voz"}
+          title={
+            dictation.phase === "recording"
+              ? "Parar o ditado"
+              : "Ditar por voz: fale e o texto aparece aqui. Roda no seu computador, sem internet."
+          }
+          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition disabled:opacity-50 ${dictation.phase === "recording" ? "bg-red-500/20 text-red-300 hover:bg-red-500/30" : "text-zinc-300 hover:bg-white/[0.08] hover:text-white"}`}
+        >
+          {dictation.phase === "preparing" || dictation.phase === "finishing" ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : dictation.phase === "recording" ? (
+            <Square className="h-3.5 w-3.5 fill-current" />
+          ) : (
+            <Mic className="h-4 w-4" />
+          )}
+        </button>
+      )}
+      <input
+        ref={attachmentInputRef}
+        type="file"
+        multiple
+        accept={JOB_ATTACHMENT_ACCEPT}
+        className="hidden"
+        aria-label="Escolher arquivos para anexar"
+        onChange={(event) => {
+          const files = Array.from(event.currentTarget.files ?? []);
+          event.currentTarget.value = "";
+          void attachmentDraft.addFiles(files);
+        }}
+      />
+      <button
+        type="button"
+        onClick={() => attachmentInputRef.current?.click()}
+        disabled={busy || publishing}
+        aria-label="Anexar arquivos"
+        title="Anexar arquivos (PDF, Word, imagens…). Também dá para arrastar ou colar com Ctrl+V"
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-zinc-300 transition hover:bg-white/[0.08] hover:text-white disabled:opacity-50"
+      >
+        <Paperclip className="h-4 w-4" />
+      </button>
+    </>
+  );
+  const inputAttachments = (
+    <>
+      <DraftAttachmentList
+        attachments={attachmentDraft.attachments}
+        reading={attachmentDraft.reading}
+        onRemove={attachmentDraft.remove}
+        preview={filePreviewApi}
+      />
+      {sendingAttachments && (
+        <div className="px-1 pb-2">
+          <ProgressChip name={sendingAttachments.name} loaded={null} size={sendingAttachments.size} label="Enviando" />
+        </div>
+      )}
+    </>
+  );
+  const inputStatus = (
+    <>
+      {dictation.phase === "finishing" && (
+        <p role="status" className="mx-auto mt-1.5 flex max-w-3xl items-center gap-2 px-1 text-xs text-sky-200">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          Finalizando a transcrição do áudio…
+        </p>
+      )}
+      {dictation.phase === "preparing" && (
+        <p role="status" className="mx-auto mt-1.5 max-w-3xl px-1 text-xs text-sky-200">
+          {dictation.progress === null
+            ? "Preparando o ditado…"
+            : `Baixando o modelo de ditado (só na primeira vez, 670 MB): ${Math.round(dictation.progress)}%`}
+        </p>
+      )}
+      {dictation.phase === "recording" && (
+        <p role="status" className="mx-auto mt-1.5 flex max-w-3xl items-center gap-1.5 px-1 text-xs text-red-200">
+          <span className="h-2 w-2 animate-pulse rounded-full bg-red-400" />
+          {dictationSendMode === "silence" && !isPreStart
+            ? `Ouvindo… quando você parar de falar por ${DICTATION_SILENCE_SECONDS} segundos, o pedido é enviado sozinho.`
+            : "Ouvindo… o texto aparece na caixa enquanto você fala. Clique no quadrado para terminar."}
+        </p>
+      )}
+      {dictation.error && (
+        <p role="alert" className="mx-auto mt-1.5 max-w-3xl px-1 text-xs text-red-300">
+          {dictation.error}
+        </p>
+      )}
+      {attachmentDraft.error && (
+        <p role="alert" className="mx-auto mt-1.5 max-w-3xl px-1 text-xs text-red-300">
+          {attachmentDraft.error}
+        </p>
+      )}
+    </>
+  );
 
   return (
     <div className="flex h-full flex-col bg-[#111214]">
@@ -1021,7 +1183,7 @@ export function JobWorkspacePage({
                       </button>
                       <button
                         type="button"
-                        disabled={busy}
+                        disabled={busy || dictation.phase === "recording"}
                         aria-pressed={isMaintenanceDraft}
                         onClick={() => setJobKind("maintenance")}
                         className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-medium transition ${
@@ -1033,7 +1195,7 @@ export function JobWorkspacePage({
                       </button>
                       <button
                         type="button"
-                        disabled={busy}
+                        disabled={busy || dictation.phase === "recording"}
                         aria-pressed={isOnboardingDraft}
                         onClick={() => setJobKind("onboarding")}
                         className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-medium transition ${
@@ -1085,14 +1247,28 @@ export function JobWorkspacePage({
                             <label htmlFor="job-task-input" className="block text-xs font-medium text-zinc-300">
                               1. O que você precisa fazer neste trabalho
                             </label>
-                            <textarea
-                              id="job-task-input"
-                              rows={3}
-                              value={draftTaskInput}
-                              onChange={(event) => setDraftTaskInput(event.target.value)}
-                              placeholder="Descreva a tarefa (ou responda no chat abaixo)"
-                              className="mt-1.5 w-full rounded-xl border border-white/[0.09] bg-[#111214] px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-white/25 focus:outline-none"
-                            />
+                            <section
+                              aria-label="Tarefa e anexos"
+                              onDragOver={(event) => event.preventDefault()}
+                              onDrop={acceptDroppedFiles}
+                              className="mt-1.5 rounded-xl border border-white/[0.09] bg-[#111214] p-2.5 focus-within:border-white/25"
+                            >
+                              {inputAttachments}
+                              <div className="flex items-end gap-2">
+                                <textarea
+                                  id="job-task-input"
+                                  ref={composerTextareaRef}
+                                  rows={3}
+                                  value={composerText}
+                                  onChange={(event) => setComposerText(event.target.value)}
+                                  onPaste={acceptPastedFiles}
+                                  placeholder={`Descreva a tarefa. ${coordinatorLabel} recebe este texto e monta o plano.`}
+                                  className="max-h-60 min-h-20 min-w-0 flex-1 resize-y overflow-y-auto bg-transparent px-1 text-sm leading-6 text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
+                                />
+                                {inputTools}
+                              </div>
+                            </section>
+                            {inputStatus}
                           </div>
                         )}
 
@@ -1177,24 +1353,14 @@ export function JobWorkspacePage({
                                 : "Tudo conferido. Confirme para iniciar o alinhamento com o Orquestrador."
                               : isMaintenanceDraft
                                 ? "Escolha a pasta local para abrir o projeto de manutenção."
-                                : "Informe a tarefa e escolha a pasta para liberar o botão de início."}
+                                : inputPending
+                                  ? "Termine o ditado ou aguarde os anexos para liberar o início."
+                                  : "Informe a tarefa e escolha a pasta para liberar o botão de início."}
                         </p>
                         <button
                           type="button"
                           disabled={!canConfirm}
-                          onClick={() =>
-                            onConfirmStart({
-                              jobKind,
-                              title: isMaintenanceDraft ? maintenanceTitle.trim() || undefined : undefined,
-                              taskDescription: isMaintenanceDraft ? "" : draftTaskInput.trim(),
-                              folderPath: selectedFolder,
-                              executionMode: job.executionMode,
-                              roleAssignments: job.roleAssignments,
-                              roleModelConfigs: job.roleModelConfigs,
-                              githubRepoFullName: job.githubRepoFullName,
-                              githubRepoPrivate: job.githubRepoPrivate,
-                            })
-                          }
+                          onClick={handleConfirmStart}
                           className="inline-flex items-center gap-2 rounded-xl bg-[#f3f4f6] px-4 py-2 text-xs font-semibold text-[#111214] transition hover:bg-white disabled:cursor-not-allowed disabled:bg-white/[0.08] disabled:text-zinc-500"
                         >
                           <Play className="h-3.5 w-3.5" />
@@ -1240,7 +1406,7 @@ export function JobWorkspacePage({
                             />
                           );
                         const mine = event.actor === "user";
-                        const canResend = mine && resendableIds.has(event.id);
+                        const canResend = mine && !isPreStart && resendableIds.has(event.id);
                         if (mine) {
                           return (
                             <div key={event.id} className="flex items-start justify-end gap-3">
@@ -1515,8 +1681,8 @@ export function JobWorkspacePage({
             </div>
           </div>
 
-          <div className="shrink-0 px-5 pb-4 pt-2">
-            {isLockedApprovedCreation ? (
+          <div className={isTaskIntake ? "hidden" : "shrink-0 px-5 pb-4 pt-2"}>
+            {isTaskIntake ? null : isLockedApprovedCreation ? (
               <section
                 aria-label="Trabalho de criação encerrado"
                 className="mx-auto max-w-3xl space-y-3.5 rounded-2xl border border-emerald-400/30 bg-gradient-to-br from-emerald-500/[0.09] via-[#141a18] to-[#141a18] p-4 sm:p-5"
@@ -1620,9 +1786,7 @@ export function JobWorkspacePage({
                               : isFinished
                                 ? "Continuar a conversa"
                                 : isPreStart
-                                  ? isOnboardingDraft
-                                    ? "Onboarding"
-                                    : "Descreva o que você precisa"
+                                  ? "Onboarding"
                                   : "Trabalho em andamento"}
                     </span>
                     {lastAction && !isPreStart && job.status !== "running" && (
@@ -1661,41 +1825,11 @@ export function JobWorkspacePage({
                     onDragOver={(event) => {
                       event.preventDefault();
                     }}
-                    onDrop={(event) => {
-                      if (event.dataTransfer.files.length === 0) return;
-                      event.preventDefault();
-                      void attachmentDraft.addFiles(filesFromClipboard(event.dataTransfer));
-                    }}
+                    onDrop={acceptDroppedFiles}
                     className="mx-auto flex max-w-3xl flex-col rounded-2xl border border-white/20 bg-[#1c1e22] p-3 shadow-sm focus-within:border-teal-400/70"
                   >
-                    <DraftAttachmentList
-                      attachments={attachmentDraft.attachments}
-                      reading={attachmentDraft.reading}
-                      onRemove={attachmentDraft.remove}
-                      preview={filePreviewApi}
-                    />
-                    {sendingAttachments && (
-                      <div className="px-1 pb-2">
-                        <ProgressChip
-                          name={sendingAttachments.name}
-                          loaded={null}
-                          size={sendingAttachments.size}
-                          label="Enviando"
-                        />
-                      </div>
-                    )}
+                    {inputAttachments}
                     <div className="flex items-end gap-2">
-                      {isPreStart && (
-                        <button
-                          type="button"
-                          onClick={onPickFolder}
-                          disabled={busy}
-                          title="Escolher pasta local do sistema"
-                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-zinc-300 transition hover:bg-white/[0.08] hover:text-white"
-                        >
-                          <Plus className="h-4 w-4" />
-                        </button>
-                      )}
                       <textarea
                         ref={composerTextareaRef}
                         rows={2}
@@ -1709,71 +1843,19 @@ export function JobWorkspacePage({
                         disabled={publishing}
                         value={composerText}
                         onChange={(event) => setComposerText(event.target.value)}
-                        onPaste={(event) => {
-                          if (event.clipboardData.files.length === 0) return;
-                          event.preventDefault();
-                          void attachmentDraft.addFiles(filesFromClipboard(event.clipboardData));
-                        }}
+                        onPaste={acceptPastedFiles}
                         placeholder={
-                          isPreStart
-                            ? `Escreva para ${coordinatorLabel} (Coordenação)...`
-                            : isAwaitingPlanApproval
-                              ? `Responder a ${coordinatorLabel} para ajustar o plano ou tirar dúvidas...`
-                              : isFinished
-                                ? job.jobKind === "maintenance"
-                                  ? "Converse com o Orquestrador, tire uma dúvida ou peça uma alteração..."
-                                  : "Pedir mais alguma coisa neste trabalho..."
-                                : "Registrar uma observação no histórico..."
+                          isAwaitingPlanApproval
+                            ? `Responder a ${coordinatorLabel} para ajustar o plano ou tirar dúvidas...`
+                            : isFinished
+                              ? job.jobKind === "maintenance"
+                                ? "Converse com o Orquestrador, tire uma dúvida ou peça uma alteração..."
+                                : "Pedir mais alguma coisa neste trabalho..."
+                              : "Registrar uma observação no histórico..."
                         }
                         className="max-h-60 min-h-12 min-w-0 flex-1 resize-y overflow-y-auto bg-transparent px-1 text-sm leading-6 text-zinc-100 placeholder:text-zinc-400 focus:outline-none"
                       />
-                      {dictation.available && (
-                        <button
-                          type="button"
-                          onClick={toggleDictation}
-                          disabled={
-                            busy || publishing || dictation.phase === "preparing" || dictation.phase === "finishing"
-                          }
-                          aria-label={dictation.phase === "recording" ? "Parar ditado" : "Ditar por voz"}
-                          title={
-                            dictation.phase === "recording"
-                              ? "Parar o ditado"
-                              : "Ditar por voz: fale e o texto aparece aqui. Roda no seu computador, sem internet."
-                          }
-                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition disabled:opacity-50 ${dictation.phase === "recording" ? "bg-red-500/20 text-red-300 hover:bg-red-500/30" : "text-zinc-300 hover:bg-white/[0.08] hover:text-white"}`}
-                        >
-                          {dictation.phase === "preparing" || dictation.phase === "finishing" ? (
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                          ) : dictation.phase === "recording" ? (
-                            <Square className="h-3.5 w-3.5 fill-current" />
-                          ) : (
-                            <Mic className="h-4 w-4" />
-                          )}
-                        </button>
-                      )}
-                      <input
-                        ref={attachmentInputRef}
-                        type="file"
-                        multiple
-                        accept={JOB_ATTACHMENT_ACCEPT}
-                        className="hidden"
-                        aria-label="Escolher arquivos para anexar"
-                        onChange={(event) => {
-                          const files = Array.from(event.currentTarget.files ?? []);
-                          event.currentTarget.value = "";
-                          void attachmentDraft.addFiles(files);
-                        }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => attachmentInputRef.current?.click()}
-                        disabled={busy || publishing}
-                        aria-label="Anexar arquivos"
-                        title="Anexar arquivos (PDF, Word, imagens…). Também dá para arrastar ou colar com Ctrl+V"
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-zinc-300 transition hover:bg-white/[0.08] hover:text-white disabled:opacity-50"
-                      >
-                        <Paperclip className="h-4 w-4" />
-                      </button>
+                      {inputTools}
                       <button
                         type="submit"
                         disabled={
@@ -1795,9 +1877,7 @@ export function JobWorkspacePage({
                             ? "Responder"
                             : isFinished
                               ? "Enviar pedido"
-                              : isPreStart
-                                ? "Enviar"
-                                : "Registrar nota"}
+                              : "Registrar nota"}
                         {dictation.phase === "finishing" ? (
                           <Loader2 className="h-4 w-4 animate-spin" />
                         ) : (
@@ -1807,43 +1887,7 @@ export function JobWorkspacePage({
                     </div>
                   </form>
                 )}
-                {dictation.phase === "finishing" && (
-                  <p
-                    role="status"
-                    className="mx-auto mt-1.5 flex max-w-3xl items-center gap-2 px-1 text-xs text-sky-200"
-                  >
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    Finalizando a transcrição do áudio…
-                  </p>
-                )}
-                {dictation.phase === "preparing" && (
-                  <p role="status" className="mx-auto mt-1.5 max-w-3xl px-1 text-xs text-sky-200">
-                    {dictation.progress === null
-                      ? "Preparando o ditado…"
-                      : `Baixando o modelo de ditado (só na primeira vez, 670 MB): ${Math.round(dictation.progress)}%`}
-                  </p>
-                )}
-                {dictation.phase === "recording" && (
-                  <p
-                    role="status"
-                    className="mx-auto mt-1.5 flex max-w-3xl items-center gap-1.5 px-1 text-xs text-red-200"
-                  >
-                    <span className="h-2 w-2 animate-pulse rounded-full bg-red-400" />
-                    {dictationSendMode === "silence"
-                      ? `Ouvindo… quando você parar de falar por ${DICTATION_SILENCE_SECONDS} segundos, o pedido é enviado sozinho.`
-                      : "Ouvindo… o texto aparece na caixa enquanto você fala. Clique no quadrado para terminar."}
-                  </p>
-                )}
-                {dictation.error && (
-                  <p role="alert" className="mx-auto mt-1.5 max-w-3xl px-1 text-xs text-red-300">
-                    {dictation.error}
-                  </p>
-                )}
-                {attachmentDraft.error && (
-                  <p role="alert" className="mx-auto mt-1.5 max-w-3xl px-1 text-xs text-red-300">
-                    {attachmentDraft.error}
-                  </p>
-                )}
+                {inputStatus}
                 {(detailed || !(isFinished && !sandbox)) && (
                   <p className="mx-auto mt-1.5 max-w-3xl px-1 text-xs text-zinc-400">
                     {publishing
@@ -1855,9 +1899,7 @@ export function JobWorkspacePage({
                             ? "Enviar inicia outra simulação. Para trabalhar nos arquivos, selecione Agentes reais."
                             : "Enviar inicia um novo pedido nesta conversa. Use Shift + Enter para quebrar a linha."
                           : isPreStart
-                            ? isOnboardingDraft
-                              ? "Preencha o formulário acima e clique em Iniciar Onboarding."
-                              : "Confirme a tarefa e a pasta acima para iniciar."
+                            ? "Preencha o formulário acima e clique em Iniciar Onboarding."
                             : isAwaitingApproval
                               ? "Para mudar o resultado, descreva o ajuste acima e clique em Solicitar ajustes."
                               : "A nota fica no histórico e não inicia outro pedido."}

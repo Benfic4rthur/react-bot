@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -9,6 +9,7 @@ import {
   type GitHubConnectorRepository,
   type GitHubConnectorStatus,
 } from "@openbot/contracts/ipc";
+import { splitJobMessageAttachments } from "@openbot/contracts/ipc-jobs";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { type JobStageExecutor, LocalSandboxStageExecutor } from "../../backend/jobs/job-executor";
@@ -262,6 +263,50 @@ describe("TunaBot UI — projetos, configuração dos agentes, bloqueio de indis
         expect(screen.getByRole("region", { name: "sample-glint" })).toBeInTheDocument();
         expect(screen.getByRole("region", { name: "sample-natcont" })).toBeInTheDocument();
       });
+    } finally {
+      await service.dispose();
+    }
+  });
+
+  it("recebe tarefa e anexos em um só campo antes de iniciar e guarda o texto ao sair da tela", async () => {
+    const sample = createSampleFolder("sample-intake");
+    const { api, providersApi, githubApi, service } = createTestApi([sample]);
+
+    try {
+      render(<App api={api} providersApi={providersApi} githubApi={githubApi} />);
+      fireEvent.click(await findNewJobButton());
+      await intakeHeading();
+      expect(screen.queryByRole("textbox", { name: "Mensagem" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Enviar mensagem" })).toBeNull();
+
+      fireEvent.change(taskInput(), { target: { value: "Ler a planilha de vendas" } });
+      fireEvent.click(pickFolderButton());
+      await selectedFolderText("sample-intake");
+      expect(taskInput()).toHaveValue("Ler a planilha de vendas");
+
+      const jobId = service.listJobs()[0]?.id ?? "";
+      fireEvent.click(screen.getByRole("button", { name: "Projetos" }));
+      const [savedJob] = await screen.findAllByText(service.getJob(jobId).job.title);
+      if (!savedJob) throw new Error("Trabalho não encontrado");
+      fireEvent.click(savedJob);
+      await intakeHeading();
+      expect(taskInput()).toHaveValue("Ler a planilha de vendas");
+
+      fireEvent.change(screen.getByLabelText("Escolher arquivos para anexar"), {
+        target: { files: [new File(["a;b"], "vendas.csv", { type: "text/csv" })] },
+      });
+      await screen.findByText("vendas.csv");
+      fireEvent.click(confirmStartButton());
+      await screen.findByRole("region", { name: "Aprovação do plano" });
+
+      const { job } = service.getJob(jobId);
+      expect(job.title).toBe("Ler a planilha de vendas");
+      const [path] = splitJobMessageAttachments(job.taskDescription).attachmentPaths;
+      expect(readFileSync(path ?? "", "utf8")).toBe("a;b");
+      expect(screen.getByRole("textbox", { name: "Mensagem" })).toHaveValue("");
+
+      service.deleteJob(jobId);
+      expect(existsSync(path ?? "")).toBe(false);
     } finally {
       await service.dispose();
     }

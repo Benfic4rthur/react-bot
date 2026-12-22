@@ -6,6 +6,14 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.93.4] - 2026-12-22
+
+### Changed
+
+- **Um campo só antes de iniciar:** a tela de um trabalho novo tinha dois lugares para descrever a tarefa, e o texto do chat substituía o do formulário. Agora só existe o campo 1, com anexos e ditado por voz. O chat aparece depois do início.
+- O texto da tarefa continua no campo ao sair da tela e voltar, enquanto o TunaBot estiver aberto.
+- Antes do início, o ditado nunca começa o trabalho sozinho: só o botão de confirmar inicia.
+
 ## [0.93.3] - 2026-12-21
 
 ### Fixed

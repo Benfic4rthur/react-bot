@@ -6,6 +6,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.93.4",
+    date: "22/12/2026",
+    items: [
+      "Trabalho novo tem um campo só para descrever a tarefa, com anexos e ditado por voz. O chat aparece depois do início.",
+      "O texto da tarefa não se perde mais quando você sai da tela e volta.",
+    ],
+  },
+  {
     version: "0.93.3",
     date: "21/12/2026",
     items: [

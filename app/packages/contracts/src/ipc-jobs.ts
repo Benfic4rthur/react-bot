@@ -559,6 +559,7 @@ export interface ConfirmJobStartInput {
   saveAsProjectDefault?: boolean;
   githubRepoFullName?: string | null;
   githubRepoPrivate?: boolean | null;
+  attachments?: JobMessageAttachment[] | undefined;
 }
 
 export interface ApproveJobPlanInput {
@@ -962,6 +963,7 @@ function optionalNullableBoolean(value: unknown, label: string): boolean | null 
 
 export function parseConfirmJobStartInput(value: unknown): ConfirmJobStartInput {
   const record = requireRecord(value, "ConfirmJobStartInput");
+  const attachments = parseJobMessageAttachments(record.attachments);
   if (record.saveAsProjectDefault !== undefined && typeof record.saveAsProjectDefault !== "boolean") {
     throw new Error("Expected boolean saveAsProjectDefault.");
   }
@@ -978,6 +980,7 @@ export function parseConfirmJobStartInput(value: unknown): ConfirmJobStartInput 
     saveAsProjectDefault: record.saveAsProjectDefault,
     githubRepoFullName: optionalNullableRepoName(record.githubRepoFullName, "githubRepoFullName"),
     githubRepoPrivate: optionalNullableBoolean(record.githubRepoPrivate, "githubRepoPrivate"),
+    ...(attachments.length > 0 ? { attachments } : {}),
   };
 }
 

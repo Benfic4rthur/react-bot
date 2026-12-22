@@ -73,7 +73,7 @@ bun run react:dev
 ## 3. Como usar
 1. Na tela inicial, clique em **Novo trabalho**.
 2. O coordenador **GPT** abre a conversa perguntando o que precisa ser feito e em qual pasta local trabalhar.
-3. Digite a tarefa (no campo de alinhamento ou no chat) e clique em **Escolher pasta do sistema** para selecionar a pasta local via diálogo nativo do Windows.
+3. Descreva a tarefa no campo 1, digitando ou ditando, anexe arquivos se precisar e clique em **Escolher pasta do sistema** para selecionar a pasta local via diálogo nativo do Windows.
 4. O fluxo permanece pausado até você clicar em **Confirmar tarefa e pasta para iniciar**.
 5. Acompanhe todas as etapas na linha do tempo única (mensagens, decisões, ações dos agentes, arquivos alterados, testes e revisão de regressões do Antigravity).
 6. Se fechar o aplicativo no meio do trabalho, ao reabrir clique em **Retomar de onde parou** para continuar exatamente da etapa interrompida.

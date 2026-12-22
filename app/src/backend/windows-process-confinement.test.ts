@@ -483,7 +483,7 @@ describe.runIf(process.platform === "win32")("Installed agents inside the isolat
     "starts Claude Code",
     async () => {
       configureWindowsConfinement({ base: join(temporaryFolder(), "tunabot-isolado") });
-      const home = prepareWindowsConfinedClaudeConfig(join(homedir(), ".claude"));
+      const home = prepareWindowsConfinedClaudeConfig(join(temporaryFolder(), ".claude"));
       const { target, work } = isolatedAgent(claude ?? "", ["auth", "status"], home, { CLAUDE_CONFIG_DIR: home.root });
       const status = JSON.parse(await run(target, work, [0, 1]));
       expect(status).toMatchObject({ loggedIn: false, configDirectory: home.root });

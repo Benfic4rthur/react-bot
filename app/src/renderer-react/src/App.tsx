@@ -822,8 +822,10 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
                       roleModelConfigs: input.roleModelConfigs,
                       githubRepoFullName: input.githubRepoFullName,
                       githubRepoPrivate: input.githubRepoPrivate,
+                      ...(input.attachments ? { attachments: input.attachments } : {}),
                     }),
                   (detail) => {
+                    input.onStarted();
                     setActiveJob(detail);
                     void loadWorkspace();
                   },

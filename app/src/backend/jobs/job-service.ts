@@ -992,9 +992,11 @@ export class JobService {
 
     const jobKind: JobKind = input.jobKind ?? job.jobKind;
     if (jobKind === "onboarding") throw new Error("Use o formulário de Onboarding para iniciar este trabalho.");
-    const finalTask = (input.taskDescription ?? job.draftTask).trim();
-    const isIdleMaintenance = jobKind === "maintenance" && finalTask.length === 0;
-    if (!finalTask && !isIdleMaintenance) {
+    const typedTask = (input.taskDescription ?? job.draftTask).trim();
+    const attachments = input.attachments ?? [];
+    const hasTask = typedTask.length > 0 || attachments.length > 0;
+    const isIdleMaintenance = jobKind === "maintenance" && !hasTask;
+    if (!hasTask && !isIdleMaintenance) {
       throw new Error("Descreva o que precisa ser feito antes de confirmar e iniciar o trabalho.");
     }
     const candidateFolder = (input.folderPath ?? job.draftFolderPath ?? "").trim();
@@ -1025,6 +1027,13 @@ export class JobService {
     const now = this.#now();
     const customTitle = input.title?.trim() ?? "";
     const coordinatorId = roleAssignments.plan;
+    const attachmentPaths =
+      attachments.length === 0
+        ? []
+        : jobKind === "task"
+          ? saveJobAttachments(canonicalFolder, attachments, new Date(now))
+          : saveAttachmentsIn(this.attachmentFolderFor(job.id), attachments, new Date(now));
+    const finalTask = withAttachmentList(typedTask, attachmentPaths);
 
     this.db.transaction(() => {
       let project = this.db.upsertProjectByFolder(canonicalFolder, now);
@@ -1044,7 +1053,9 @@ export class JobService {
       if (input.saveAsProjectDefault) {
         project = this.db.setProjectAgentConfig(project.id, roleAssignments, roleModelConfigs, now) ?? project;
       }
-      const nextTitle = customTitle || (isIdleMaintenance ? `Manutenção ${project.name}` : deriveJobTitle(finalTask));
+      const nextTitle =
+        customTitle ||
+        (isIdleMaintenance ? `Manutenção ${project.name}` : deriveJobTitle(typedTask || (attachments[0]?.name ?? "")));
 
       this.db.updateJob(job.id, {
         projectId: project.id,
@@ -1472,10 +1483,11 @@ export class JobService {
       const repo = job.projectPath;
       for (const branch of branches) void this.#dropCleanWorktree(repo, branch);
     }
-    const attachmentPaths = this.db
-      .listTimelineEvents(jobId)
-      .filter((event) => event.kind === "user_message")
-      .flatMap((event) => splitJobMessageAttachments(event.body).attachmentPaths);
+    const attachmentPaths = this.db.listTimelineEvents(jobId).flatMap((event) => {
+      if (event.kind === "user_message") return splitJobMessageAttachments(event.body).attachmentPaths;
+      const { task } = event.metadata;
+      return typeof task === "string" ? splitJobMessageAttachments(task).attachmentPaths : [];
+    });
     this.db.deleteJob(jobId);
     const folder = job?.projectPath ?? job?.draftFolderPath;
     if (folder) deleteJobAttachments(folder, attachmentPaths);
