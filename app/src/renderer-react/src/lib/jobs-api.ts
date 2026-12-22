@@ -12,6 +12,7 @@ import type {
   ConfirmJobStartInput,
   CreateJobInput,
   DecideJobApprovalInput,
+  JobArchive,
   JobDeliverableStatus,
   JobDetail,
   JobFilePreview,
@@ -35,6 +36,7 @@ import type {
   ReaderVoice,
   RenameJobInput,
   SendJobMessageInput,
+  SetArchivedInput,
   SetJobExecutionModeInput,
   SetJobFolderInput,
   SetJobGitHubRepoInput,
@@ -120,6 +122,9 @@ export interface JobsApi {
   cancelPhonePairing?(): Promise<RemoteControlState>;
   removePhone?(id: string): Promise<RemoteControlState>;
   setRemoteKeepAwake?(enabled: boolean): Promise<RemoteControlState>;
+  setRemoteCommands?(enabled: boolean): Promise<RemoteControlState>;
+  setRemoteQuotaKey?(key: string): Promise<RemoteControlState>;
+  setArchived?(input: SetArchivedInput): Promise<JobArchive>;
   onRemoteControlEvent?(listener: (state: RemoteControlState) => void): () => void;
   onEvent(listener: (event: JobPushEvent) => void): () => void;
   onUpdateEvent?(listener: (state: TunaBotUpdateState) => void): () => void;

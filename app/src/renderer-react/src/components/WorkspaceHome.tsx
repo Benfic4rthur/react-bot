@@ -1,9 +1,11 @@
 import type {
+  JobArchive,
   JobProjectSummary,
   JobProviderAvailability,
   JobRoleAssignments,
   JobRoleModelConfigs,
   JobSummary,
+  SetArchivedInput,
   TunaBotUpdateState,
 } from "@openbot/contracts/ipc-jobs";
 import { actorForStage, PIPELINE_STAGES } from "@openbot/contracts/job-view";
@@ -25,7 +27,7 @@ import {
   Trash2,
   Wrench,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { GitHubConnectorRepository, GitHubConnectorStatus } from "../lib/github-api";
 import {
   type CoreProviderId,
@@ -44,6 +46,8 @@ import { RenameJobDialog } from "./RenameJobDialog";
 import { UpdateHeaderControl } from "./UpdateHeaderControl";
 
 interface WorkspaceHomeProps {
+  archive: JobArchive | undefined;
+  onSetArchived: (input: SetArchivedInput, onSaved?: () => void) => void;
   projects: JobProjectSummary[];
   jobs: JobSummary[];
   providers: ProviderQuotaSummary[];
@@ -103,6 +107,8 @@ export function WorkspaceHome({
   onInstallUpdate,
   onSetProjectGitHubRepo,
   onSetProjectAgentConfig,
+  archive,
+  onSetArchived,
   onRefreshGitHubRepos,
   onRefresh,
 }: WorkspaceHomeProps) {
@@ -115,12 +121,18 @@ export function WorkspaceHome({
   const [pendingDeleteProject, setPendingDeleteProject] = useState<JobProjectSummary | null>(null);
   const [showProjectAgents, setShowProjectAgents] = useState(false);
   const [quotaExpanded, setQuotaExpanded] = useState(() => readStoredBoolean(QUOTA_EXPANDED_STORAGE_KEY, false));
-  const [archivedJobIds, setArchivedJobIds] = useState<ReadonlySet<string>>(() =>
-    readStoredStringSet(ARCHIVED_JOBS_STORAGE_KEY),
-  );
-  const [archivedProjectIds, setArchivedProjectIds] = useState<ReadonlySet<string>>(() =>
-    readStoredStringSet(ARCHIVED_PROJECTS_STORAGE_KEY),
-  );
+  const archivedJobIds = useMemo<ReadonlySet<string>>(() => new Set(archive?.jobs), [archive]);
+  const archivedProjectIds = useMemo<ReadonlySet<string>>(() => new Set(archive?.projects), [archive]);
+
+  useEffect(() => {
+    for (const [kind, key] of [
+      ["project", ARCHIVED_PROJECTS_STORAGE_KEY],
+      ["job", ARCHIVED_JOBS_STORAGE_KEY],
+    ] as const) {
+      const ids = [...readStoredStringSet(key)];
+      if (ids.length > 0) onSetArchived({ kind, ids, archived: true }, () => window.localStorage.removeItem(key));
+    }
+  }, [onSetArchived]);
 
   function toggleQuotaExpanded() {
     setQuotaExpanded((current) => {
@@ -130,37 +142,12 @@ export function WorkspaceHome({
   }
 
   function setJobArchived(jobId: string, archived: boolean) {
-    setArchivedJobIds((current) => {
-      const next = new Set(current);
-      if (archived) next.add(jobId);
-      else next.delete(jobId);
-      writeStoredStringSet(ARCHIVED_JOBS_STORAGE_KEY, next);
-      return next;
-    });
+    onSetArchived({ kind: "job", ids: [jobId], archived });
   }
 
   function setProjectArchived(projectId: string, archived: boolean) {
-    setArchivedProjectIds((current) => {
-      const next = new Set(current);
-      if (archived) next.add(projectId);
-      else next.delete(projectId);
-      writeStoredStringSet(ARCHIVED_PROJECTS_STORAGE_KEY, next);
-      return next;
-    });
-    if (archived) {
-      const projectJobIds = jobs.filter((job) => job.projectId === projectId).map((job) => job.id);
-      if (projectJobIds.length > 0) {
-        setArchivedJobIds((current) => {
-          const next = new Set(current);
-          for (const id of projectJobIds) next.add(id);
-          writeStoredStringSet(ARCHIVED_JOBS_STORAGE_KEY, next);
-          return next;
-        });
-      }
-      if (selectedProjectId === projectId) {
-        onSelectProject(null);
-      }
-    }
+    onSetArchived({ kind: "project", ids: [projectId], archived });
+    if (archived && selectedProjectId === projectId) onSelectProject(null);
   }
 
   useEffect(() => {
@@ -1073,7 +1060,6 @@ export function WorkspaceHome({
         onConfirm={(projectId) => {
           setPendingDeleteProject(null);
           onDeleteProject(projectId, () => {
-            setProjectArchived(projectId, false);
             if (selectedProjectId === projectId) onSelectProject(null);
           });
         }}

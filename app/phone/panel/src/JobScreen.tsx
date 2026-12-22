@@ -1,17 +1,20 @@
 import type { PhoneJobView, PhoneMessage } from "@openbot/contracts/phone-link";
 import { useState } from "react";
 import { MarkdownMessage } from "../../../src/renderer-react/src/components/MarkdownMessage";
-import type { LinkView } from "./link";
+import { Commands } from "./Commands";
+import type { LinkView, PhoneLink } from "./link";
 import { AwayNotice, clock, duration, LinkState, Meter, TONES, useNow } from "./parts";
 
 const LONG_MESSAGE = 700;
 
 export function JobScreen({
+  link,
   view,
   jobId,
   onBack,
   onRetry,
 }: {
+  link: PhoneLink;
   view: LinkView;
   jobId: string;
   onBack: () => void;
@@ -41,6 +44,7 @@ export function JobScreen({
         <AwayNotice view={view} onRetry={onRetry} />
         {missing && <p className="py-16 text-center text-sm text-zinc-500">Este trabalho não existe mais.</p>}
         {job && <JobCard job={job} />}
+        {job && <Commands key={job.id} link={link} view={view} job={job} />}
         {job && job.tasks.length > 0 && <Tasks tasks={job.tasks} />}
         {open?.messages && <Talk messages={open.messages} />}
         {!job && !missing && view.status !== "away" && view.status !== "offline" && (
@@ -107,13 +111,19 @@ function JobCard({ job }: { job: PhoneJobView }) {
               Plano: etapa {job.roadmap.number} de {job.roadmap.total}, {job.roadmap.title}
             </span>
           )}
-          {job.changedFiles > 0 && <span>{job.changedFiles} arquivos mudados</span>}
+          {job.changedFiles > 0 && (
+            <span>{job.changedFiles === 1 ? "1 arquivo mudado" : `${job.changedFiles} arquivos mudados`}</span>
+          )}
           {job.tests.passed > 0 && (
             <span className="text-emerald-300/80">
               {job.tests.passed === 1 ? "1 teste passou" : `${job.tests.passed} testes passaram`}
             </span>
           )}
-          {job.tests.failed > 0 && <span className="text-rose-300">{job.tests.failed} testes falharam</span>}
+          {job.tests.failed > 0 && (
+            <span className="text-rose-300">
+              {job.tests.failed === 1 ? "1 teste falhou" : `${job.tests.failed} testes falharam`}
+            </span>
+          )}
         </p>
       )}
     </section>

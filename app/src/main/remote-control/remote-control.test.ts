@@ -1,14 +1,17 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   hashToken,
   helloFrame,
   type PairingCode,
+  type PhoneAction,
   type PhoneJobCard,
+  type PhoneJobView,
   type PhoneRequest,
   randomBytes,
   readPairingLink,
+  readPhoneAction,
   readPhoneFrame,
   readPushSubscription,
   readRecord,
@@ -24,6 +27,7 @@ import {
 } from "@openbot/contracts/phone-link-crypto";
 import { type DynamicRecord, isDynamicRecord, isString, isValueArray } from "@openbot/contracts/runtime-values";
 import { afterEach, describe, expect, it } from "vitest";
+import { billedRequests, readCloudflareUsage } from "./cloudflare-quota";
 import { RemoteControl, type RemoteSocketEvents } from "./remote-control-service";
 import {
   createRemoteControlStore,
@@ -44,6 +48,24 @@ const CARD: PhoneJobCard = {
   updatedAt: "2026-12-22T12:00:00.000Z",
 };
 
+const VIEW: PhoneJobView = {
+  ...CARD,
+  agent: null,
+  stageLabel: null,
+  whole: null,
+  stage: null,
+  startedAt: null,
+  steps: [],
+  tasks: [],
+  action: null,
+  summary: null,
+  waitingFor: null,
+  retryAt: null,
+  roadmap: null,
+  changedFiles: 0,
+  tests: { passed: 0, failed: 0 },
+};
+
 const SUBSCRIPTION = {
   endpoint: "https://web.push.apple.com/abc",
   p256dh: "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
@@ -55,6 +77,7 @@ class Bench {
   readonly sent: DynamicRecord[] = [];
   readonly added: string[] = [];
   readonly pushed: { phone: string; text: string }[] = [];
+  readonly acted: PhoneAction[] = [];
   events: RemoteSocketEvents | null = null;
   readonly remote = new RemoteControl({
     panelUrl: "https://painel.example",
@@ -67,9 +90,18 @@ class Bench {
     },
     jobs: {
       cards: () => [CARD],
-      job: () => {
-        throw new Error("missing");
+      job: (jobId) => {
+        if (jobId !== CARD.id) throw new Error("missing");
+        return { view: VIEW, messages: [] };
       },
+    },
+    act: async (action) => {
+      this.acted.push(action);
+      if (action.type === "resume") throw new Error("Sem franquia.");
+    },
+    readUsage: async (key) => {
+      if (key !== "boa") throw new Error("O Cloudflare recusou esta chave.");
+      return 1_234;
     },
     connect: (_url, _protocols, events) => {
       this.events = events;
@@ -147,6 +179,7 @@ async function openPhone(target: Bench, id: string, key: string) {
   if (frame?.type !== "hello") throw new Error("Missing hello.");
   const session = await PhoneSession.open("phone", key, nonce, frame.nonce);
   return {
+    session,
     ask: async (request: PhoneRequest) => {
       const sealed = await session.seal(request);
       target.from("phone", id, sealed);
@@ -239,6 +272,100 @@ describe("RemoteControl", () => {
   });
 });
 
+describe("commands from the phone", () => {
+  it("sends the job again when the phone opens it a second time", async () => {
+    const target = bench();
+    const { id, key } = await pair(target);
+    const phone = await openPhone(target, id, key);
+    const sent = () => target.sent.filter((entry) => entry.t === "to" && entry.id === id).length;
+    await phone.ask({ k: "watch", jobId: CARD.id });
+    await expect.poll(sent).toBe(4);
+    await phone.ask({ k: "watch", jobId: null });
+    await phone.ask({ k: "watch", jobId: CARD.id });
+    await expect.poll(sent).toBe(6);
+  });
+
+  it("runs each command once and only while they are allowed", async () => {
+    const target = bench();
+    const { id, key } = await pair(target);
+    const phone = await openPhone(target, id, key);
+    const results: DynamicRecord[] = [];
+    let readUntil = 0;
+    const collect = async () => {
+      for (; readUntil < target.sent.length; readUntil += 1) {
+        const message = target.sent[readUntil];
+        const frame = message?.t === "to" && isString(message.data) ? readPhoneFrame(message.data) : null;
+        if (message?.id !== id || frame?.type !== "sealed") continue;
+        const update = await phone.session.open(frame.count, frame.body);
+        if (update?.k === "done") results.push(update);
+      }
+      return results;
+    };
+    const pause: PhoneRequest = { k: "act", id: "a1", action: { type: "pause", jobId: "job-1" } };
+    await phone.ask(pause);
+    await phone.ask(pause);
+    await expect.poll(async () => (await collect()).length).toBe(2);
+    expect(target.acted).toEqual([{ type: "pause", jobId: "job-1" }]);
+    await phone.ask({ k: "act", id: "a2", action: { type: "resume", jobId: "job-1" } });
+    await expect.poll(async () => (await collect()).at(-1)).toEqual({ k: "done", id: "a2", problem: "Sem franquia." });
+    target.remote.setCommands(false);
+    await phone.ask({ k: "act", id: "a3", action: { type: "pause", jobId: "job-1" } });
+    await expect.poll(async () => String((await collect()).at(-1)?.problem)).toContain("desligados");
+    expect(target.acted).toHaveLength(2);
+  });
+
+  it("refuses malformed commands", () => {
+    const write = { type: "write", jobId: "a", mode: "plan", seen: null, text: "oi" };
+    expect(readPhoneAction(write)).toEqual(write);
+    for (const wrong of [
+      { ...write, text: "  " },
+      { ...write, text: "x".repeat(8_001) },
+      { ...write, mode: "delete" },
+      { type: "delete", jobId: "a" },
+      { type: "approve", jobId: "a", seen: null, publish: true },
+      { type: "approve", jobId: "a", seen: "b" },
+      { type: "pause", jobId: "" },
+    ])
+      expect(readPhoneAction(wrong)).toBeNull();
+  });
+});
+
+describe("daily quota of the panel", () => {
+  it("shows the usage only where a valid key was saved", async () => {
+    const target = bench();
+    expect(target.remote.state().quota).toBeNull();
+    await expect(target.remote.setQuotaKey("ruim")).rejects.toThrow("recusou");
+    expect(target.saved.quotaKey).toBeNull();
+    expect((await target.remote.setQuotaKey(" boa ")).quota).toMatchObject({ used: 1_234, limit: 100_000 });
+    expect(JSON.stringify(target.remote.state())).not.toContain("boa");
+    expect((await target.remote.setQuotaKey("")).quota).toBeNull();
+  });
+
+  it("adds pages and phone messages the way Cloudflare charges them", async () => {
+    expect(billedRequests(100, 2_100)).toBe(200);
+    expect(billedRequests(500, 40)).toBe(500);
+    const answers = [
+      { result: [{ id: "conta" }] },
+      {
+        data: {
+          viewer: {
+            accounts: [
+              { pages: [{ sum: { requests: 60 } }, { sum: { requests: 40 } }], rooms: [{ sum: { requests: 2_100 } }] },
+            ],
+          },
+        },
+      },
+    ];
+    expect(await readCloudflareUsage(async () => Response.json(answers.shift()), "boa", Date.now())).toBe(200);
+    const refused = async () => new Response("{}", { status: 403 });
+    await expect(readCloudflareUsage(refused, "ruim", Date.now())).rejects.toThrow("recusou");
+    const noPermission = [{ result: [{ id: "conta" }] }, { data: null, errors: [{ message: "authz" }] }];
+    await expect(
+      readCloudflareUsage(async () => Response.json(noPermission.shift()), "outra", Date.now()),
+    ).rejects.toThrow("Account Analytics");
+  });
+});
+
 describe("several phones", () => {
   it("removes one phone without touching the other and drops a cancelled code", async () => {
     const target = bench();
@@ -275,6 +402,9 @@ describe("saved phones", () => {
       const phone: SavedPhone = { id: "a", name: "iPhone", key: "k", pairedAt: "x", lastSeenAt: null, push: null };
       createRemoteControlStore(file, () => cipher).write({ ...freshRemoteControl(), phones: [phone] });
       expect(createRemoteControlStore(file, () => cipher).read().phones).toEqual([phone]);
+      const { commands: _commands, ...older } = { ...freshRemoteControl(), phones: [phone] };
+      writeFileSync(file, JSON.stringify(older));
+      expect(createRemoteControlStore(file, () => cipher).read().commands).toBe(false);
       const broken = {
         ...cipher,
         decrypt: () => {

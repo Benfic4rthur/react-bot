@@ -1,0 +1,136 @@
+import type { JobDetail } from "@openbot/contracts/ipc-jobs";
+import type { PhoneAction, PhoneApproval, PhoneJobControls, PhoneWriteMode } from "@openbot/contracts/phone-link";
+import type { JobService } from "./job-service";
+
+const CHANGED = "Isto mudou depois que você abriu. Confira de novo antes de confirmar.";
+
+export function phoneControls(detail: JobDetail): PhoneJobControls {
+  const { job, work } = detail;
+  const roadmap = work?.roadmap ?? null;
+  const finished = job.status === "approved" || job.status === "completed";
+  const publishing = job.githubPublishStatus === "publishing";
+  const stopped = job.status === "paused_interrupted" || job.status === "failed";
+  const canContinue =
+    finished &&
+    !publishing &&
+    !work?.flow &&
+    job.jobKind !== "onboarding" &&
+    roadmap?.current != null &&
+    roadmap.activeJobId === null &&
+    (job.jobKind !== "task" || roadmap.lastJobId === job.id);
+  return {
+    approval: approval(detail),
+    write: writeMode(detail),
+    pause: job.status === "running" ? (detail.safePauseRequested ? "asked" : "ready") : null,
+    resume: stopped ? (detail.quotaWait ? "Tentar agora" : "Retomar trabalho") : null,
+    nextStage: canContinue ? `Continuar para a etapa ${(roadmap.current ?? 0) + 1}` : null,
+    sendAgain: job.status === "approved" && job.githubPublishStatus === "failed",
+  };
+}
+
+function writeMode({ job }: JobDetail): PhoneWriteMode | null {
+  if (job.jobKind === "onboarding" || job.githubPublishStatus === "publishing") return null;
+  if (job.status === "awaiting_plan_approval") return "plan";
+  if (job.status === "awaiting_approval") return "adjust";
+  if (job.status === "running") return "question";
+  if (job.status === "paused_interrupted" || job.status === "failed") return "note";
+  if (job.status === "completed" || (job.status === "approved" && job.jobKind !== "task")) return "request";
+  return null;
+}
+
+function approval(detail: JobDetail): PhoneApproval | null {
+  const { job, work } = detail;
+  if (job.status === "awaiting_plan_approval") {
+    const plan = detail.timeline.findLast((event) => event.metadata.planProposal === true);
+    if (!plan) return null;
+    return {
+      kind: "plan",
+      id: plan.id,
+      choices: [
+        {
+          label: "Aprovar plano e começar",
+          warning: "Os agentes começam a trabalhar nos arquivos do projeto.",
+          publish: false,
+        },
+      ],
+    };
+  }
+  const pending = detail.approvals.find((entry) => entry.status === "pending");
+  if (job.status !== "awaiting_approval" || !pending) return null;
+  const policy = work?.policy;
+  const roadmap = work?.roadmap;
+  const canPublish = Boolean(
+    job.githubRepoFullName && (job.jobKind !== "maintenance" || policy) && policy?.strategy !== "local_only",
+  );
+  const stage = roadmap?.activeJobId === job.id && roadmap.current !== null ? roadmap.current + 1 : 0;
+  const usesBranch = policy?.strategy === "branch_push" || policy?.strategy === "branch_pr";
+  const callsNext = stage > 0 && stage < (roadmap?.stages.length ?? 0) && !usesBranch;
+  const choices: PhoneApproval["choices"] = [];
+  if (canPublish)
+    choices.push({
+      label: callsNext ? `Aprovar, subir no GitHub e ir para a etapa ${stage + 1}` : "Aprovar e subir no GitHub",
+      warning: `O resultado será enviado para ${job.githubRepoFullName}.${callsNext ? " A próxima etapa começa sozinha depois do envio." : ""}`,
+      publish: true,
+    });
+  if (!canPublish || stage === 0)
+    choices.push({
+      label: canPublish ? "Aprovar só no computador" : "Aprovar resultado",
+      warning: "O resultado fica no computador e não vai para o GitHub.",
+      publish: false,
+    });
+  return { kind: "delivery", id: pending.id, choices };
+}
+
+export async function runPhoneAction(jobs: JobService, action: PhoneAction): Promise<void> {
+  const { jobId } = action;
+  const detail = jobs.getJob(jobId);
+  const { job } = detail;
+  const controls = phoneControls(detail);
+  switch (action.type) {
+    case "approve": {
+      const { approval: open } = controls;
+      if (open?.id !== action.seen || !open.choices.some((choice) => choice.publish === action.publish))
+        throw new Error(CHANGED);
+      if (open.kind === "plan") jobs.approveJobPlan({ jobId });
+      else
+        jobs.decideApproval({
+          jobId,
+          approved: true,
+          publishToGitHub: action.publish,
+          ...(action.publish
+            ? { githubRepoFullName: job.githubRepoFullName, githubRepoPrivate: job.githubRepoPrivate }
+            : {}),
+        });
+      return;
+    }
+    case "write":
+      if (controls.write !== action.mode || (controls.approval?.id ?? null) !== action.seen) throw new Error(CHANGED);
+      if (action.mode === "adjust") jobs.decideApproval({ jobId, approved: false, note: action.text });
+      else jobs.sendMessage({ jobId, text: action.text });
+      return;
+    case "pause":
+      jobs.requestSafePause(jobId);
+      return;
+    case "keep-going":
+      jobs.cancelSafePause(jobId);
+      return;
+    case "resume":
+      await jobs.resumeAnalysisOrJob(jobId);
+      return;
+    case "next-stage":
+      if (!controls.nextStage) throw new Error(CHANGED);
+      await jobs.continueRoadmap(jobId);
+      return;
+    case "send-again":
+      jobs.retryTaskPublish(jobId);
+      return;
+    case "archive-job":
+    case "restore-job":
+      jobs.setArchived({ kind: "job", ids: [jobId], archived: action.type === "archive-job" });
+      return;
+    default:
+      if (!job.projectId) throw new Error("Este trabalho não tem um projeto.");
+      jobs.setArchived({ kind: "project", ids: [job.projectId], archived: action.type === "archive-project" });
+      if (action.type === "restore-project") jobs.setArchived({ kind: "job", ids: [jobId], archived: false });
+  }
+}

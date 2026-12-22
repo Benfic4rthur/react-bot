@@ -398,6 +398,7 @@ import {
 import { decodeHostReleaseStatusFromMain } from "./host-release-decoding";
 import {
   decodeAuditEligibility,
+  decodeJobArchive,
   decodeJobBoolean,
   decodeJobDeliverableStatus,
   decodeJobDetail,
@@ -2126,6 +2127,9 @@ const openbotApi: OpenBotDesktopApi = {
     cancelPhonePairing: decodeRemoteControlState,
     removePhone: decodeRemoteControlState,
     setRemoteKeepAwake: decodeRemoteControlState,
+    setRemoteCommands: decodeRemoteControlState,
+    setRemoteQuotaKey: decodeRemoteControlState,
+    setArchived: decodeJobArchive,
     event: decodeJobPushEvent,
     updateEvent: decodeTunaBotUpdateState,
     remoteControlEvent: decodeRemoteControlState,

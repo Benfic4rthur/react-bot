@@ -1,11 +1,14 @@
 import type { AgentProviderId } from "@openbot/contracts/agent-providers";
-import type { AgentReasoningEffort } from "@openbot/contracts/ipc";
+import { AGENT_REASONING_EFFORTS, type AgentReasoningEffort } from "@openbot/contracts/ipc";
 import {
   JOB_WORKFLOW_ROLES,
   type JobRoleAssignments,
   type JobRoleModelConfig,
   type JobRoleModelConfigs,
+  type JobSummary,
+  type JobTimelineEvent,
 } from "@openbot/contracts/ipc-jobs";
+import { type DynamicRecord, isDynamicRecord } from "@openbot/contracts/runtime-values";
 
 function setEffort(
   config: JobRoleModelConfig,
@@ -51,6 +54,35 @@ export function raisedEffort(
     ...setEffort(config, assignedId, providerId, next),
     chosenEfforts: { ...config.chosenEfforts, [providerId]: config.chosenEfforts?.[providerId] ?? previous },
   };
+}
+
+export function forgottenReviewRaise(
+  job: JobSummary,
+  timeline: readonly JobTimelineEvent[],
+): { config: JobRoleModelConfig; returned: boolean } | null {
+  const { review } = job.roleModelConfigs;
+  const reviewer = job.roleAssignments.review;
+  if (review.chosenEfforts) return null;
+  const index = timeline.findLastIndex((event) => raiseOf(event)?.applied === true);
+  const event = timeline[index];
+  const raise = event ? raiseOf(event) : null;
+  if (!raise || raise.reviewerProviderId !== reviewer || raise.nextEffort !== review.reasoningEffort) return null;
+  const later = timeline.slice(index + 1);
+  const edited = later.some((entry) => {
+    const configs = entry.metadata.roleModelConfigs;
+    const saved = isDynamicRecord(configs) ? configs.review : null;
+    return isDynamicRecord(saved) && saved.reasoningEffort !== raise.nextEffort;
+  });
+  const chosen = AGENT_REASONING_EFFORTS.find((effort) => effort === raise.previousEffort);
+  if (edited || !chosen) return null;
+  const known = { ...review, chosenEfforts: { [reviewer]: chosen } };
+  const returned = later.some((entry) => entry.metadata.followUp === true);
+  return { config: returned ? chosenEffort(known, reviewer) : known, returned };
+}
+
+function raiseOf(event: JobTimelineEvent): DynamicRecord | null {
+  const value = event.metadata.reviewEffortEscalation;
+  return isDynamicRecord(value) ? value : null;
 }
 
 export function keepChosenEfforts(before: JobRoleModelConfigs, edited: JobRoleModelConfigs): JobRoleModelConfigs {

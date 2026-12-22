@@ -6,6 +6,16 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.100.0",
+    date: "22/12/2026",
+    items: [
+      "Pelo celular você aprova, pede ajustes, pergunta, pausa, retoma e começa a próxima etapa.",
+      "Arquive trabalhos e projetos pelo celular. A lista é a mesma do computador.",
+      "Já tinha um celular conectado? Ligue Permitir comandos pelo celular em Configurações, Remote Control.",
+      "O esforço da revisão que ficou alto por causa de uma versão antiga volta ao que você escolheu.",
+    ],
+  },
+  {
     version: "0.99.1",
     date: "22/12/2026",
     items: [

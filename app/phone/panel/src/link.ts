@@ -4,9 +4,11 @@ import {
   PHONE_LINK_PROTOCOL,
   PHONE_REPLACED_CODE,
   PHONE_REVOKED_CODE,
+  type PhoneAction,
   type PhoneJobCard,
   type PhoneJobView,
   type PhoneMessage,
+  type PhoneQuota,
   type PhoneRequest,
   type PhoneUpdate,
   randomBytes,
@@ -31,6 +33,7 @@ const HOST_SILENCE_MS = 25_000;
 const HIDDEN_GRACE_MS = 10_000;
 const FIRST_RETRY_MS = 1_000;
 const LAST_RETRY_MS = 20_000;
+const ACTION_TIMEOUT_MS = 25_000;
 
 export interface SavedLink {
   room: string;
@@ -121,6 +124,13 @@ export interface LinkView {
   job: { id: string; view: PhoneJobView | null; messages: PhoneMessage[] | null } | null;
   heardAt: number | null;
   pushTest: boolean | null;
+  commands: boolean;
+  quota: PhoneQuota | null;
+}
+
+interface WaitingAction {
+  action: PhoneAction;
+  finish: (problem: string | null) => void;
 }
 
 export class PhoneLink {
@@ -138,6 +148,7 @@ export class PhoneLink {
   #silenceTimer: number | undefined;
   #hiddenTimer: number | undefined;
   #stopped = false;
+  readonly #actions = new Map<string, WaitingAction>();
 
   constructor(saved: SavedLink) {
     this.#saved = saved;
@@ -150,6 +161,8 @@ export class PhoneLink {
       job: null,
       heardAt: null,
       pushTest: null,
+      commands: false,
+      quota: null,
     };
   }
 
@@ -186,6 +199,24 @@ export class PhoneLink {
 
   savePush(subscription: Extract<PhoneRequest, { k: "push" }>["subscription"]): void {
     this.#ask({ k: "push", subscription });
+  }
+
+  act(action: PhoneAction): Promise<string | null> {
+    if (this.#view.status !== "online") return Promise.resolve("Sem conexão com o computador. Tente de novo.");
+    return new Promise((resolve) => {
+      const id = toBase64Url(randomBytes(16));
+      const finish = (problem: string | null) => {
+        clearTimeout(timer);
+        this.#actions.delete(id);
+        resolve(problem);
+      };
+      const timer = setTimeout(
+        () => finish("O computador não confirmou. Veja como o trabalho ficou antes de tentar de novo."),
+        ACTION_TIMEOUT_MS,
+      );
+      this.#actions.set(id, { action, finish });
+      this.#ask({ k: "act", id, action });
+    });
   }
 
   testPush(): void {
@@ -322,6 +353,7 @@ export class PhoneLink {
     if (frame.type === "hello") {
       this.#session = await PhoneSession.open("phone", this.#saved.key, this.#nonce, frame.nonce);
       this.#ask({ k: "watch", jobId: this.#watching });
+      for (const [id, { action }] of this.#actions) this.#ask({ k: "act", id, action });
       return;
     }
     if (!this.#session) return;
@@ -341,7 +373,14 @@ export class PhoneLink {
         pushKey: update.pushKey,
         pushOn: update.pushOn,
         jobs: update.jobs,
+        commands: update.commands ?? false,
+        quota: update.quota ?? null,
       });
+      return;
+    }
+    if (update.k === "done") {
+      this.#set(heard);
+      this.#actions.get(update.id)?.finish(update.problem);
       return;
     }
     if (update.k === "push-result") {
@@ -366,5 +405,5 @@ function asUpdate(value: DynamicRecord): PhoneUpdate {
 }
 
 function isUpdate(value: object): value is PhoneUpdate {
-  return "k" in value && ["state", "job", "talk", "push-result", "beat"].includes(String(value.k));
+  return "k" in value && ["state", "job", "talk", "push-result", "done", "beat"].includes(String(value.k));
 }

@@ -88,6 +88,6 @@ function Connected({ saved, onForget }: { saved: SavedLink; onForget: () => void
       </main>
     );
   if (options) return <Options link={link} view={view} onClose={() => setOptions(false)} onForget={onForget} />;
-  if (jobId) return <JobScreen view={view} jobId={jobId} onBack={leave} onRetry={link.retry} />;
+  if (jobId) return <JobScreen link={link} view={view} jobId={jobId} onBack={leave} onRetry={link.retry} />;
   return <JobList view={view} onOpen={show} onOptions={() => setOptions(true)} onRetry={link.retry} />;
 }

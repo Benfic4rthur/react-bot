@@ -1,6 +1,7 @@
 import {
   JOB_DELIVERABLE_KINDS,
   JOB_FILE_PREVIEW_KINDS,
+  type JobArchive,
   type JobDeliverableStatus,
   type JobDetail,
   type JobFilePreview,
@@ -143,6 +144,12 @@ export function decodeReaderSpeechState(value: unknown): ReaderSpeechState {
     progress: typeof record.progress === "number" ? record.progress : null,
     error: isString(record.error) ? record.error : null,
   };
+}
+
+export function decodeJobArchive(value: unknown): JobArchive {
+  const record = requireRecord(value, "JobArchive");
+  if (!Array.isArray(record.jobs) || !Array.isArray(record.projects)) throw new Error("Invalid JobArchive payload.");
+  return validatedPayload<JobArchive>(value);
 }
 
 export function decodeRemoteControlState(value: unknown): RemoteControlState {

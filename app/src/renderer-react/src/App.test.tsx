@@ -44,6 +44,7 @@ function createTestApi(
 
   const api: JobsApi = {
     getWorkspace: async () => service.getWorkspace(),
+    setArchived: async (input) => service.setArchived(input),
     listJobs: async (input) => service.listJobs(input),
     getJob: async (jobId) => service.getJob(jobId),
     createJob: async (input) => service.createJob(input),

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { LinkView, PhoneLink } from "./link";
-import { LinkState } from "./parts";
+import { clock, LinkState, Meter } from "./parts";
 import { pushSupport, turnPushOff, turnPushOn } from "./push";
 
 const SUPPORT_NOTES = {
@@ -91,6 +91,21 @@ export function Options({
           </p>
         )}
       </section>
+      {view.quota && (
+        <section className="card space-y-3 p-4" aria-label="Franquia diária do painel">
+          <h2 className="font-medium">Franquia diária do painel</h2>
+          {view.quota.used === null ? (
+            <p className="text-sm text-zinc-400">{view.quota.problem ?? "Consultando…"}</p>
+          ) : (
+            <Meter
+              label="Usado hoje"
+              percent={Math.min(100, Math.round((view.quota.used / view.quota.limit) * 100))}
+              note={`Cerca de ${view.quota.used.toLocaleString("pt-BR")} de ${view.quota.limit.toLocaleString("pt-BR")}. Restam ${Math.max(0, view.quota.limit - view.quota.used).toLocaleString("pt-BR")}. Renova às ${clock(view.quota.resetsAt)}.`}
+              bar="bg-sky-400"
+            />
+          )}
+        </section>
+      )}
       <section className="card space-y-3 p-4">
         <h2 className="font-medium">{view.computer}</h2>
         <LinkState status={view.status} />

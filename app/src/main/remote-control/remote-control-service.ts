@@ -6,9 +6,11 @@ import {
   PHONE_LINK_PING,
   PHONE_LINK_PONG,
   PHONE_LINK_PROTOCOL,
+  type PhoneAction,
   type PhoneJobCard,
   type PhoneJobView,
   type PhoneMessage,
+  type PhoneQuota,
   type PhoneUpdate,
   pairingLink,
   type RemoteControlState,
@@ -30,6 +32,7 @@ import {
 } from "@openbot/contracts/phone-link-crypto";
 import { isString } from "@openbot/contracts/runtime-values";
 import type { PhoneNotice } from "../../backend/jobs/job-phone-view";
+import { DAILY_REQUESTS, nextQuotaReset } from "./cloudflare-quota";
 import type { RemoteControlStore, SavedPhone, SavedRemoteControl } from "./remote-control-store";
 import type { PushResult } from "./web-push";
 
@@ -42,6 +45,8 @@ const TICK_MS = 5_000;
 const BEAT_MS = 9_000;
 const FIRST_RETRY_MS = 2_000;
 const LAST_RETRY_MS = 60_000;
+const QUOTA_MS = 5 * 60_000;
+const REMEMBERED_ACTIONS = 100;
 const PUSH_RETRY_MS = [5_000, 30_000];
 
 export interface RemoteSocket {
@@ -63,6 +68,8 @@ export interface RemoteControlOptions {
     cards(): PhoneJobCard[];
     job(jobId: string): { view: PhoneJobView; messages: PhoneMessage[] };
   };
+  act(action: PhoneAction): Promise<void>;
+  readUsage(key: string): Promise<number>;
   connect(url: string, protocols: string[], events: RemoteSocketEvents): RemoteSocket;
   push(saved: SavedRemoteControl, phone: SavedPhone, text: string): Promise<PushResult>;
   drawCode(link: string): Promise<string>;
@@ -106,6 +113,9 @@ export class RemoteControl {
   #tickTimer: ReturnType<typeof setInterval> | null = null;
   #refreshTimer: ReturnType<typeof setTimeout> | null = null;
   #attempt = 0;
+  #usage: { used: number | null; problem: string | null; checkedAt: number; day: string } | null = null;
+  #readingUsage = false;
+  readonly #actions = new Map<string, Promise<string | null>>();
   #disposed = false;
 
   constructor(options: RemoteControlOptions) {
@@ -129,6 +139,8 @@ export class RemoteControl {
       available,
       panelUrl: this.#options.panelUrl,
       keepAwake: saved?.keepAwake ?? true,
+      commands: saved?.commands ?? false,
+      quota: this.#quota(),
       connection: this.#connection,
       phones: (saved?.phones ?? []).map(({ id, name, pairedAt, lastSeenAt, push }) => ({
         id,
@@ -197,6 +209,57 @@ export class RemoteControl {
     this.#sync();
     this.#changed();
     return this.state();
+  }
+
+  setCommands(commands: boolean): RemoteControlState {
+    this.#write({ ...this.#read(), commands });
+    this.#refresh();
+    this.#changed();
+    return this.state();
+  }
+
+  async setQuotaKey(text: string): Promise<RemoteControlState> {
+    const key = text.trim();
+    const now = Date.now();
+    const used = key ? await this.#options.readUsage(key) : null;
+    this.#usage = key ? { used, problem: null, checkedAt: now, day: nextQuotaReset(now) } : null;
+    this.#write({ ...this.#read(), quotaKey: key || null });
+    this.#refresh();
+    this.#changed();
+    return this.state();
+  }
+
+  refreshQuota(): void {
+    const key = this.#available() ? this.#read().quotaKey : null;
+    const now = Date.now();
+    const day = nextQuotaReset(now);
+    if (!key || this.#readingUsage) return;
+    if (this.#usage && this.#usage.day === day && now - this.#usage.checkedAt < QUOTA_MS) return;
+    this.#readingUsage = true;
+    const before = this.#usage?.day === day ? this.#usage.used : null;
+    void this.#options
+      .readUsage(key)
+      .then((used) => ({ used, problem: null }))
+      .catch((error: unknown) => ({ used: before, problem: messageOf(error) }))
+      .then((usage) => {
+        this.#readingUsage = false;
+        if (this.#disposed || this.#read().quotaKey !== key) return;
+        this.#usage = { ...usage, checkedAt: now, day };
+        this.#changed();
+      });
+  }
+
+  #quota(): PhoneQuota | null {
+    if (!this.#available() || !this.#read().quotaKey) return null;
+    const day = nextQuotaReset(Date.now());
+    const usage = this.#usage?.day === day ? this.#usage : null;
+    return {
+      used: usage?.used ?? null,
+      limit: DAILY_REQUESTS,
+      resetsAt: day,
+      checkedAt: usage ? new Date(usage.checkedAt).toISOString() : null,
+      problem: usage?.problem ?? null,
+    };
   }
 
   jobsChanged(): void {
@@ -451,7 +514,12 @@ export class RemoteControl {
       this.#tickTimer ??= setInterval(() => this.#refresh(), TICK_MS);
       this.#changed();
     }
-    if (request.k === "watch") live.watching = request.jobId;
+    if (request.k === "watch") {
+      live.watching = request.jobId;
+      live.sent.delete(`job:${request.jobId}`);
+      live.sent.delete(`talk:${request.jobId}`);
+    }
+    if (request.k === "act") this.#act(id, request.id, request.action);
     if (request.k === "push") {
       this.#changePhone(id, { push: request.subscription });
       this.#changed();
@@ -466,12 +534,35 @@ export class RemoteControl {
     this.#update(id, live);
   }
 
+  #act(phoneId: string, actionId: string, action: PhoneAction): void {
+    const key = `${phoneId}:${actionId}`;
+    let running = this.#actions.get(key);
+    if (!running) {
+      running = this.#read().commands
+        ? this.#options.act(action).then(
+            () => null,
+            (error: unknown) => messageOf(error),
+          )
+        : Promise.resolve("Os comandos pelo celular estão desligados no TunaBot do computador.");
+      this.#actions.set(key, running);
+      const oldest = this.#actions.keys().next().value;
+      if (this.#actions.size > REMEMBERED_ACTIONS && oldest !== undefined) this.#actions.delete(oldest);
+    }
+    void running.then((problem) => {
+      const live = this.#live.get(phoneId);
+      if (!live?.verified) return;
+      this.#update(phoneId, live);
+      this.#send(phoneId, live, { k: "done", id: actionId, problem });
+    });
+  }
+
   #watched(): boolean {
     for (const live of this.#live.values()) if (live.verified) return true;
     return false;
   }
 
   #refresh(): void {
+    if (this.#watched()) this.refreshQuota();
     for (const [id, live] of this.#live) if (live.verified) this.#update(id, live);
   }
 
@@ -483,6 +574,8 @@ export class RemoteControl {
       pushKey: saved.pushKeys.publicKey,
       pushOn: saved.phones.find((phone) => phone.id === id)?.push != null,
       jobs: this.#options.jobs.cards(),
+      commands: saved.commands,
+      quota: this.#quota(),
     });
     const jobId = live.watching;
     if (jobId) {
@@ -531,6 +624,10 @@ export class RemoteControl {
     if (result === "failed" && wait !== undefined)
       setTimeout(() => void this.#push(phoneId, notice, attempt + 1), wait).unref();
   }
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error && error.message ? error.message : "Não foi possível fazer isso agora.";
 }
 
 function phoneName(text: string): string {

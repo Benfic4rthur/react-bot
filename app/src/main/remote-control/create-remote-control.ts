@@ -5,11 +5,14 @@ import { createOpenBotLogger, toLogValue } from "@openbot/logging";
 import { app, Notification, powerMonitor, powerSaveBlocker } from "electron";
 import QRCode from "qrcode";
 import WebSocket from "ws";
+import { readArchive } from "../../backend/jobs/job-archive";
+import { runPhoneAction } from "../../backend/jobs/job-phone-actions";
 import { JobPhoneNotices, JobPhoneView } from "../../backend/jobs/job-phone-view";
 import type { JobService } from "../../backend/jobs/job-service";
 import { safeStorageCipher } from "../account-service-access";
 import { showRetainedNotification } from "../desktop-notifications";
 import { sessionFetch } from "../session-fetch";
+import { readCloudflareUsage } from "./cloudflare-quota";
 import { RemoteControl } from "./remote-control-service";
 import { createRemoteControlStore } from "./remote-control-store";
 import { sendPush } from "./web-push";
@@ -24,6 +27,7 @@ export function createRemoteControl(jobs: JobService): RemoteControl {
     listJobs: () => jobs.listJobs(),
     getJob: (jobId: string) => jobs.getJob(jobId),
     summary: (jobId: string) => jobs.db.getJobSummary(jobId),
+    archive: () => readArchive(jobs.db.db),
   };
   let blocker: number | null = null;
   const remote = new RemoteControl({
@@ -33,6 +37,8 @@ export function createRemoteControl(jobs: JobService): RemoteControl {
       safeStorageCipher("error.app.secretStorageUnavailable"),
     ),
     jobs: new JobPhoneView(source),
+    act: (action) => runPhoneAction(jobs, action),
+    readUsage: (key) => readCloudflareUsage(sessionFetch, key, Date.now()),
     connect: (url, protocols, events) => {
       const socket = new WebSocket(url, protocols, { maxPayload: PHONE_LINK_MAX_MESSAGE, handshakeTimeout: 20_000 });
       socket.on("open", events.opened);
@@ -72,7 +78,7 @@ export function createRemoteControl(jobs: JobService): RemoteControl {
       showRetainedNotification(
         new Notification({
           title: "Celular novo conectado",
-          body: `${name} agora acompanha o TunaBot. Se não foi você, desconecte em Configurações, Remote Control.`,
+          body: `${name} agora acompanha e comanda o TunaBot. Se não foi você, desconecte em Configurações, Remote Control.`,
         }),
       ),
     keepAwake: (on) => {

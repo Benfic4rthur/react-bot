@@ -1,4 +1,5 @@
 import type { PhoneJobCard } from "@openbot/contracts/phone-link";
+import { useState } from "react";
 import type { LinkView } from "./link";
 import { AwayNotice, ago, LinkState, TONES, useNow } from "./parts";
 import { pushSupport } from "./push";
@@ -14,7 +15,9 @@ export function JobList({
   onOptions: () => void;
   onRetry: () => void;
 }) {
-  const jobs = view.jobs ?? [];
+  const [showArchived, setShowArchived] = useState(false);
+  const jobs = (view.jobs ?? []).filter((job) => !job.archived);
+  const archived = (view.jobs ?? []).filter((job) => job.archived);
   const waiting = jobs.filter((job) => job.needsYou);
   const working = jobs.filter((job) => job.tone === "work");
   const others = jobs.filter((job) => !job.needsYou && job.tone !== "work");
@@ -49,6 +52,17 @@ export function JobList({
         <Section title="Precisam de você" jobs={waiting} onOpen={onOpen} />
         <Section title="Trabalhando agora" jobs={working} onOpen={onOpen} />
         <Section title={waiting.length + working.length > 0 ? "Outros" : "Trabalhos"} jobs={others} onOpen={onOpen} />
+        {archived.length > 0 && (
+          <button
+            type="button"
+            aria-expanded={showArchived}
+            onClick={() => setShowArchived(!showArchived)}
+            className="min-h-11 w-full rounded-xl px-1 text-left text-sm text-zinc-400 active:bg-white/5"
+          >
+            {showArchived ? "Esconder arquivados" : `Ver arquivados (${archived.length})`}
+          </button>
+        )}
+        {showArchived && <Section title="Arquivados" jobs={archived} onOpen={onOpen} />}
       </div>
     </main>
   );

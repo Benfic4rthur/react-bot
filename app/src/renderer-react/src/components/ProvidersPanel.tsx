@@ -791,7 +791,7 @@ export function ProvidersPanel({
             storageKey="remote-control"
             icon={<Smartphone className="h-4 w-4 text-zinc-300" />}
             title="Remote Control"
-            subtitle="Acompanhe os trabalhos pelo celular enquanto este computador estiver ligado."
+            subtitle="Acompanhe e comande os trabalhos pelo celular enquanto este computador estiver ligado."
           >
             <RemoteControlSettings />
           </SettingsSection>

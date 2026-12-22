@@ -84,6 +84,8 @@ bun run react:dev
 
 - `phone/panel` é a página do celular (React) e `phone/relay` é o repassador, um Cloudflare Worker com um Durable Object por computador. O TunaBot (`src/main/remote-control`) abre uma conexão de saída com ele; nada fica exposto na rede de casa.
 - O repassador só vê dados criptografados. A chave de cada celular nasce na leitura do QR Code (ECDH P-256 com o segredo do código) e cada conexão usa chaves novas (AES-256-GCM com contador). As regras ficam em `packages/contracts/src/phone-link.ts` e `phone-link-crypto.ts`.
+- Os comandos do celular passam por `src/backend/jobs/job-phone-actions.ts`. Cada aprovação leva o identificador do que estava na tela; se mudou, o TunaBot recusa. Um comando repetido depois de uma reconexão roda uma vez só.
+- A franquia do painel é lida com uma chave do Cloudflare só com a permissão Account Analytics: Read, salva em **Configurações > Remote Control > Sou o administrador do painel**. Nunca coloque essa chave no código.
 - Os avisos vão do computador direto para o serviço do navegador (Apple, Google, Mozilla ou Microsoft), sem passar pelo repassador.
 - Testar no computador: `node node_modules/vite/bin/vite.js build -c phone/vite.config.ts`, depois `wrangler dev` dentro de `phone`, e abrir o TunaBot de desenvolvimento com `TUNABOT_PANEL_URL=http://127.0.0.1:8787`.
 - Publicar: o mesmo build e `wrangler deploy` dentro de `phone`.

@@ -103,7 +103,46 @@ export function readPushSubscription(value: unknown): PhonePushSubscription | nu
   return { endpoint, p256dh, auth };
 }
 
+export const PHONE_TEXT_LIMIT = 8_000;
+
+const JOB_ACTIONS = [
+  "pause",
+  "keep-going",
+  "resume",
+  "next-stage",
+  "send-again",
+  "archive-job",
+  "restore-job",
+  "archive-project",
+  "restore-project",
+] as const;
+
+export type PhoneJobAction = (typeof JOB_ACTIONS)[number];
+
+export type PhoneAction =
+  | { type: PhoneJobAction; jobId: string }
+  | { type: "write"; jobId: string; mode: PhoneWriteMode; seen: string | null; text: string }
+  | { type: "approve"; jobId: string; seen: string; publish: boolean };
+
+export function readPhoneAction(value: unknown): PhoneAction | null {
+  if (!isDynamicRecord(value) || !isShortText(value.jobId)) return null;
+  const { jobId, seen, text, publish, mode } = value;
+  const type = JOB_ACTIONS.find((entry) => entry === value.type);
+  if (type) return { type, jobId };
+  if (value.type === "approve")
+    return isShortText(seen) && typeof publish === "boolean" ? { type: "approve", jobId, seen, publish } : null;
+  if (value.type !== "write" || !isString(text) || !text.trim() || text.length > PHONE_TEXT_LIMIT) return null;
+  if (seen !== null && !isShortText(seen)) return null;
+  const known = WRITE_MODES.find((entry) => entry === mode);
+  return known ? { type: "write", jobId, mode: known, seen, text: text.trim() } : null;
+}
+
+function isShortText(value: unknown): value is string {
+  return isString(value) && value.length > 0 && value.length <= 200;
+}
+
 export type PhoneRequest =
+  | { k: "act"; id: string; action: PhoneAction }
   | { k: "watch"; jobId: string | null }
   | { k: "push"; subscription: PhonePushSubscription | null }
   | { k: "push-test" };
@@ -114,12 +153,43 @@ export function readPhoneRequest(value: DynamicRecord): PhoneRequest | null {
     return isString(value.jobId) && value.jobId.length <= 200 ? { k: "watch", jobId: value.jobId } : null;
   }
   if (value.k === "push-test") return { k: "push-test" };
+  if (value.k === "act") {
+    const action = readPhoneAction(value.action);
+    return action && isShortText(value.id) ? { k: "act", id: value.id, action } : null;
+  }
   if (value.k === "push") {
     if (value.subscription === null) return { k: "push", subscription: null };
     const subscription = readPushSubscription(value.subscription);
     return subscription ? { k: "push", subscription } : null;
   }
   return null;
+}
+
+const WRITE_MODES = ["plan", "adjust", "question", "request", "note"] as const;
+
+export type PhoneWriteMode = (typeof WRITE_MODES)[number];
+
+export interface PhoneApproval {
+  kind: "plan" | "delivery";
+  id: string;
+  choices: { label: string; warning: string; publish: boolean }[];
+}
+
+export interface PhoneJobControls {
+  approval: PhoneApproval | null;
+  write: PhoneWriteMode | null;
+  pause: "ready" | "asked" | null;
+  resume: string | null;
+  nextStage: string | null;
+  sendAgain: boolean;
+}
+
+export interface PhoneQuota {
+  used: number | null;
+  limit: number;
+  resetsAt: string;
+  checkedAt: string | null;
+  problem: string | null;
 }
 
 export type PhoneTone = "work" | "wait" | "pause" | "good" | "bad" | "idle";
@@ -138,6 +208,7 @@ export interface PhoneJobCard {
   needsYou: boolean;
   percent: number | null;
   updatedAt: string;
+  archived?: "job" | "project" | null;
 }
 
 export interface PhoneJobStep {
@@ -160,6 +231,7 @@ export interface PhoneJobView extends PhoneJobCard {
   roadmap: { number: number; total: number; title: string } | null;
   changedFiles: number;
   tests: { passed: number; failed: number };
+  controls?: PhoneJobControls;
 }
 
 export interface PhoneMessage {
@@ -171,10 +243,19 @@ export interface PhoneMessage {
 }
 
 export type PhoneUpdate =
-  | { k: "state"; computer: string; pushKey: string; pushOn: boolean; jobs: PhoneJobCard[] }
+  | {
+      k: "state";
+      computer: string;
+      pushKey: string;
+      pushOn: boolean;
+      jobs: PhoneJobCard[];
+      commands?: boolean;
+      quota?: PhoneQuota | null;
+    }
   | { k: "job"; jobId: string; job: PhoneJobView | null }
   | { k: "talk"; jobId: string; messages: PhoneMessage[] }
   | { k: "push-result"; ok: boolean }
+  | { k: "done"; id: string; problem: string | null }
   | { k: "beat" };
 
 export interface RemoteControlPhone {
@@ -190,6 +271,8 @@ export interface RemoteControlState {
   available: boolean;
   panelUrl: string;
   keepAwake: boolean;
+  commands: boolean;
+  quota: PhoneQuota | null;
   connection: "off" | "connecting" | "online" | "offline";
   phones: RemoteControlPhone[];
   pairing: { link: string; qr: string; expiresAt: string } | null;

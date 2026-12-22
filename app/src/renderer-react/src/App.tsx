@@ -8,11 +8,13 @@ import {
   cloneRoleModelConfigs,
   DEFAULT_JOB_ROLE_ASSIGNMENTS,
   DEFAULT_JOB_ROLE_MODEL_CONFIGS,
+  type JobArchive,
   type JobDetail,
   type JobExecutionMode,
   type JobRoleAssignments,
   type JobRoleModelConfigs,
   type JobWorkspaceOverview,
+  type SetArchivedInput,
   type TunaBotUpdateState,
 } from "@openbot/contracts/ipc-jobs";
 import { AlertCircle, Download, RefreshCw, X } from "lucide-react";
@@ -45,6 +47,19 @@ export interface AppProps {
   api?: JobsApi | null;
   providersApi?: ProvidersBridgeApi;
   githubApi?: GitHubBridgeApi;
+}
+
+function withArchived(workspace: JobWorkspaceOverview, input: SetArchivedInput): JobArchive {
+  const jobs = new Set(workspace.archive?.jobs);
+  const projects = new Set(workspace.archive?.projects);
+  const target = input.kind === "job" ? jobs : projects;
+  for (const id of input.ids) {
+    if (input.archived) target.add(id);
+    else target.delete(id);
+  }
+  if (input.kind === "project" && input.archived)
+    for (const job of workspace.jobs) if (job.projectId && input.ids.includes(job.projectId)) jobs.add(job.id);
+  return { jobs: [...jobs], projects: [...projects] };
 }
 
 export function App({ api: injectedApi, providersApi: injectedProvidersApi, githubApi: injectedGitHubApi }: AppProps) {
@@ -95,15 +110,36 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
     setProviders(buildProviderQuotaSummaries(status, usage));
   }, []);
 
+  const archiveSaves = useRef({ open: 0, version: 0 });
   const loadWorkspace = useCallback(async () => {
     if (!api) return;
     try {
+      const { version } = archiveSaves.current;
       const overview = await api.getWorkspace();
-      setWorkspace(overview);
+      const isStale = archiveSaves.current.open > 0 || archiveSaves.current.version !== version;
+      setWorkspace((current) => (isStale ? { ...overview, archive: current.archive } : overview));
     } catch (error) {
       setErrorMessage(toErrorMessage(error));
     }
   }, [api]);
+
+  const saveArchived = useCallback(
+    (input: SetArchivedInput, onSaved?: () => void) => {
+      if (!api?.setArchived) return;
+      archiveSaves.current.open += 1;
+      archiveSaves.current.version += 1;
+      setWorkspace((current) => ({ ...current, archive: withArchived(current, input) }));
+      void api
+        .setArchived(input)
+        .then(() => onSaved?.())
+        .catch((error) => setErrorMessage(toErrorMessage(error)))
+        .finally(() => {
+          archiveSaves.current.open -= 1;
+          void loadWorkspace();
+        });
+    },
+    [api, loadWorkspace],
+  );
 
   const loadUsageOnly = useCallback(
     async (force = false) => {
@@ -940,6 +976,8 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
             />
           ) : (
             <WorkspaceHome
+              archive={workspace.archive}
+              onSetArchived={saveArchived}
               projects={workspace.projects}
               jobs={workspace.jobs}
               providers={providers}

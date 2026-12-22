@@ -33,6 +33,7 @@ import {
   DEFAULT_JOB_REASONING_EFFORT,
   type DecideJobApprovalInput,
   JOB_WORKFLOW_ROLES,
+  type JobArchive,
   type JobDetail,
   type JobExecutionMode,
   type JobKind,
@@ -67,6 +68,7 @@ import {
   type ReviewEffortEscalationRecord,
   roleForStage,
   type SendJobMessageInput,
+  type SetArchivedInput,
   type SetJobExecutionModeInput,
   type SetJobFolderInput,
   type SetJobGitHubRepoInput,
@@ -77,6 +79,7 @@ import {
   splitJobMessageAttachments,
 } from "@openbot/contracts/ipc-jobs";
 import type { DynamicRecord } from "@openbot/contracts/runtime-values";
+import { markOnce, readArchive, saveArchive } from "./job-archive";
 import {
   deleteAttachmentFolder,
   deleteJobAttachments,
@@ -86,7 +89,7 @@ import {
 } from "./job-attachments";
 import { resolveJobAttachmentsFolder } from "./job-data-files";
 import type { JobDatabase } from "./job-database";
-import { chosenEffort, chosenEfforts, keepChosenEfforts, raisedEffort } from "./job-effort";
+import { chosenEffort, chosenEfforts, forgottenReviewRaise, keepChosenEfforts, raisedEffort } from "./job-effort";
 import { type JobStageContext, type JobStageExecutor, LocalSandboxStageExecutor } from "./job-executor";
 import {
   addTaskWorktree,
@@ -351,6 +354,27 @@ export class JobService {
     return saved;
   }
 
+  setArchived(input: SetArchivedInput): JobArchive {
+    const archive = readArchive(this.db.db);
+    const jobs = new Set(archive.jobs);
+    const projects = new Set(archive.projects);
+    const target = input.kind === "job" ? jobs : projects;
+    for (const id of input.ids) {
+      if (input.archived) target.add(id);
+      else target.delete(id);
+      if (input.kind === "project" && input.archived) for (const job of this.db.listJobs(id)) jobs.add(job.id);
+    }
+    const knownJobs = new Set(this.db.listJobs().map((job) => job.id));
+    const knownProjects = new Set(this.db.listProjects().map((project) => project.id));
+    const saved = {
+      jobs: [...jobs].filter((id) => knownJobs.has(id)),
+      projects: [...projects].filter((id) => knownProjects.has(id)),
+    };
+    saveArchive(this.db.db, saved, this.#now());
+    this.#emit({ type: "workspace-updated" });
+    return saved;
+  }
+
   setProjectAgentConfig(input: SetProjectAgentConfigInput): JobProjectSummary {
     const existing = this.db.getProjectById(input.projectId);
     if (!existing) throw new Error(`Projeto não encontrado: ${input.projectId}`);
@@ -418,9 +442,29 @@ export class JobService {
       const updated = this.db.getJobSummary(job.id);
       if (updated) recovered.push(updated);
     }
+    this.#returnForgottenEfforts(now);
     for (const job of this.listJobs()) if (this.#quotaWait(job)) this.#armQuotaWait(job.id);
     if (recovered.length > 0) this.#emit({ type: "workspace-updated" });
     return recovered;
+  }
+
+  #returnForgottenEfforts(now: string): void {
+    if (!markOnce(this.db.db, "forgotten_efforts_returned", now)) return;
+    for (const job of this.db.listJobs()) {
+      const found = forgottenReviewRaise(job, this.db.listTimelineEvents(job.id));
+      if (!found) continue;
+      this.db.updateJob(job.id, {
+        roleModelConfigs: { ...job.roleModelConfigs, review: found.config },
+        updatedAt: job.updatedAt,
+      });
+      if (found.returned)
+        this.#notice(
+          job.id,
+          null,
+          "O esforço da revisão voltou ao que você escolheu",
+          `Uma versão antiga tinha subido para ${job.roleModelConfigs.review.reasoningEffort} e não voltou sozinha. Agora está em ${found.config.reasoningEffort}.`,
+        );
+    }
   }
 
   getWorkspace(): JobWorkspaceOverview {
@@ -431,6 +475,7 @@ export class JobService {
       defaultRoleAssignments: this.db.getDefaultRoleAssignments(),
       defaultRoleModelConfigs: this.db.getDefaultRoleModelConfigs(),
       autoEscalateReviewEffort: this.db.getAutoEscalateReviewEffort(),
+      archive: readArchive(this.db.db),
     };
   }
 

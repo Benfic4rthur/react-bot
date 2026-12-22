@@ -6,6 +6,20 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.100.0] - 2026-12-22
+
+### Added
+
+- **Comandos pelo celular:** no painel do Remote Control você aprova o plano e a entrega, pede ajustes, faz perguntas, manda pedidos novos, pausa, retoma e começa a próxima etapa. Aprovar e publicar pedem confirmação, e o TunaBot recusa se o plano ou a entrega mudou depois que você abriu a tela.
+- **Arquivar pelo celular:** arquive e desarquive trabalhos e projetos. O computador e o celular mostram a mesma lista.
+- **Permitir comandos pelo celular:** opção em **Configurações > Remote Control**. Para quem já tinha um celular conectado ela vem desligada; ligue para usar os botões.
+- Quem administra o próprio painel no Cloudflare pode ver a franquia diária usada. A chave de leitura fica criptografada só no computador dessa pessoa.
+
+### Fixed
+
+- O esforço da revisão que uma versão antiga aumentou e não devolveu volta ao que você tinha escolhido.
+- O painel do celular não escreve mais "1 testes passaram".
+
 ## [0.99.1] - 2026-12-22
 
 ### Changed

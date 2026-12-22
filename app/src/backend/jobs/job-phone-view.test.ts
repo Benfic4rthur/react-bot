@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { JobStatus } from "@openbot/contracts/ipc-jobs";
 import { afterEach, describe, expect, it } from "vitest";
+import { readArchive } from "./job-archive";
 import { JobPhoneNotices, JobPhoneView } from "./job-phone-view";
 import { JobService } from "./job-service";
 
@@ -22,6 +23,7 @@ function setup() {
     listJobs: () => jobs.listJobs(),
     getJob: (id: string) => jobs.getJob(id),
     summary: (id: string) => jobs.db.getJobSummary(id),
+    archive: () => readArchive(jobs.db.db),
   };
   const move = (status: JobStatus) =>
     jobs.db.updateJob(job.id, { status, currentStage: "claude_implement", updatedAt: new Date().toISOString() });

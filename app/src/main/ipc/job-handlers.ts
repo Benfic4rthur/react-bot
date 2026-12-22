@@ -13,6 +13,7 @@ import {
   parsePickJobFolderInput,
   parseRenameJobInput,
   parseSendJobMessageInput,
+  parseSetArchivedInput,
   parseSetJobExecutionModeInput,
   parseSetJobFolderInput,
   parseSetJobGitHubRepoInput,
@@ -68,7 +69,10 @@ export function jobIpcHandlers({
   return {
     jobs: {
       getWorkspace: handler(() => jobs.getWorkspace()),
-      getRemoteControl: handler(() => remoteControl.state()),
+      getRemoteControl: handler(() => {
+        remoteControl.refreshQuota();
+        return remoteControl.state();
+      }),
       startPhonePairing: handler(() => remoteControl.startPairing()),
       cancelPhonePairing: handler(() => remoteControl.cancelPairing()),
       removePhone: payloadHandler(parseJobId, (id) => remoteControl.removePhone(id)),
@@ -79,6 +83,21 @@ export function jobIpcHandlers({
         },
         (enabled) => remoteControl.setKeepAwake(enabled),
       ),
+      setRemoteCommands: payloadHandler(
+        (value) => {
+          if (typeof value !== "boolean") throw new Error("Expected a boolean.");
+          return value;
+        },
+        (enabled) => remoteControl.setCommands(enabled),
+      ),
+      setRemoteQuotaKey: payloadHandler(
+        (value) => {
+          if (typeof value !== "string" || value.length > 300) throw new Error("Expected a short text.");
+          return value;
+        },
+        (key) => remoteControl.setQuotaKey(key),
+      ),
+      setArchived: payloadHandler(parseSetArchivedInput, (input) => jobs.setArchived(input)),
       listJobs: payloadHandler(parseListJobsInput, (input) => jobs.listJobs(input)),
       markJobViewed: payloadHandler(parseJobId, (id) => {
         markJobViewed?.(id);

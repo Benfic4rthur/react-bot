@@ -1,0 +1,137 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { PhoneAction } from "@openbot/contracts/phone-link";
+import { afterEach, describe, expect, it } from "vitest";
+import { readArchive } from "./job-archive";
+import { LocalSandboxStageExecutor } from "./job-executor";
+import { phoneControls, runPhoneAction } from "./job-phone-actions";
+import { JobPhoneView } from "./job-phone-view";
+import { JobService } from "./job-service";
+
+const cleanups: (() => void | Promise<void>)[] = [];
+
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+async function setup() {
+  const root = mkdtempSync(join(tmpdir(), "tunabot-phone-actions-"));
+  cleanups.push(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
+  const folderPath = join(root, "Loja");
+  mkdirSync(folderPath);
+  writeFileSync(join(folderPath, "README.md"), "# Loja");
+  const open = () =>
+    new JobService({
+      dbPath: join(root, "data", "jobs.db"),
+      protectedRoots: [join(root, "data")],
+      defaultExecutionMode: "local_sandbox",
+      sandboxExecutor: new LocalSandboxStageExecutor({ stepDelayMs: 1 }),
+    });
+  const jobs = open();
+  cleanups.push(() => jobs.dispose());
+  const jobId = jobs.createJob({}).job.id;
+  await jobs.setJobFolder({ jobId, folderPath });
+  await jobs.confirmJobStart({ jobId, taskDescription: "Página de vendas" });
+  await jobs.waitForIdle(jobId);
+  const controls = () => phoneControls(jobs.getJob(jobId));
+  const act = async (action: PhoneAction) => {
+    await runPhoneAction(jobs, action);
+    await jobs.waitForIdle(jobId);
+  };
+  return { jobs, jobId, controls, act, open };
+}
+
+describe("phone commands", () => {
+  it("approves only what the phone was showing", async () => {
+    const { jobs, jobId, controls, act } = await setup();
+    const first = controls().approval;
+    expect(first).toMatchObject({ kind: "plan" });
+    if (!first) throw new Error("Missing plan.");
+    await act({ type: "write", jobId, mode: "plan", seen: first.id, text: "Use azul." });
+    const second = controls().approval;
+    expect(second?.id).not.toBe(first.id);
+    await expect(act({ type: "approve", jobId, seen: first.id, publish: false })).rejects.toThrow("Isto mudou");
+    expect(jobs.getJob(jobId).job.status).toBe("awaiting_plan_approval");
+    await act({ type: "approve", jobId, seen: second?.id ?? "", publish: false });
+
+    const delivery = controls().approval;
+    expect(delivery).toMatchObject({ kind: "delivery", choices: [{ label: "Aprovar resultado", publish: false }] });
+    await expect(act({ type: "approve", jobId, seen: delivery?.id ?? "", publish: true })).rejects.toThrow();
+    await act({ type: "write", jobId, mode: "adjust", seen: delivery?.id ?? "", text: "Falta o rodapé." });
+    expect(jobs.getJob(jobId).job.revisionRound).toBe(2);
+    await expect(act({ type: "approve", jobId, seen: delivery?.id ?? "", publish: false })).rejects.toThrow();
+    await act({ type: "approve", jobId, seen: controls().approval?.id ?? "", publish: false });
+    expect(jobs.getJob(jobId).job.status).toBe("approved");
+    expect(controls()).toMatchObject({ approval: null, write: null, pause: null, resume: null, nextStage: null });
+  });
+
+  it("offers GitHub only with a repository and never skips it on a stage", async () => {
+    const { jobs, jobId, controls, act } = await setup();
+    await act({ type: "approve", jobId, seen: controls().approval?.id ?? "", publish: false });
+    jobs.setJobGitHubRepo({ jobId, repoFullName: "dono/loja", repoPrivate: true });
+    expect(controls().approval?.choices.map((choice) => choice.publish)).toEqual([true, false]);
+    const detail = jobs.getJob(jobId);
+    if (!detail.work) throw new Error("Missing work.");
+    const stages = ["Base", "Vendas"].map((title) => ({ title, goal: "", done: false }));
+    const roadmap = { stages, current: 0, activeJobId: jobId, lastJobId: jobId };
+    const choices = phoneControls({ ...detail, work: { ...detail.work, roadmap } }).approval?.choices;
+    expect(choices).toMatchObject([{ publish: true, label: "Aprovar, subir no GitHub e ir para a etapa 2" }]);
+  });
+
+  it("archives and restores for the computer and the phone", async () => {
+    const { jobs, jobId, act, open } = await setup();
+    const view = new JobPhoneView({
+      listJobs: () => jobs.listJobs(),
+      getJob: (id) => jobs.getJob(id),
+      summary: (id) => jobs.db.getJobSummary(id),
+      archive: () => readArchive(jobs.db.db),
+    });
+    await act({ type: "archive-project", jobId });
+    expect(view.cards()[0]?.archived).toBe("project");
+    await jobs.dispose();
+    const reopened = open();
+    cleanups.push(() => reopened.dispose());
+    expect(reopened.getWorkspace().archive?.jobs).toEqual([jobId]);
+    await runPhoneAction(reopened, { type: "restore-project", jobId });
+    expect(reopened.getWorkspace().archive).toEqual({ jobs: [], projects: [] });
+  });
+});
+
+describe("review effort raised by an old version", () => {
+  it("returns once to the chosen effort when a new request already started", async () => {
+    const { jobs, jobId } = await setup();
+    const { job } = jobs.getJob(jobId);
+    const now = new Date().toISOString();
+    const raised = {
+      ...job.roleModelConfigs,
+      review: { ...job.roleModelConfigs.review, reasoningEffort: "xhigh" },
+    } as const;
+    jobs.db.updateJob(jobId, { roleModelConfigs: raised, updatedAt: now });
+    const say = (metadata: Parameters<typeof jobs.db.appendTimelineEvent>[0]["metadata"]) =>
+      jobs.db.appendTimelineEvent({
+        jobId,
+        kind: "system_notice",
+        actor: "system",
+        stage: null,
+        title: "x",
+        body: "x",
+        metadata,
+        createdAt: now,
+      });
+    say({
+      reviewEffortEscalation: {
+        applied: true,
+        previousEffort: "high",
+        nextEffort: "xhigh",
+        reviewerProviderId: job.roleAssignments.review,
+      },
+    });
+    say({ followUp: true });
+    jobs.recoverOnBoot();
+    expect(jobs.getJob(jobId).job.roleModelConfigs.review.reasoningEffort).toBe("high");
+    jobs.db.updateJob(jobId, { roleModelConfigs: raised, updatedAt: now });
+    jobs.recoverOnBoot();
+    expect(jobs.getJob(jobId).job.roleModelConfigs.review.reasoningEffort).toBe("xhigh");
+  });
+});

@@ -427,7 +427,19 @@ export interface JobProviderAvailability {
   models?: JobModelOption[];
 }
 
+export interface JobArchive {
+  jobs: string[];
+  projects: string[];
+}
+
+export interface SetArchivedInput {
+  kind: "job" | "project";
+  ids: string[];
+  archived: boolean;
+}
+
 export interface JobWorkspaceOverview {
+  archive?: JobArchive;
   projects: JobProjectSummary[];
   jobs: JobSummary[];
   providerStatus: JobProviderAvailability[];
@@ -882,6 +894,17 @@ export function parseGitHubRepoFullName(value: unknown): string {
 
 export function parseJobId(value: unknown): string {
   return requireNonEmptyString(value, "jobId");
+}
+
+export function parseSetArchivedInput(value: unknown): SetArchivedInput {
+  const record = requireRecord(value, "SetArchivedInput");
+  if (record.kind !== "job" && record.kind !== "project") throw new Error("Invalid archive kind.");
+  if (typeof record.archived !== "boolean" || !Array.isArray(record.ids)) throw new Error("Invalid archive request.");
+  return {
+    kind: record.kind,
+    ids: record.ids.map((id) => requireNonEmptyString(id, "id")),
+    archived: record.archived,
+  };
 }
 
 export function parseCreateJobInput(value: unknown): CreateJobInput | undefined {

@@ -1,4 +1,4 @@
-import type { RemoteControlPhone, RemoteControlState } from "@openbot/contracts/phone-link";
+import type { PhoneQuota, RemoteControlPhone, RemoteControlState } from "@openbot/contracts/phone-link";
 import { Bell, BellOff, QrCode, Smartphone, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { type JobsApi, resolveDesktopJobsApi } from "../lib/jobs-api";
@@ -126,7 +126,138 @@ export function RemoteControlSettings() {
           </span>
         </span>
       </label>
+
+      <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-white/[0.08] bg-white/[0.02] px-3 py-2.5">
+        <input
+          type="checkbox"
+          checked={state.commands}
+          disabled={busy}
+          onChange={(event) => {
+            const enabled = event.target.checked;
+            void run((target) => target.setRemoteCommands?.(enabled));
+          }}
+          className="mt-0.5 h-4 w-4 accent-sky-500"
+        />
+        <span>
+          <span className="block text-sm text-zinc-100">Permitir comandos pelo celular</span>
+          <span className="block text-xs text-zinc-400">
+            Aprovar, mandar pedidos, tirar dúvidas, pausar, retomar e arquivar. Desligado, o celular só acompanha.
+          </span>
+        </span>
+      </label>
+
+      <QuotaCard
+        quota={state.quota}
+        busy={busy}
+        onSave={(key) => void run((target) => target.setRemoteQuotaKey?.(key))}
+      />
     </div>
+  );
+}
+
+function QuotaCard({
+  quota,
+  busy,
+  onSave,
+}: {
+  quota: PhoneQuota | null;
+  busy: boolean;
+  onSave: (key: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [key, setKey] = useState("");
+  if (quota) {
+    const percent = Math.min(100, Math.round(((quota.used ?? 0) / quota.limit) * 100));
+    return (
+      <section
+        aria-label="Franquia diária do painel"
+        className="space-y-2 rounded-xl border border-white/[0.08] bg-white/[0.02] px-3 py-2.5"
+      >
+        <div className="flex items-baseline justify-between gap-3">
+          <h3 className="text-sm text-zinc-100">Franquia diária do painel</h3>
+          <span className="text-xs tabular-nums text-zinc-300">
+            {quota.used === null
+              ? quota.problem
+                ? "Sem leitura"
+                : "Consultando…"
+              : `${quota.used.toLocaleString("pt-BR")} de ${quota.limit.toLocaleString("pt-BR")}`}
+          </span>
+        </div>
+        <div className="h-1.5 overflow-hidden rounded-full bg-white/[0.08]">
+          <div className="h-full rounded-full bg-sky-400" style={{ width: `${percent}%` }} />
+        </div>
+        <p className="text-xs text-zinc-400">
+          {quota.problem ??
+            `Soma aproximada de todos que usam o painel. Renova em ${formatShortTime(quota.resetsAt)}. Só aparece para você.`}
+        </p>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            setOpen(false);
+            onSave("");
+          }}
+          className="text-xs text-zinc-400 transition hover:text-zinc-200 disabled:opacity-50"
+        >
+          Remover a chave
+        </button>
+      </section>
+    );
+  }
+  if (!open)
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="text-xs text-zinc-500 transition hover:text-zinc-300"
+      >
+        Sou o administrador do painel
+      </button>
+    );
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (key.trim()) onSave(key);
+        setKey("");
+      }}
+      className="space-y-2 rounded-xl border border-white/[0.08] bg-white/[0.02] px-3 py-2.5"
+    >
+      <label htmlFor="remote-quota-key" className="block text-sm text-zinc-100">
+        Chave de leitura do Cloudflare
+      </label>
+      <p className="text-xs leading-relaxed text-zinc-400">
+        Crie no Cloudflare uma chave só com a permissão Account Analytics: Read. Ela fica criptografada neste computador
+        e serve apenas para ver o consumo do painel.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <input
+          id="remote-quota-key"
+          type="password"
+          autoComplete="off"
+          value={key}
+          onChange={(event) => setKey(event.target.value)}
+          className="min-w-0 flex-1 rounded-lg border border-white/[0.1] bg-[#111214] px-3 py-1.5 text-xs text-zinc-100 focus:border-sky-400 focus:outline-none"
+        />
+        <button
+          type="submit"
+          disabled={busy || !key.trim()}
+          className="rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-sky-400 disabled:opacity-50"
+        >
+          Salvar
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setKey("");
+            setOpen(false);
+          }}
+          className="rounded-lg px-2 py-1.5 text-xs text-zinc-300 transition hover:bg-white/[0.06]"
+        >
+          Cancelar
+        </button>
+      </div>
+    </form>
   );
 }
 

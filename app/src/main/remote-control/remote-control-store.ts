@@ -25,6 +25,8 @@ export interface SavedRemoteControl {
   pushKeys: PushKeys;
   keepAwake: boolean;
   removalPending: boolean;
+  commands: boolean;
+  quotaKey: string | null;
   phones: SavedPhone[];
 }
 
@@ -64,6 +66,8 @@ export function freshRemoteControl(): SavedRemoteControl {
     pushKeys: createPushKeys(),
     keepAwake: true,
     removalPending: false,
+    commands: true,
+    quotaKey: null,
     phones: [],
   };
 }
@@ -77,6 +81,8 @@ function readSaved(value: unknown): SavedRemoteControl | null {
     pushKeys: { publicKey, privateKey },
     keepAwake: value.keepAwake !== false,
     removalPending: value.removalPending === true,
+    commands: value.commands === true || (value.commands === undefined && value.phones.length === 0),
+    quotaKey: isString(value.quotaKey) ? value.quotaKey : null,
     phones: value.phones.flatMap((phone) => (isDynamicRecord(phone) ? readPhone(phone) : [])),
   };
 }

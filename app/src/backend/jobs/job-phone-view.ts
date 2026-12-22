@@ -1,6 +1,7 @@
 import { isAgentProvider } from "@openbot/contracts/agent-providers";
 import {
   type JobAgentRole,
+  type JobArchive,
   type JobDetail,
   type JobLiveActionKind,
   type JobStatus,
@@ -16,6 +17,7 @@ import {
   plainMarkdownPreview,
 } from "@openbot/contracts/job-view";
 import type { PhoneJobCard, PhoneJobView, PhoneMessage, PhoneMeter, PhoneTone } from "@openbot/contracts/phone-link";
+import { phoneControls } from "./job-phone-actions";
 
 const MAX_MESSAGES = 40;
 const MAX_MESSAGE_CHARS = 8_000;
@@ -56,6 +58,7 @@ export interface PhoneJobSource {
   listJobs(): JobSummary[];
   getJob(jobId: string): JobDetail;
   summary(jobId: string): JobSummary | null;
+  archive(): JobArchive;
 }
 
 export class JobPhoneView {
@@ -69,11 +72,20 @@ export class JobPhoneView {
   }
 
   cards(): PhoneJobCard[] {
+    const archive = this.#source.archive();
     return this.#source
       .listJobs()
-      .toSorted((first, second) => second.updatedAt.localeCompare(first.updatedAt))
+      .map((job) => ({ job, archived: archivedAs(job, archive) }))
+      .toSorted(
+        (first, second) =>
+          Number(first.archived !== null) - Number(second.archived !== null) ||
+          second.job.updatedAt.localeCompare(first.job.updatedAt),
+      )
       .slice(0, MAX_CARDS)
-      .map((job) => this.#card(job, job.status === "running" ? this.#progress(this.#source.getJob(job.id)) : null));
+      .map(({ job, archived }) => ({
+        ...this.#card(job, job.status === "running" ? this.#progress(this.#source.getJob(job.id)) : null),
+        archived,
+      }));
   }
 
   job(jobId: string): { view: PhoneJobView; messages: PhoneMessage[] } {
@@ -88,6 +100,8 @@ export class JobPhoneView {
     return {
       view: {
         ...this.#card(job, progress),
+        archived: archivedAs(job, this.#source.archive()),
+        controls: phoneControls(detail),
         agent: running ? agentName(actorForStage(job.currentStage, job.roleAssignments)) : null,
         stageLabel: stageIndex >= 0 ? (PIPELINE_STAGES[stageIndex]?.shortLabel ?? null) : null,
         whole: progress?.whole ?? null,
@@ -173,6 +187,11 @@ export class JobPhoneView {
     this.#peaks.set(key, peak);
     return peak;
   }
+}
+
+function archivedAs(job: JobSummary, archive: JobArchive): "job" | "project" | null {
+  if (job.projectId !== null && archive.projects.includes(job.projectId)) return "project";
+  return archive.jobs.includes(job.id) ? "job" : null;
 }
 
 function statusLabel(job: JobSummary): string {
