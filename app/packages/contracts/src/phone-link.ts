@@ -81,6 +81,68 @@ export interface PhonePushSubscription {
   auth: string;
 }
 
+export const HEAT_ALERTS = [80, 85, 90, 95, 100] as const;
+export const HEAT_ALERT_DEFAULT = 95;
+
+export interface PhoneHeat {
+  celsius: number | null;
+  alertAt: number | null;
+  autoOff: boolean;
+}
+
+export interface ComputerHeat extends PhoneHeat {
+  status: "off" | "reading" | "closed" | "missing" | "installing";
+  canOpen: boolean;
+  max: number | null;
+  problem: string | null;
+}
+
+export interface RemoteHeatInput extends HeatLimit {
+  on: boolean;
+}
+
+export interface HeatLimit {
+  alertAt: number | null;
+  autoOff: boolean;
+}
+
+export interface PhonePower {
+  offAt: string;
+  stage: "counting" | "stopping";
+  reason: "phone" | "heat";
+}
+
+export function readHeatLimit(value: DynamicRecord): HeatLimit | null {
+  if (typeof value.autoOff !== "boolean") return null;
+  if (value.alertAt === null) return { alertAt: null, autoOff: false };
+  const alertAt = HEAT_ALERTS.find((entry) => entry === value.alertAt);
+  return alertAt === undefined ? null : { alertAt, autoOff: value.autoOff };
+}
+
+export function readRemoteHeat(value: unknown): RemoteHeatInput {
+  const limit = isDynamicRecord(value) ? readHeatLimit(value) : null;
+  if (!limit || !isDynamicRecord(value) || typeof value.on !== "boolean")
+    throw new Error("Expected the temperature settings.");
+  return { on: value.on, ...limit };
+}
+
+export const FAREWELL_PUSHES = PHONE_LINK_MAX_PHONES;
+
+export interface PreparedPush {
+  endpoint: string;
+  authorization: string;
+  body: string;
+}
+
+export function isPushEndpoint(text: string): boolean {
+  try {
+    const url = new URL(text);
+    return url.protocol === "https:" && url.port === "" && PUSH_HOSTS.some((host) => host.test(url.hostname));
+  } catch {
+    return false;
+  }
+}
+
 const PUSH_HOSTS = [
   /^(?:[a-z0-9-]+\.)*push\.apple\.com$/u,
   /^fcm\.googleapis\.com$/u,
@@ -92,10 +154,8 @@ export function readPushSubscription(value: unknown): PhonePushSubscription | nu
   if (!isDynamicRecord(value)) return null;
   const { endpoint, p256dh, auth } = value;
   if (!isString(endpoint) || !isString(p256dh) || !isString(auth) || endpoint.length > 2_048) return null;
+  if (!isPushEndpoint(endpoint)) return null;
   try {
-    const url = new URL(endpoint);
-    if (url.protocol !== "https:" || url.port !== "" || !PUSH_HOSTS.some((host) => host.test(url.hostname)))
-      return null;
     if (fromBase64Url(p256dh).length !== 65 || fromBase64Url(auth).length !== 16) return null;
   } catch {
     return null;
@@ -125,7 +185,15 @@ export type PhoneJobAction = (typeof JOB_ACTIONS)[number];
 
 export type PhoneProjectMove = (typeof PROJECT_MOVES)[number];
 
-export type PhoneAction =
+const POWER_ACTIONS = ["shut-down", "keep-on"] as const;
+
+export type PhonePowerAction = (typeof POWER_ACTIONS)[number];
+
+export type PhoneComputerAction = { type: "shut-down" } | { type: "keep-on" } | ({ type: "heat" } & HeatLimit);
+
+export type PhoneAction = PhoneWorkAction | PhoneComputerAction;
+
+export type PhoneWorkAction =
   | { type: "project"; projectId: string; move: PhoneProjectMove }
   | { type: "start"; projectId: string; text: string }
   | { type: "rename"; jobId: string; title: string }
@@ -135,6 +203,12 @@ export type PhoneAction =
 
 export function readPhoneAction(value: unknown): PhoneAction | null {
   if (!isDynamicRecord(value)) return null;
+  const power = POWER_ACTIONS.find((entry) => entry === value.type);
+  if (power) return { type: power };
+  if (value.type === "heat") {
+    const limit = readHeatLimit(value);
+    return limit && { type: "heat", ...limit };
+  }
   if (value.type === "project") {
     const move = PROJECT_MOVES.find((entry) => entry === value.move);
     return move && isShortText(value.projectId) ? { type: "project", projectId: value.projectId, move } : null;
@@ -288,12 +362,13 @@ export type PhoneUpdate =
       projects?: PhoneProject[];
       commands?: boolean;
       quota?: PhoneQuota | null;
+      power?: PhonePower | null;
     }
   | { k: "job"; jobId: string; job: PhoneJobView | null }
   | { k: "talk"; jobId: string; messages: PhoneMessage[] }
   | { k: "push-result"; ok: boolean }
   | { k: "done"; id: string; problem: string | null }
-  | { k: "beat" };
+  | { k: "beat"; heat?: PhoneHeat | null };
 
 export interface RemoteControlPhone {
   id: string;
@@ -310,6 +385,7 @@ export interface RemoteControlState {
   keepAwake: boolean;
   commands: boolean;
   quota: PhoneQuota | null;
+  heat: ComputerHeat;
   connection: "off" | "connecting" | "online" | "offline";
   phones: RemoteControlPhone[];
   pairing: { link: string; qr: string; expiresAt: string } | null;

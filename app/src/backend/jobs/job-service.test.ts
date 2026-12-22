@@ -242,6 +242,32 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       }
     });
 
+    it("para na hora para desligar o computador e continua de onde estava depois de reabrir", async () => {
+      const { open, start, implementers } = quotaSetup({
+        claudeBackIn: 60_000,
+        reserveBackIn: null,
+        reserveWorksFor: 400,
+      });
+      const first = open();
+      const started = start(first);
+      await expect.poll(() => implementers().at(-1)?.providerId, { timeout: 5_000 }).toBe("antigravity");
+      expect(first.stopAllNow()).toBe(1);
+      const jobId = await started;
+      expect(status(first, jobId)).toBe("paused_interrupted");
+      expect(first.runningJobIds()).toEqual([]);
+      await first.dispose();
+      const second = open();
+      try {
+        second.recoverOnBoot();
+        expect(second.getJob(jobId).job).toMatchObject({
+          status: "paused_interrupted",
+          interruptedStage: "claude_implement",
+        });
+      } finally {
+        await second.dispose();
+      }
+    });
+
     it("fica pausado quando foi o usuário que pausou, e retomar devolve o trabalho ao principal", async () => {
       const { open, start, quotaIsBack, implementers } = quotaSetup({
         claudeBackIn: 300,

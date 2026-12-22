@@ -3,6 +3,7 @@ import { Check, ChevronDown, ChevronLeft, Ellipsis } from "lucide-react";
 import { useState } from "react";
 import { MarkdownMessage } from "../../../src/renderer-react/src/components/MarkdownMessage";
 import { splitAgentNote } from "./agent-note";
+import { HeatChip, HotNotice, PowerNotice } from "./Computer";
 import { JobBar } from "./JobBar";
 import type { LinkView, PhoneLink } from "./link";
 import type { Menu } from "./Menus";
@@ -60,6 +61,7 @@ export function JobScreen({
             <LinkState status={view.status} />
           )}
         </div>
+        <HeatChip view={view} onOpen={() => onMenu({ type: "computer" })} />
         <button
           type="button"
           aria-label="Opções do trabalho"
@@ -72,6 +74,8 @@ export function JobScreen({
       </header>
       <div className="space-y-7 pt-3">
         <AwayNotice view={view} onRetry={onRetry} />
+        <PowerNotice link={link} view={view} />
+        <HotNotice view={view} onOpen={() => onMenu({ type: "computer" })} />
         {missing && <p className="py-16 text-center text-sm text-zinc-500">Este trabalho não existe mais.</p>}
         {job && (job.tone === "work" ? <Working job={job} note={note} tasks={tasks} /> : <Stopped job={job} />)}
         {job && <Details job={job} />}

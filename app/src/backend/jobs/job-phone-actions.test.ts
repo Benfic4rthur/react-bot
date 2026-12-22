@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { PhoneAction } from "@openbot/contracts/phone-link";
+import type { PhoneWorkAction } from "@openbot/contracts/phone-link";
 import { afterEach, describe, expect, it } from "vitest";
 import { readArchive } from "./job-archive";
 import { LocalSandboxStageExecutor } from "./job-executor";
@@ -35,7 +35,7 @@ async function setup() {
   await jobs.confirmJobStart({ jobId, taskDescription: "Página de vendas" });
   await jobs.waitForIdle(jobId);
   const controls = () => phoneControls(jobs.getJob(jobId));
-  const act = async (action: PhoneAction) => {
+  const act = async (action: PhoneWorkAction) => {
     await runPhoneAction(jobs, action);
     await jobs.waitForIdle(jobId);
   };

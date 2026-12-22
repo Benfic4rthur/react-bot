@@ -7,13 +7,15 @@ import {
 } from "@openbot/contracts/phone-link";
 import { Archive, ArchiveRestore, MessageSquareText, Pencil, Plus, Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { ComputerSheet } from "./Computer";
 import type { LinkView, PhoneLink } from "./link";
 import { Sheet, SheetRow } from "./Sheet";
 
 export type Menu =
   | { type: "job"; job: PhoneJobCard }
   | { type: "project"; project: PhoneProject; legacyJobId: string | null }
-  | { type: "new"; project: PhoneProject | null };
+  | { type: "new"; project: PhoneProject | null }
+  | { type: "computer" };
 
 export interface SheetTools {
   link: PhoneLink;
@@ -56,6 +58,7 @@ export function MenuSheet({
   onDeleted: (jobId: string) => void;
   onNew: (project: PhoneProject) => void;
 }) {
+  if (menu.type === "computer") return <ComputerSheet tools={tools} />;
   if (!tools.view.commands)
     return (
       <Sheet label="Comandos desligados" onClose={tools.onClose}>

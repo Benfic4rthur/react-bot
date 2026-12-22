@@ -1,8 +1,11 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
+  HEAT_ALERT_DEFAULT,
   type PhonePushSubscription,
+  type RemoteHeatInput,
   randomBytes,
+  readHeatLimit,
   readPushSubscription,
   toBase64Url,
 } from "@openbot/contracts/phone-link";
@@ -27,6 +30,7 @@ export interface SavedRemoteControl {
   removalPending: boolean;
   commands: boolean;
   quotaKey: string | null;
+  heat: RemoteHeatInput;
   phones: SavedPhone[];
 }
 
@@ -68,6 +72,7 @@ export function freshRemoteControl(): SavedRemoteControl {
     removalPending: false,
     commands: true,
     quotaKey: null,
+    heat: { on: false, alertAt: HEAT_ALERT_DEFAULT, autoOff: false },
     phones: [],
   };
 }
@@ -83,8 +88,15 @@ function readSaved(value: unknown): SavedRemoteControl | null {
     removalPending: value.removalPending === true,
     commands: value.commands === true || (value.commands === undefined && value.phones.length === 0),
     quotaKey: isString(value.quotaKey) ? value.quotaKey : null,
+    heat: readHeat(value.heat),
     phones: value.phones.flatMap((phone) => (isDynamicRecord(phone) ? readPhone(phone) : [])),
   };
+}
+
+function readHeat(value: unknown): RemoteHeatInput {
+  if (!isDynamicRecord(value)) return { on: false, alertAt: HEAT_ALERT_DEFAULT, autoOff: false };
+  const limit = readHeatLimit(value) ?? { alertAt: HEAT_ALERT_DEFAULT, autoOff: false };
+  return { on: value.on === true, ...limit };
 }
 
 function readPhone(value: DynamicRecord): SavedPhone[] {

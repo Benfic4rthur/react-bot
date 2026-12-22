@@ -1,7 +1,8 @@
 import type { PhoneJobCard, PhoneProject } from "@openbot/contracts/phone-link";
 import { ChevronRight, Ellipsis, Folder, ListTodo, Plus, Settings } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import type { LinkView } from "./link";
+import { HeatChip, HotNotice, PowerNotice } from "./Computer";
+import type { LinkView, PhoneLink } from "./link";
 import { jobCount, type Menu } from "./Menus";
 import { AwayNotice, ago, JobFace, LinkState, TONES, useNow } from "./parts";
 import { pushSupport } from "./push";
@@ -50,13 +51,14 @@ export function TabBar({ tab, waiting, onTab }: { tab: Tab; waiting: number; onT
 }
 
 export function Home({
+  link,
   tab,
   view,
   onOpen,
   onMenu,
   onOptions,
   onRetry,
-}: ListProps & { tab: "jobs" | "projects"; onOptions: () => void; onRetry: () => void }) {
+}: ListProps & { link: PhoneLink; tab: "jobs" | "projects"; onOptions: () => void; onRetry: () => void }) {
   const canStart = (view.projects ?? []).some((project) => !project.archived);
   const loading = view.jobs === null && (view.status === "connecting" || view.status === "online");
   const suggestPush = view.status === "online" && !view.pushOn && pushSupport() === "ready";
@@ -72,6 +74,7 @@ export function Home({
             <span className="truncate">{view.computer}</span>
           </p>
         </div>
+        <HeatChip view={view} onOpen={() => onMenu({ type: "computer" })} />
         {canStart && (
           <button
             type="button"
@@ -85,6 +88,8 @@ export function Home({
       </header>
       <div className="space-y-7 pt-2">
         <AwayNotice view={view} onRetry={onRetry} />
+        <PowerNotice link={link} view={view} />
+        <HotNotice view={view} onOpen={() => onMenu({ type: "computer" })} />
         {suggestPush && (
           <button type="button" onClick={onOptions} className="card flex w-full items-center gap-3 p-4 text-left">
             <span className="flex-1 text-sm text-zinc-200">

@@ -10,11 +10,16 @@ import {
   type PhoneJobCard,
   type PhoneJobView,
   type PhoneMessage,
+  type PhonePower,
+  type PhonePowerAction,
   type PhoneProject,
   type PhoneQuota,
   type PhoneUpdate,
+  type PhoneWorkAction,
+  type PreparedPush,
   pairingLink,
   type RemoteControlState,
+  type RemoteHeatInput,
   randomBytes,
   readPhoneFrame,
   readPhoneRequest,
@@ -34,6 +39,7 @@ import {
 import { isString } from "@openbot/contracts/runtime-values";
 import type { PhoneNotice } from "../../backend/jobs/job-phone-view";
 import { DAILY_REQUESTS, nextQuotaReset } from "./cloudflare-quota";
+import { HeatMonitor, type HeatSource } from "./heat-monitor";
 import type { RemoteControlStore, SavedPhone, SavedRemoteControl } from "./remote-control-store";
 import type { PushResult } from "./web-push";
 
@@ -48,6 +54,8 @@ const FIRST_RETRY_MS = 2_000;
 const LAST_RETRY_MS = 60_000;
 const QUOTA_MS = 5 * 60_000;
 const REMEMBERED_ACTIONS = 100;
+const OFF_DELAY_MS = { phone: 20_000, heat: 30_000 } as const;
+const OFF_LIMIT_MS = 60_000;
 const PUSH_RETRY_MS = [5_000, 30_000];
 
 export interface RemoteSocket {
@@ -70,7 +78,14 @@ export interface RemoteControlOptions {
     projects(): PhoneProject[];
     job(jobId: string): { view: PhoneJobView; messages: PhoneMessage[] };
   };
-  act(action: PhoneAction): Promise<void>;
+  act(action: PhoneWorkAction): Promise<void>;
+  heat: HeatSource;
+  power: {
+    announce(seconds: number, reason: PhonePower["reason"]): void;
+    stopJobs(): Promise<void>;
+    turnOff(): Promise<void>;
+  };
+  preparePush(saved: SavedRemoteControl, phone: SavedPhone, text: string): PreparedPush | null;
   readUsage(key: string): Promise<number>;
   connect(url: string, protocols: string[], events: RemoteSocketEvents): RemoteSocket;
   push(saved: SavedRemoteControl, phone: SavedPhone, text: string): Promise<PushResult>;
@@ -118,15 +133,31 @@ export class RemoteControl {
   #usage: { used: number | null; problem: string | null; checkedAt: number; day: string } | null = null;
   #readingUsage = false;
   readonly #actions = new Map<string, Promise<string | null>>();
+  readonly #heat: HeatMonitor;
+  #power: PhonePower | null = null;
+  #powerTimer: ReturnType<typeof setTimeout> | null = null;
   #disposed = false;
 
   constructor(options: RemoteControlOptions) {
     this.#options = options;
+    this.#heat = new HeatMonitor(options.heat, {
+      changed: () => this.#heatChanged(),
+      hot: (celsius) =>
+        this.notify({
+          title: "Computador quente",
+          body: `O núcleo mais quente está em ${celsius} °C. Abra o painel para acompanhar ou desligar.`,
+          jobId: "",
+        }),
+      overheated: (celsius) => this.#overheated(celsius),
+      cooled: (why) => this.#cooled(why),
+      warn: (error) => options.warn("Unable to monitor the temperature:", error),
+    });
   }
 
   start(): void {
     if (!this.#available()) return;
     this.#sync();
+    this.#heat.configure(this.#read().heat);
   }
 
   subscribe(listener: (state: RemoteControlState) => void): () => void {
@@ -143,6 +174,7 @@ export class RemoteControl {
       keepAwake: saved?.keepAwake ?? true,
       commands: saved?.commands ?? false,
       quota: this.#quota(),
+      heat: this.#heat.state(),
       connection: this.#connection,
       phones: (saved?.phones ?? []).map(({ id, name, pairedAt, lastSeenAt, push }) => ({
         id,
@@ -220,6 +252,26 @@ export class RemoteControl {
     return this.state();
   }
 
+  async setHeat(heat: RemoteHeatInput): Promise<RemoteControlState> {
+    const turnedOn = heat.on && !this.#read().heat.on;
+    this.#write({ ...this.#read(), heat });
+    this.#heat.configure(heat);
+    if (turnedOn) await this.#heat.openProgram();
+    this.#refresh();
+    this.#changed();
+    return this.state();
+  }
+
+  async openHeatProgram(): Promise<RemoteControlState> {
+    await this.#heat.openProgram();
+    return this.state();
+  }
+
+  installHeatProgram(): RemoteControlState {
+    void this.#heat.install();
+    return this.state();
+  }
+
   async setQuotaKey(text: string): Promise<RemoteControlState> {
     const key = text.trim();
     const now = Date.now();
@@ -279,6 +331,10 @@ export class RemoteControl {
     }
   }
 
+  #notifyAll(notice: PhoneNotice): void {
+    for (const phone of this.#read().phones) if (phone.push) void this.#push(phone.id, notice, 0);
+  }
+
   reconnect(): void {
     if (this.#connection === "off") return;
     this.#retryMs = FIRST_RETRY_MS;
@@ -288,6 +344,8 @@ export class RemoteControl {
 
   dispose(): void {
     this.#disposed = true;
+    this.#heat.dispose();
+    if (this.#powerTimer) clearTimeout(this.#powerTimer);
     this.#endPairing();
     this.#drop();
     if (this.#refreshTimer) clearTimeout(this.#refreshTimer);
@@ -536,12 +594,111 @@ export class RemoteControl {
     this.#update(id, live);
   }
 
+  #heatChanged(): void {
+    if (this.#disposed) return;
+    for (const [id, live] of this.#live) if (live.verified) this.#updateHeat(id, live);
+    this.#changed();
+  }
+
+  #updateHeat(id: string, live: LivePhone): void {
+    const heat = this.#heat.forPhone();
+    if (heat || live.sent.has("heat")) this.#sendChanged(id, live, "heat", { k: "beat", heat });
+  }
+
+  #changePower(action: PhonePowerAction): void {
+    if (action === "shut-down") {
+      this.#countDown("phone");
+      return;
+    }
+    if (this.#power?.stage === "stopping") throw new Error("Agora não dá mais tempo. O computador já está desligando.");
+    this.#setPower(null);
+  }
+
+  #countDown(reason: PhonePower["reason"]): void {
+    if (this.#power) return;
+    const delay = OFF_DELAY_MS[reason];
+    this.#setPower({ offAt: new Date(Date.now() + delay).toISOString(), stage: "counting", reason });
+    this.#powerTimer = setTimeout(() => void this.#turnOff(), delay);
+    this.#options.power.announce(delay / 1_000, reason);
+  }
+
+  #overheated(celsius: number): void {
+    if (this.#power) return;
+    this.#countDown("heat");
+    this.#notifyAll({
+      title: "O computador vai desligar",
+      body: `Está há 1 minuto acima de ${this.#read().heat.alertAt} °C (${celsius} °C agora). Desliga em 30 segundos se não baixar.`,
+      jobId: "",
+    });
+  }
+
+  #cooled(why: "cooler" | "unknown"): void {
+    if (this.#power?.reason !== "heat" || this.#power.stage !== "counting") return;
+    this.#setPower(null);
+    this.#notifyAll(
+      why === "cooler"
+        ? { title: "O computador esfriou", body: "A temperatura baixou e ele continua ligado.", jobId: "" }
+        : { title: "O computador continua ligado", body: "O desligamento por temperatura foi cancelado.", jobId: "" },
+    );
+  }
+
+  #setPower(power: PhonePower | null): void {
+    if (this.#powerTimer) clearTimeout(this.#powerTimer);
+    this.#powerTimer = null;
+    this.#power = power;
+    this.#refresh();
+  }
+
+  async #turnOff(): Promise<void> {
+    if (!this.#power) return;
+    this.#setPower({ ...this.#power, stage: "stopping" });
+    try {
+      await this.#options.power.stopJobs();
+      this.#sendFarewell(true);
+      await this.#outgoing;
+      await this.#options.power.turnOff();
+      this.#powerTimer = setTimeout(() => this.#stillOn(null), OFF_LIMIT_MS);
+    } catch (error) {
+      this.#stillOn(error);
+    }
+  }
+
+  #stillOn(error: unknown): void {
+    this.#options.warn("The computer did not turn off:", error);
+    this.#sendFarewell(false);
+    this.#setPower(null);
+    this.#notifyAll({
+      title: "O computador não desligou",
+      body: "O Windows não aceitou o pedido. Os trabalhos ficaram pausados e salvos.",
+      jobId: "",
+    });
+  }
+
+  #sendFarewell(on: boolean): void {
+    const saved = this.#read();
+    const text = JSON.stringify({
+      title: "Computador desligado",
+      body: `${this.#options.computerName} saiu do ar ${this.#power?.reason === "heat" ? "porque ficou quente demais" : "depois do seu pedido"}. Os trabalhos ficaram salvos para retomar.`,
+      jobId: "",
+    });
+    const pushes = on ? saved.phones.flatMap((phone) => this.#options.preparePush(saved, phone, text) ?? []) : [];
+    this.#queue(async () => this.#socket?.send(JSON.stringify({ t: "farewell", pushes })));
+  }
+
+  async #run(action: PhoneAction): Promise<void> {
+    if (action.type === "shut-down") this.#changePower("shut-down");
+    else if (action.type === "keep-on") this.#changePower("keep-on");
+    else if (action.type === "heat")
+      await this.setHeat({ on: this.#read().heat.on, alertAt: action.alertAt, autoOff: action.autoOff });
+    else await this.#options.act(action);
+  }
+
   #act(phoneId: string, actionId: string, action: PhoneAction): void {
     const key = `${phoneId}:${actionId}`;
     let running = this.#actions.get(key);
     if (!running) {
       running = this.#read().commands
-        ? this.#options.act(action).then(
+        ? this.#run(action).then(
             () => null,
             (error: unknown) => messageOf(error),
           )
@@ -579,7 +736,9 @@ export class RemoteControl {
       projects: this.#options.jobs.projects(),
       commands: saved.commands,
       quota: this.#quota(),
+      power: this.#power,
     });
+    this.#updateHeat(id, live);
     const jobId = live.watching;
     if (jobId) {
       const found = this.#job(jobId);

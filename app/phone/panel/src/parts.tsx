@@ -143,6 +143,7 @@ export function LinkState({ status }: { status: LinkStatus }) {
 
 export function AwayNotice({ view, onRetry }: { view: LinkView; onRetry: () => void }) {
   if (view.status === "online" || view.status === "connecting") return null;
+  if (view.status === "away" && view.power?.stage === "stopping") return null;
   const text =
     view.status === "offline"
       ? "Sem conexão com a internet. Tentando de novo sozinho."

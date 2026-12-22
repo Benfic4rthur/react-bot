@@ -5,9 +5,11 @@ import {
   PHONE_REPLACED_CODE,
   PHONE_REVOKED_CODE,
   type PhoneAction,
+  type PhoneHeat,
   type PhoneJobCard,
   type PhoneJobView,
   type PhoneMessage,
+  type PhonePower,
   type PhoneProject,
   type PhoneQuota,
   type PhoneRequest,
@@ -117,6 +119,13 @@ export async function pairPhone(code: PairingCode, name: string): Promise<SavedL
 
 export type LinkStatus = "connecting" | "online" | "away" | "offline" | "revoked" | "replaced";
 
+const HEAT_TRAIL_MS = 6 * 60_000;
+
+export interface HeatPoint {
+  at: number;
+  celsius: number;
+}
+
 export interface LinkView {
   status: LinkStatus;
   computer: string;
@@ -129,6 +138,9 @@ export interface LinkView {
   pushTest: boolean | null;
   commands: boolean;
   quota: PhoneQuota | null;
+  heat: PhoneHeat | null;
+  heatTrail: HeatPoint[];
+  power: PhonePower | null | undefined;
 }
 
 interface WaitingAction {
@@ -169,6 +181,9 @@ export class PhoneLink {
       pushTest: null,
       commands: false,
       quota: null,
+      heat: null,
+      heatTrail: [],
+      power: undefined,
     };
   }
 
@@ -385,6 +400,15 @@ export class PhoneLink {
     this.#apply(asUpdate(update));
   }
 
+  #trail(heat: PhoneHeat | null): HeatPoint[] {
+    if (heat?.celsius == null) return [];
+    const now = Date.now();
+    return [
+      ...this.#view.heatTrail.filter((point) => point.at > now - HEAT_TRAIL_MS),
+      { at: now, celsius: heat.celsius },
+    ];
+  }
+
   #apply(update: PhoneUpdate): void {
     const heard = { status: "online", heardAt: Date.now() } as const;
     if (update.k === "state") {
@@ -397,6 +421,7 @@ export class PhoneLink {
         projects: update.projects ?? null,
         commands: update.commands ?? false,
         quota: update.quota ?? null,
+        power: update.power,
       });
       return;
     }
@@ -407,6 +432,10 @@ export class PhoneLink {
     }
     if (update.k === "push-result") {
       this.#set({ ...heard, pushTest: update.ok });
+      return;
+    }
+    if (update.k === "beat" && update.heat !== undefined) {
+      this.#set({ ...heard, heat: update.heat, heatTrail: this.#trail(update.heat) });
       return;
     }
     const { job } = this.#view;

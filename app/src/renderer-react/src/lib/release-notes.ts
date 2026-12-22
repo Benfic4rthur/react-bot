@@ -6,6 +6,16 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.102.0",
+    date: "22/12/2026",
+    items: [
+      "O celular mostra ao vivo a temperatura do computador. Ligue em Configurações > Remote Control.",
+      "Você escolhe a temperatura máxima e recebe um aviso quando passar dela.",
+      "Se quiser, o computador desliga sozinho quando fica 1 minuto acima do máximo e não esfria.",
+      "Dá para desligar o computador pelo celular. Os trabalhos param e ficam salvos.",
+    ],
+  },
+  {
     version: "0.101.0",
     date: "22/12/2026",
     items: [

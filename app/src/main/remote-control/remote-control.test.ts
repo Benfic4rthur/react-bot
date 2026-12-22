@@ -9,6 +9,7 @@ import {
   type PhoneJobCard,
   type PhoneJobView,
   type PhoneRequest,
+  type RemoteHeatInput,
   randomBytes,
   readPairingLink,
   readPhoneAction,
@@ -26,8 +27,10 @@ import {
   sealPairing,
 } from "@openbot/contracts/phone-link-crypto";
 import { type DynamicRecord, isDynamicRecord, isString, isValueArray } from "@openbot/contracts/runtime-values";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { billedRequests, readCloudflareUsage } from "./cloudflare-quota";
+import { parseCoreTemp } from "./core-temp";
+import { HeatMonitor, type HeatReading } from "./heat-monitor";
 import { RemoteControl, type RemoteSocketEvents } from "./remote-control-service";
 import {
   createRemoteControlStore,
@@ -79,6 +82,8 @@ class Bench {
   readonly pushed: { phone: string; text: string }[] = [];
   readonly acted: PhoneAction[] = [];
   events: RemoteSocketEvents | null = null;
+  reading: { celsius: number; max: number | null } | null = null;
+  readonly power: string[] = [];
   readonly remote = new RemoteControl({
     panelUrl: "https://painel.example",
     computerName: "PC",
@@ -100,6 +105,18 @@ class Bench {
       this.acted.push(action);
       if (action.type === "resume") throw new Error("Sem franquia.");
     },
+    heat: {
+      read: () => this.reading,
+      find: async () => null,
+      install: async () => undefined,
+      open: async () => undefined,
+    },
+    power: {
+      announce: () => undefined,
+      stopJobs: async () => void this.power.push("stop"),
+      turnOff: async () => void this.power.push("off"),
+    },
+    preparePush: () => ({ endpoint: SUBSCRIPTION.endpoint, authorization: "vapid t=a, k=b", body: "AAAA" }),
     readUsage: async (key) => {
       if (key !== "boa") throw new Error("O Cloudflare recusou esta chave.");
       return 1_234;
@@ -150,6 +167,7 @@ function bench(): Bench {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   for (const created of benches.splice(0)) created.remote.dispose();
 });
 
@@ -441,5 +459,126 @@ describe("phone notifications", () => {
       "https://web.push.apple.com:8443/a",
     ])
       expect(readPushSubscription({ ...SUBSCRIPTION, endpoint })).toBeNull();
+  });
+});
+
+function heatBench(settings: RemoteHeatInput) {
+  const events: string[] = [];
+  let reading: HeatReading | null = null;
+  const monitor = new HeatMonitor(
+    { read: () => reading, find: async () => null, install: async () => undefined, open: async () => undefined },
+    {
+      changed: () => undefined,
+      hot: () => events.push("hot"),
+      overheated: () => events.push("overheated"),
+      cooled: (why) => events.push(why),
+      warn: () => undefined,
+    },
+  );
+  monitor.configure(settings);
+  let now = Date.now() + 60_000;
+  const spend = (seconds: number, celsius: number | null) => {
+    reading = celsius === null ? null : { celsius, max: 105 };
+    for (let second = 0; second < seconds; second += 1) {
+      now += 1_000;
+      monitor.tick(now);
+    }
+    return events.splice(0);
+  };
+  const sleep = (ms: number) => {
+    now += ms;
+  };
+  return { monitor, spend, sleep };
+}
+
+describe("computer temperature", () => {
+  it("reads the hottest core from Core Temp", () => {
+    const bytes = new Uint8Array(2_686);
+    const data = new DataView(bytes.buffer);
+    data.setUint32(1_024, 105, true);
+    data.setUint32(1_536, 3, true);
+    data.setUint32(1_540, 1, true);
+    [61, 72, 64, 140].forEach((value, core) => void data.setFloat32(1_544 + core * 4, value, true));
+    expect(parseCoreTemp(bytes)).toEqual({ celsius: 72, max: 105 });
+    bytes[2_685] = 1;
+    expect(parseCoreTemp(bytes)).toEqual({ celsius: 44, max: 105 });
+    expect(parseCoreTemp(new Uint8Array(2_686))).toBeNull();
+  });
+
+  it("asks to turn off only after a full minute above the limit and gives up when it cools", () => {
+    const { monitor, spend, sleep } = heatBench({ on: true, alertAt: 95, autoOff: true });
+    expect(spend(40, 97)).toEqual(["hot"]);
+    expect(spend(10, 80)).toEqual([]);
+    expect(spend(55, 97)).toEqual([]);
+    expect(spend(10, 97)).toEqual(["overheated"]);
+    expect(spend(10, 80)).toEqual(["cooler"]);
+    expect(spend(30, 97)).toEqual([]);
+    sleep(3_600_000);
+    expect(spend(30, 97)).toEqual(["hot"]);
+    expect(spend(40, 97)).toEqual(["overheated"]);
+    expect(spend(3, null)).toEqual([]);
+    expect(spend(10, null)).toEqual(["unknown"]);
+    monitor.dispose();
+  });
+
+  it("never asks to turn off while the option is unchecked", () => {
+    const { monitor, spend } = heatBench({ on: true, alertAt: 95, autoOff: false });
+    expect(spend(300, 104)).toEqual(["hot"]);
+    monitor.dispose();
+  });
+});
+
+describe("turning the computer off", () => {
+  async function connected() {
+    const target = bench();
+    const { id, key } = await pair(target);
+    const phone = await openPhone(target, id, key);
+    await phone.ask({ k: "push", subscription: SUBSCRIPTION });
+    await expect.poll(() => target.remote.state().phones[0]?.notifications).toBe(true);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    const farewells = () => target.sent.filter((entry) => entry.t === "farewell").map((entry) => entry.pushes);
+    const titles = () => target.pushed.map((entry) => String(readRecord(entry.text)?.title));
+    return { target, phone, farewells, titles };
+  }
+
+  it("stops the jobs, leaves the notice with the relay and only then turns off", async () => {
+    const { target, phone, farewells, titles } = await connected();
+    await phone.ask({ k: "act", id: "off", action: { type: "shut-down" } });
+    await expect.poll(() => vi.getTimerCount()).toBeGreaterThan(0);
+    await vi.advanceTimersByTimeAsync(19_000);
+    expect(target.power).toEqual([]);
+    await vi.advanceTimersByTimeAsync(2_000);
+    await expect.poll(() => target.power).toEqual(["stop", "off"]);
+    expect(farewells()).toEqual([[{ endpoint: SUBSCRIPTION.endpoint, authorization: "vapid t=a, k=b", body: "AAAA" }]]);
+    await vi.advanceTimersByTimeAsync(61_000);
+    await expect.poll(() => farewells().at(-1)).toEqual([]);
+    expect(titles()).toEqual(["O computador não desligou"]);
+  });
+
+  it("keeps the computer on when the phone cancels or commands are off", async () => {
+    const { target, phone } = await connected();
+    await phone.ask({ k: "act", id: "off", action: { type: "shut-down" } });
+    await phone.ask({ k: "act", id: "on", action: { type: "keep-on" } });
+    await expect.poll(async () => await phone.read()).toMatchObject({ k: "done", id: "on", problem: null });
+    target.remote.setCommands(false);
+    await phone.ask({ k: "act", id: "off2", action: { type: "shut-down" } });
+    await expect.poll(async () => await phone.read()).toMatchObject({ k: "done", id: "off2" });
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(target.power).toEqual([]);
+  });
+
+  it("turns off by itself when the processor stays too hot and not when it cools in time", async () => {
+    const { target, titles } = await connected();
+    target.reading = { celsius: 99, max: 105 };
+    await target.remote.setHeat({ on: true, alertAt: 95, autoOff: true });
+    await vi.advanceTimersByTimeAsync(70_000);
+    expect(titles()).toEqual(["O computador vai desligar"]);
+    target.reading = { celsius: 70, max: 105 };
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(titles()).toEqual(["O computador vai desligar", "O computador esfriou"]);
+    expect(target.power).toEqual([]);
+    target.reading = { celsius: 99, max: 105 };
+    await vi.advanceTimersByTimeAsync(100_000);
+    await expect.poll(() => target.power).toEqual(["stop", "off"]);
   });
 });

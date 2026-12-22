@@ -1,6 +1,9 @@
 import { DurableObject } from "cloudflare:workers";
 import {
+  FAREWELL_PUSHES,
+  fromBase64Url,
   hashToken,
+  isPushEndpoint,
   PHONE_LINK_MAX_MESSAGE,
   PHONE_LINK_MAX_PHONES,
   PHONE_LINK_PING,
@@ -8,6 +11,7 @@ import {
   PHONE_LINK_PROTOCOL,
   PHONE_REPLACED_CODE,
   PHONE_REVOKED_CODE,
+  type PreparedPush,
   readRecord,
   roomForHost,
 } from "@openbot/contracts/phone-link";
@@ -42,6 +46,9 @@ interface Access {
 }
 
 const HOST_SILENCE_MS = 100_000;
+const FAREWELL_CHECK_MS = 130_000;
+const FAREWELL_TTL_SECONDS = 12 * 60 * 60;
+const MAX_PUSH_TEXT = 6_000;
 const ROOM_PATH = /^\/v1\/room\/([A-Za-z0-9_-]{43})$/u;
 const CREDENTIAL = /^(host|phone|pair)\.([A-Za-z0-9_-]{1,64})\.([A-Za-z0-9_-]{43})$/u;
 
@@ -105,6 +112,7 @@ export class PhoneRoom extends DurableObject<Env> {
     this.ctx.acceptWebSocket(server, credential.role === "phone" ? ["phone", same] : [same]);
     server.serializeAttachment({ role: credential.role, id } satisfies Attachment);
     if (credential.role === "host") {
+      await this.ctx.storage.delete("farewell");
       this.#tellPhones(true, server);
       for (const phone of this.ctx.getWebSockets("phone")) {
         const attachment = readAttachment(phone);
@@ -140,6 +148,15 @@ export class PhoneRoom extends DurableObject<Env> {
       if (access) await this.#allow(access);
       return;
     }
+    if (value.t === "farewell") {
+      const pushes = readFarewell(value.pushes);
+      if (pushes.length === 0) await this.ctx.storage.delete("farewell");
+      else {
+        await this.ctx.storage.put("farewell", pushes);
+        await this.ctx.storage.setAlarm(Date.now() + FAREWELL_CHECK_MS);
+      }
+      return;
+    }
     if (value.t === "to" && isString(value.id) && isString(value.data)) {
       for (const target of [...this.ctx.getWebSockets(`phone:${value.id}`), ...this.ctx.getWebSockets("pair")]) {
         if (readAttachment(target)?.id === value.id) deliver(target, JSON.stringify({ t: "data", data: value.data }));
@@ -147,12 +164,28 @@ export class PhoneRoom extends DurableObject<Env> {
     }
   }
 
-  override webSocketClose(socket: WebSocket): void {
+  override async webSocketClose(socket: WebSocket): Promise<void> {
     this.#left(socket);
+    await this.#sayFarewell(socket);
   }
 
-  override webSocketError(socket: WebSocket): void {
+  override async webSocketError(socket: WebSocket): Promise<void> {
     this.#left(socket);
+    await this.#sayFarewell(socket);
+  }
+
+  override async alarm(): Promise<void> {
+    await this.#sayFarewell();
+    await this.ctx.storage.delete("farewell");
+  }
+
+  async #sayFarewell(gone?: WebSocket): Promise<void> {
+    if (gone && readAttachment(gone)?.role !== "host") return;
+    if (this.#host(gone)) return;
+    const pushes = await this.ctx.storage.get<PreparedPush[]>("farewell");
+    if (!pushes) return;
+    await this.ctx.storage.delete("farewell");
+    await Promise.all(pushes.map(sendFarewell));
   }
 
   #left(socket: WebSocket): void {
@@ -201,6 +234,39 @@ export class PhoneRoom extends DurableObject<Env> {
       const id = readAttachment(phone)?.id;
       if (!id || !known.has(id)) phone.close(PHONE_REVOKED_CODE, "revoked");
     }
+  }
+}
+
+function readFarewell(value: unknown): PreparedPush[] {
+  if (!isValueArray(value)) return [];
+  return value.slice(0, FAREWELL_PUSHES).flatMap((push) => {
+    if (!isDynamicRecord(push)) return [];
+    const { endpoint, authorization, body } = push;
+    if (!isString(endpoint) || !isString(authorization) || !isString(body)) return [];
+    if (!isPushEndpoint(endpoint) || !authorization.startsWith("vapid ")) return [];
+    if (authorization.length > MAX_PUSH_TEXT || body.length > MAX_PUSH_TEXT) return [];
+    return [{ endpoint, authorization, body }];
+  });
+}
+
+async function sendFarewell({ endpoint, authorization, body }: PreparedPush): Promise<void> {
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      redirect: "manual",
+      headers: {
+        Authorization: authorization,
+        "Content-Encoding": "aes128gcm",
+        "Content-Type": "application/octet-stream",
+        TTL: String(FAREWELL_TTL_SECONDS),
+        Urgency: "high",
+      },
+      body: fromBase64Url(body),
+    });
+    await response.body?.cancel();
+    if (!response.ok) console.warn("A farewell notice was refused:", response.status);
+  } catch {
+    console.warn("A farewell notice could not be sent.");
   }
 }
 

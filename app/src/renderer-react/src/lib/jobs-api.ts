@@ -48,7 +48,7 @@ import type {
   SynthesizeReaderInput,
   TunaBotUpdateState,
 } from "@openbot/contracts/ipc-jobs";
-import type { RemoteControlState } from "@openbot/contracts/phone-link";
+import type { RemoteControlState, RemoteHeatInput } from "@openbot/contracts/phone-link";
 import type { OpenBotVoiceWindow } from "./dictation";
 import type { OpenBotGitHubWindow } from "./github-api";
 import type { OpenBotProvidersWindow } from "./providers-api";
@@ -123,6 +123,9 @@ export interface JobsApi {
   removePhone?(id: string): Promise<RemoteControlState>;
   setRemoteKeepAwake?(enabled: boolean): Promise<RemoteControlState>;
   setRemoteCommands?(enabled: boolean): Promise<RemoteControlState>;
+  setRemoteHeat?(input: RemoteHeatInput): Promise<RemoteControlState>;
+  openHeatProgram?(): Promise<RemoteControlState>;
+  installHeatProgram?(): Promise<RemoteControlState>;
   setRemoteQuotaKey?(key: string): Promise<RemoteControlState>;
   setArchived?(input: SetArchivedInput): Promise<JobArchive>;
   onRemoteControlEvent?(listener: (state: RemoteControlState) => void): () => void;

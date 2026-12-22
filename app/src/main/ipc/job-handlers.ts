@@ -34,6 +34,7 @@ import {
   parseReaderVoice,
   parseSynthesizeReaderInput,
 } from "@openbot/contracts/ipc-jobs";
+import { readRemoteHeat } from "@openbot/contracts/phone-link";
 import { type BrowserWindow, shell } from "electron";
 import type { JobService } from "../../backend/jobs/job-service";
 import { pickFolder } from "../folder-dialog";
@@ -90,6 +91,9 @@ export function jobIpcHandlers({
         },
         (enabled) => remoteControl.setCommands(enabled),
       ),
+      setRemoteHeat: payloadHandler(readRemoteHeat, (input) => remoteControl.setHeat(input)),
+      openHeatProgram: handler(() => remoteControl.openHeatProgram()),
+      installHeatProgram: handler(() => remoteControl.installHeatProgram()),
       setRemoteQuotaKey: payloadHandler(
         (value) => {
           if (typeof value !== "string" || value.length > 300) throw new Error("Expected a short text.");

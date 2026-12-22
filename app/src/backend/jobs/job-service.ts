@@ -4885,18 +4885,28 @@ export class JobService {
     this.#networkWaits.set(jobId, setTimeout(check, 30_000));
   }
 
-  #pauseNow(jobId: string): void {
+  stopAllNow(): number {
+    const ids = this.runningJobIds();
+    for (const id of ids)
+      this.#pauseNow(
+        id,
+        "Pausado para desligar o computador",
+        "O computador ia desligar. O progresso ficou salvo: clique em Retomar trabalho para continuar de onde parou.",
+      );
+    return ids.length;
+  }
+
+  #pauseNow(
+    jobId: string,
+    title = "Pausado com segurança",
+    body = "O trabalho foi pausado entre uma tarefa e outra. O progresso ficou salvo: clique em Retomar trabalho para continuar de onde parou.",
+  ): void {
     this.#safePause.delete(jobId);
     const job = this.db.getJobSummary(jobId);
     const active = this.#activeRuns.get(jobId);
     if (job?.status !== "running" || !active) return;
     active.abort.abort();
-    this.#markInterrupted(
-      job,
-      this.#now(),
-      "Pausado com segurança",
-      "O trabalho foi pausado entre uma tarefa e outra. O progresso ficou salvo: clique em Retomar trabalho para continuar de onde parou.",
-    );
+    this.#markInterrupted(job, this.#now(), title, body);
     this.#liveActivity.delete(jobId);
     this.#emit({ type: "job-updated", jobId });
   }

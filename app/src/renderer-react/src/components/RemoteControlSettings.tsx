@@ -3,6 +3,7 @@ import { Bell, BellOff, QrCode, Smartphone, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { type JobsApi, resolveDesktopJobsApi } from "../lib/jobs-api";
 import { formatShortTime } from "../lib/stage-meta";
+import { RemoteHeatCard } from "./RemoteHeatCard";
 
 const CONNECTION: Record<RemoteControlState["connection"], { label: string; dot: string }> = {
   off: { label: "Desligado", dot: "bg-zinc-500" },
@@ -190,10 +191,13 @@ export function RemoteControlSettings() {
         <span>
           <span className="block text-sm text-zinc-100">Permitir comandos pelo celular</span>
           <span className="block text-xs text-zinc-400">
-            Aprovar, mandar pedidos, tirar dúvidas, pausar, retomar e arquivar. Desligado, o celular só acompanha.
+            Aprovar, mandar pedidos, tirar dúvidas, pausar, retomar, arquivar e desligar o computador. Desligado, o
+            celular só acompanha.
           </span>
         </span>
       </label>
+
+      <RemoteHeatCard heat={state.heat} busy={busy} onRun={(action) => void run(action)} />
 
       <QuotaCard
         quota={state.quota}

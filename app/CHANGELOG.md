@@ -6,6 +6,19 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.102.0] - 2026-12-22
+
+### Added
+
+- **Temperatura no celular:** em **Configurações > Remote Control**, marque **Monitorar a temperatura pelo celular** e o painel mostra ao vivo o núcleo mais quente do processador, com os últimos 5 minutos. A leitura vem do Core Temp. Se ele não estiver no computador, o TunaBot baixa e instala com a sua permissão.
+- **Aviso de computador quente:** escolha a temperatura máxima, no computador ou no celular. Passando dela, o celular recebe um aviso.
+- **Desligar se não esfriar:** opcional e desligado por padrão. Depois de 1 minuto acima da temperatura máxima, o celular avisa que o computador desliga em 30 segundos. Se a temperatura baixar, o desligamento é cancelado sozinho.
+- **Desligar computador pelo celular:** pede confirmação e dá 20 segundos para cancelar. Os trabalhos param e ficam salvos para retomar, e o celular avisa quando o computador saiu do ar. Os outros programas fecham sem salvar, e não dá para ligar o computador de novo pelo celular.
+
+### Changed
+
+- **Lista de tarefas no celular:** a tela do trabalho mostra a lista completa e numerada, com as prontas marcadas e a que está sendo feita agora em destaque.
+
 ## [0.101.0] - 2026-12-22
 
 ### Added

@@ -1,5 +1,5 @@
 import type { JobDetail } from "@openbot/contracts/ipc-jobs";
-import type { PhoneAction, PhoneApproval, PhoneJobControls, PhoneWriteMode } from "@openbot/contracts/phone-link";
+import type { PhoneApproval, PhoneJobControls, PhoneWorkAction, PhoneWriteMode } from "@openbot/contracts/phone-link";
 import type { JobService } from "./job-service";
 
 const CHANGED = "Isto mudou depois que você abriu. Confira de novo antes de confirmar.";
@@ -81,7 +81,7 @@ function approval(detail: JobDetail): PhoneApproval | null {
   return { kind: "delivery", id: pending.id, choices };
 }
 
-export async function runPhoneAction(jobs: JobService, action: PhoneAction): Promise<void> {
+export async function runPhoneAction(jobs: JobService, action: PhoneWorkAction): Promise<void> {
   if (action.type === "project") {
     const { projectId, move } = action;
     if (move === "delete") jobs.deleteProject(projectId);

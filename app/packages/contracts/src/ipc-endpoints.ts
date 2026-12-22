@@ -907,7 +907,7 @@ import type { MarketplaceListingLink } from "./marketplace-links";
 import type { AccountSession, MobileConnectedDevice, MobileConnectLink, MobileConnectTicket } from "./mobile-connect";
 import type { McpManagementInput, McpManagementState } from "./openbot-mcp";
 import type { AcceptedOwnerTransfer, OwnerTransfer } from "./owner-transfer";
-import type { RemoteControlState } from "./phone-link";
+import type { RemoteControlState, RemoteHeatInput } from "./phone-link";
 import type { PluginCatalog } from "./plugin-catalog";
 import type { ReferralPageRequest, ReferralState } from "./referral";
 import type { AgentActiveQueues } from "./team-protocol/agent-active-queues-v1";
@@ -2617,6 +2617,9 @@ export const IPC_ENDPOINTS = {
     removePhone: request<string, RemoteControlState>()("jobs:remove-phone"),
     setRemoteKeepAwake: request<boolean, RemoteControlState>()("jobs:set-remote-keep-awake"),
     setRemoteCommands: request<boolean, RemoteControlState>()("jobs:set-remote-commands"),
+    setRemoteHeat: request<RemoteHeatInput, RemoteControlState>()("jobs:set-remote-heat"),
+    openHeatProgram: request<undefined, RemoteControlState>()("jobs:open-heat-program"),
+    installHeatProgram: request<undefined, RemoteControlState>()("jobs:install-heat-program"),
     setRemoteQuotaKey: request<string, RemoteControlState>()("jobs:set-remote-quota-key"),
     setArchived: request<SetArchivedInput, JobArchive>()("jobs:set-archived"),
     event: event<JobPushEvent>()("jobs:event"),

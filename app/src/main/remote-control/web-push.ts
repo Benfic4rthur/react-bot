@@ -7,7 +7,7 @@ import {
   randomBytes,
   sign,
 } from "node:crypto";
-import type { PhonePushSubscription } from "@openbot/contracts/phone-link";
+import type { PhonePushSubscription, PreparedPush } from "@openbot/contracts/phone-link";
 
 const RECORD_SIZE = 4_096;
 const MAX_PLAIN_BYTES = 3_000;
@@ -81,6 +81,19 @@ export function encryptPush(
     cipher.final(),
     cipher.getAuthTag(),
   ]);
+}
+
+export function preparePush(
+  keys: PushKeys,
+  subject: string,
+  subscription: PhonePushSubscription,
+  text: string,
+): PreparedPush {
+  return {
+    endpoint: subscription.endpoint,
+    authorization: pushAuthorization(keys, subscription.endpoint, subject, Date.now()),
+    body: encryptPush(subscription, text).toString("base64url"),
+  };
 }
 
 export type PushResult = "sent" | "gone" | "failed";

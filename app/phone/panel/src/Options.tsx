@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { LinkView, PhoneLink } from "./link";
+import type { Menu } from "./Menus";
 import { clock, LinkState, Meter } from "./parts";
 import { pushSupport, turnPushOff, turnPushOn } from "./push";
 
@@ -9,7 +10,17 @@ const SUPPORT_NOTES = {
   unsupported: "Este navegador não recebe avisos.",
 } as const;
 
-export function Options({ link, view, onForget }: { link: PhoneLink; view: LinkView; onForget: () => void }) {
+export function Options({
+  link,
+  view,
+  onForget,
+  onMenu,
+}: {
+  link: PhoneLink;
+  view: LinkView;
+  onForget: () => void;
+  onMenu: (menu: Menu) => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
@@ -41,7 +52,8 @@ export function Options({ link, view, onForget }: { link: PhoneLink; view: LinkV
       <section className="card space-y-4 p-5">
         <h2 className="text-[17px] font-semibold tracking-tight">Avisos no celular</h2>
         <p className="text-sm leading-relaxed text-zinc-400">
-          Plano pronto, entrega para aprovar, franquia que acabou ou renovou, trabalho concluído e erro.
+          Plano pronto, entrega para aprovar, franquia que acabou ou renovou, trabalho concluído, erro e computador
+          quente.
         </p>
         {support === "ready" ? (
           <>
@@ -91,6 +103,16 @@ export function Options({ link, view, onForget }: { link: PhoneLink; view: LinkV
       <section className="card space-y-4 p-5">
         <h2 className="text-[17px] font-semibold tracking-tight">{view.computer}</h2>
         <LinkState status={view.status} />
+        {view.power !== undefined && (
+          <button
+            type="button"
+            disabled={!online}
+            onClick={() => onMenu({ type: "computer" })}
+            className="btn-quiet w-full"
+          >
+            {view.heat ? "Temperatura e desligar" : "Desligar computador"}
+          </button>
+        )}
         {asking ? (
           <div className="grid grid-cols-2 gap-2">
             <button type="button" onClick={onForget} className="btn-danger">

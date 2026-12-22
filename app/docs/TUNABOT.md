@@ -86,7 +86,9 @@ bun run react:dev
 - O repassador só vê dados criptografados. A chave de cada celular nasce na leitura do QR Code (ECDH P-256 com o segredo do código) e cada conexão usa chaves novas (AES-256-GCM com contador). As regras ficam em `packages/contracts/src/phone-link.ts` e `phone-link-crypto.ts`.
 - Os comandos do celular passam por `src/backend/jobs/job-phone-actions.ts`. Cada aprovação leva o identificador do que estava na tela; se mudou, o TunaBot recusa. Um comando repetido depois de uma reconexão roda uma vez só.
 - A franquia do painel é lida com uma chave do Cloudflare só com as permissões Account Analytics: Read e Account Settings: Read, salva em **Configurações > Remote Control > Sou o administrador do painel**. Nunca coloque essa chave no código.
-- Os avisos vão do computador direto para o serviço do navegador (Apple, Google, Mozilla ou Microsoft), sem passar pelo repassador.
+- Os avisos vão do computador direto para o serviço do navegador (Apple, Google, Mozilla ou Microsoft), sem passar pelo repassador. A exceção é o aviso de computador desligado, explicado abaixo.
+- A temperatura vem da memória compartilhada do Core Temp (`core-temp.ts`), lida a cada segundo só com a opção ligada. O `heat-monitor.ts` decide o aviso e o desligamento automático. A instalação usa o pacote oficial `ALCPU.CoreTemp` do winget.
+- Antes de desligar, o TunaBot para os trabalhos (`stopAllNow`) e deixa no repassador o aviso "Computador desligado" já criptografado. O repassador só envia quando a conexão do computador cai e apaga se ele voltar. Em desenvolvimento o computador nunca é desligado.
 - Testar no computador: `node node_modules/vite/bin/vite.js build -c phone/vite.config.ts`, depois `wrangler dev` dentro de `phone`, e abrir o TunaBot de desenvolvimento com `TUNABOT_PANEL_URL=http://127.0.0.1:8787`.
 - Publicar: o mesmo build e `wrangler deploy` dentro de `phone`.
 

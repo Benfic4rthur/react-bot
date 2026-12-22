@@ -126,9 +126,10 @@ function Connected({ saved, onForget }: { saved: SavedLink; onForget: () => void
       ) : (
         <>
           {tab === "options" ? (
-            <Options link={link} view={view} onForget={onForget} />
+            <Options link={link} view={view} onForget={onForget} onMenu={setMenu} />
           ) : (
             <Home
+              link={link}
               tab={tab}
               view={view}
               onOpen={show}
