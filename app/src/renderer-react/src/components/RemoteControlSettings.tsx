@@ -11,6 +11,55 @@ const CONNECTION: Record<RemoteControlState["connection"], { label: string; dot:
   offline: { label: "Sem conexão, tentando de novo", dot: "bg-rose-400" },
 };
 
+const QUOTA_CHECK_MS = 60_000;
+
+export function RemoteQuotaSummary() {
+  const [api] = useState(resolveDesktopJobsApi);
+  const [quota, setQuota] = useState<PhoneQuota | null>(null);
+
+  useEffect(() => {
+    let current = true;
+    const read = () =>
+      void api
+        ?.getRemoteControl?.()
+        .then((next) => current && setQuota(next.quota))
+        .catch(() => undefined);
+    const stop = api?.onRemoteControlEvent?.((next) => setQuota(next.quota));
+    const timer = window.setInterval(read, QUOTA_CHECK_MS);
+    read();
+    return () => {
+      current = false;
+      window.clearInterval(timer);
+      stop?.();
+    };
+  }, [api]);
+
+  if (!quota) return null;
+  return (
+    <span className="block w-full space-y-1.5">
+      <span className="flex flex-wrap items-baseline justify-between gap-x-3 text-xs">
+        <span className="text-zinc-300">Franquia diária do painel</span>
+        <span className="tabular-nums text-zinc-300">{quotaText(quota)}</span>
+      </span>
+      <QuotaBar quota={quota} />
+    </span>
+  );
+}
+
+function quotaText(quota: PhoneQuota): string {
+  if (quota.used !== null) return `${quota.used.toLocaleString("pt-BR")} de ${quota.limit.toLocaleString("pt-BR")}`;
+  return quota.problem ? "Sem leitura" : "Consultando…";
+}
+
+function QuotaBar({ quota }: { quota: PhoneQuota }) {
+  const percent = Math.min(100, Math.round(((quota.used ?? 0) / quota.limit) * 100));
+  return (
+    <span className="block h-1.5 overflow-hidden rounded-full bg-white/[0.08]">
+      <span className="block h-full rounded-full bg-sky-400" style={{ width: `${percent}%` }} />
+    </span>
+  );
+}
+
 export function RemoteControlSettings() {
   const [api] = useState(resolveDesktopJobsApi);
   const [state, setState] = useState<RemoteControlState | null>(null);
@@ -167,7 +216,6 @@ function QuotaCard({
   const [open, setOpen] = useState(false);
   const [key, setKey] = useState("");
   if (quota) {
-    const percent = Math.min(100, Math.round(((quota.used ?? 0) / quota.limit) * 100));
     return (
       <section
         aria-label="Franquia diária do painel"
@@ -175,17 +223,9 @@ function QuotaCard({
       >
         <div className="flex items-baseline justify-between gap-3">
           <h3 className="text-sm text-zinc-100">Franquia diária do painel</h3>
-          <span className="text-xs tabular-nums text-zinc-300">
-            {quota.used === null
-              ? quota.problem
-                ? "Sem leitura"
-                : "Consultando…"
-              : `${quota.used.toLocaleString("pt-BR")} de ${quota.limit.toLocaleString("pt-BR")}`}
-          </span>
+          <span className="text-xs tabular-nums text-zinc-300">{quotaText(quota)}</span>
         </div>
-        <div className="h-1.5 overflow-hidden rounded-full bg-white/[0.08]">
-          <div className="h-full rounded-full bg-sky-400" style={{ width: `${percent}%` }} />
-        </div>
+        <QuotaBar quota={quota} />
         <p className="text-xs text-zinc-400">
           {quota.problem ??
             `Soma aproximada de todos que usam o painel. Renova em ${formatShortTime(quota.resetsAt)}. Só aparece para você.`}

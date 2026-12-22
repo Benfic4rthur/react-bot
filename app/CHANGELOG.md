@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.100.1] - 2026-12-22
+
+### Changed
+
+- **Franquia do painel com a seção fechada:** quem administra o painel vê a franquia diária em **Configurações > Remote Control** mesmo com a seção recolhida.
+
 ### Fixed
 
 - O painel do celular não fica mais preso em "Conectando…" quando o iPhone abre duas conexões quase juntas. O painel já publicado tem a correção.

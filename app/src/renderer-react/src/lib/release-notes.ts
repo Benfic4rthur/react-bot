@@ -6,6 +6,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.100.1",
+    date: "22/12/2026",
+    items: [
+      "Quem administra o painel do celular vê a franquia diária mesmo com o Remote Control fechado em Configurações.",
+      "O painel do celular não fica mais preso em Conectando.",
+      "A tela da franquia mostra as duas permissões que a chave do Cloudflare precisa.",
+    ],
+  },
+  {
     version: "0.100.0",
     date: "22/12/2026",
     items: [

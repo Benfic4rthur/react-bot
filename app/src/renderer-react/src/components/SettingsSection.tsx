@@ -51,7 +51,9 @@ export function SettingsSection({
             {badge}
           </span>
           {subtitle && <span className="mt-0.5 block text-xs leading-relaxed text-zinc-400">{subtitle}</span>}
-          {!open && collapsedSummary && <span className="mt-2.5 flex flex-wrap gap-1.5">{collapsedSummary}</span>}
+          {!open && collapsedSummary && (
+            <span className="mt-2.5 flex flex-wrap gap-1.5 empty:hidden">{collapsedSummary}</span>
+          )}
         </span>
         <ChevronDown
           className={`mt-0.5 h-4 w-4 shrink-0 text-zinc-400 transition-transform duration-300 group-hover:text-zinc-100 ${open ? "" : "-rotate-90"}`}

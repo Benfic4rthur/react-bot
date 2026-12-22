@@ -63,7 +63,7 @@ import { GitHubMark } from "./GitHubRepoPicker";
 import { JobViewSettings } from "./JobViewSettings";
 import { ReaderVoiceSettings } from "./ReaderVoiceSettings";
 import { ReleaseNotesSettings } from "./ReleaseNotesSettings";
-import { RemoteControlSettings } from "./RemoteControlSettings";
+import { RemoteControlSettings, RemoteQuotaSummary } from "./RemoteControlSettings";
 import { SettingsSection } from "./SettingsSection";
 import { UpdateHeaderControl } from "./UpdateHeaderControl";
 
@@ -792,6 +792,7 @@ export function ProvidersPanel({
             icon={<Smartphone className="h-4 w-4 text-zinc-300" />}
             title="Remote Control"
             subtitle="Acompanhe e comande os trabalhos pelo celular enquanto este computador estiver ligado."
+            collapsedSummary={<RemoteQuotaSummary />}
           >
             <RemoteControlSettings />
           </SettingsSection>
