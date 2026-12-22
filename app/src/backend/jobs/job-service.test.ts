@@ -119,6 +119,7 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
 
   describe("franquia esgotada", () => {
     const quotaSetup = (options: { claudeBackIn: number; reserveBackIn: number | null; reserveWorksFor?: number }) => {
+      const claude = { reset: false };
       const env = createTempWorkspace();
       const calls: Array<{ role: string; providerId: string; prompt: string }> = [];
       let claudeBackAt = 0;
@@ -131,6 +132,11 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
             version: null,
             message: null,
           })),
+        quotaCameBack: async (providerId) => {
+          if (providerId !== "claude" || !claude.reset) return false;
+          claudeBackAt = 1;
+          return true;
+        },
         hasQuota: (providerId) => providerId !== "claude" || Date.now() >= claudeBackAt,
         runIsolatedProviderTurn: async ({ role, providerId, prompt }) => {
           calls.push({ role, providerId, prompt });
@@ -149,7 +155,8 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
           return { agentId: `${role}-${providerId}`, replyText: "Veredicto: Aprovado. Feito." };
         },
       });
-      const open = () => new JobService({ dbPath: env.dbPath, liveExecutor, quotaMarginMs: 0 });
+      const open = (quotaPollMs?: number) =>
+        new JobService({ dbPath: env.dbPath, liveExecutor, quotaMarginMs: 0, ...(quotaPollMs ? { quotaPollMs } : {}) });
       const start = async (service: JobService) => {
         const jobId = service.createJob({ executionMode: "openbot_live" }).job.id;
         const configs = service.getJob(jobId).job.roleModelConfigs;
@@ -165,7 +172,13 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
         return jobId;
       };
       const quotaIsBack = () => Date.now() > claudeBackAt + 200;
-      return { open, start, quotaIsBack, implementers: () => calls.filter((call) => call.role === "implement") };
+      return {
+        open,
+        start,
+        quotaIsBack,
+        claude,
+        implementers: () => calls.filter((call) => call.role === "implement"),
+      };
     };
     const status = (service: JobService, jobId: string) => service.getJob(jobId).job.status;
 
@@ -187,6 +200,21 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
         expect(done.timeline.some((event) => event.metadata.quotaResumed === true && event.actor === "system")).toBe(
           true,
         );
+      } finally {
+        await service.dispose();
+      }
+    });
+
+    it("continua antes da hora quando a franquia é redefinida", async () => {
+      const { open, start, claude, implementers } = quotaSetup({ claudeBackIn: 3_600_000, reserveBackIn: 7_200_000 });
+      const service = open(50);
+      try {
+        const jobId = await start(service);
+        expect(status(service, jobId)).toBe("paused_interrupted");
+        expect(implementers()).toHaveLength(2);
+        claude.reset = true;
+        await expect.poll(() => status(service, jobId), { timeout: 5_000 }).toBe("awaiting_approval");
+        expect(implementers().map((call) => call.providerId)).toEqual(["claude", "antigravity", "claude"]);
       } finally {
         await service.dispose();
       }

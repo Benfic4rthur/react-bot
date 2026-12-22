@@ -68,7 +68,7 @@ describe("phone view", () => {
 });
 
 describe("quota of the working agent", () => {
-  it("follows the agent of the running stage and disappears when the job stops", () => {
+  it("follows the agent of the running stage stays while it is paused and disappears when the job ends", () => {
     const { source, id, move, live } = setup();
     const asked: string[] = [];
     const quota = (providerId: string) => {
@@ -84,6 +84,8 @@ describe("quota of the working agent", () => {
     expect(view.job(id).view.agentQuota?.week?.left).toBe(6);
     expect(asked).toEqual(["claude", "codex"]);
     move("paused_interrupted");
+    expect(view.cards()[0]?.agentQuota?.week?.left).toBe(6);
+    move("completed");
     expect(view.cards()[0]?.agentQuota).toBeNull();
   });
 });

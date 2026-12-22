@@ -6,6 +6,13 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.103.2] - 2026-12-22
+
+### Fixed
+
+- **Franquia redefinida antes da hora:** o TunaBot esperava até o horário antigo de renovação, e **Tentar agora** era recusado. Agora ele confere a franquia de verdade a cada minuto e continua sozinho quando ela volta.
+- **Franquia no celular com o trabalho pausado:** o topo do painel continua mostrando a franquia do agente que vai continuar, inclusive quando ela acaba.
+
 ## [0.103.1] - 2026-12-22
 
 ### Fixed

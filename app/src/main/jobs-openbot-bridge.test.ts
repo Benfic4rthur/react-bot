@@ -49,6 +49,7 @@ function createFakeEnvironment(options?: {
   const queuedByAgent = new Map<string, string[]>();
   const cancelledDeliveries: Array<{ agentId: string; deliveryId: string }> = [];
   const deletedAgents: string[] = [];
+  const returnedQuotas: string[] = [];
   const interruptedTurns: Array<{ agentId: string; turnId: string }> = [];
   const sentPrompts: Array<{ agentId: string; text: string }> = [];
   let sendCount = 0;
@@ -175,6 +176,10 @@ function createFakeEnvironment(options?: {
         agentId,
         current.filter((id) => id !== deliveryId),
       );
+      return Effect.void;
+    },
+    quotaReturned: (provider: string) => {
+      returnedQuotas.push(provider);
       return Effect.void;
     },
     interrupt: (agentId: string, turnId: string) => {
@@ -414,6 +419,7 @@ function createFakeEnvironment(options?: {
     cancelledDeliveries,
     deletedAgents,
     interruptedTurns,
+    returnedQuotas,
     emitter,
   };
 }
@@ -1059,6 +1065,23 @@ describe("createOpenBotLiveBridge", () => {
     projectPath: "C:\\temp\\sample-app",
     prompt: "Faça a etapa",
   };
+
+  it.each([
+    [0, ["claude"]],
+    [97, []],
+  ])("starts again when an old limit remains but only %i%% is used", async (usedPercent, returned) => {
+    const { service, folders, returnedQuotas } = createFakeEnvironment({
+      runtimeSnapshot: { usageLimitedModels: [{ provider: "claude", model: "claude-opus-5-5" }] },
+      usage: {
+        limits: [{ id: "claude", primary: { usedPercent, windowDurationMins: 300, resetsAt: null }, secondary: null }],
+      },
+    });
+    const bridge = createOpenBotLiveBridge(service, folders);
+    const turn = bridge.runIsolatedProviderTurn({ ...work, signal: new AbortController().signal });
+    if (returned.length > 0) await expect(turn).resolves.toMatchObject({ agentId: "agent_1" });
+    else await expect(turn).rejects.toThrow("Sem franquia disponível");
+    expect(returnedQuotas).toEqual(returned);
+  });
 
   it("really stops the agent when the job is paused", async () => {
     const { service, folders, interruptedTurns, deletedAgents, sentPrompts } = createFakeEnvironment({

@@ -124,6 +124,7 @@ export interface GitHubPublishStageContext extends JobStageContext {
 export interface JobStageExecutor {
   getProviderAvailability(): JobProviderAvailability[];
   hasQuota?(providerId: AgentProviderId, model: string | null): boolean;
+  quotaCameBack?(providerId: AgentProviderId, model: string | null): Promise<boolean>;
   readQuotaLeft?(providerId: AgentProviderId, model: string | null): Promise<PhoneAgentQuota | null>;
   runGptPlan(ctx: JobStageContext): Promise<GptPlanStageOutput>;
   runClaudeImplement(ctx: JobStageContext): Promise<ClaudeImplementStageOutput>;
@@ -562,6 +563,7 @@ export class LocalSandboxStageExecutor implements JobStageExecutor {
 export interface OpenBotLiveBridge {
   getProviderStatuses(): AgentProviderStatus[];
   hasQuota?(providerId: AgentProviderId, model: string | null): boolean;
+  quotaCameBack?(providerId: AgentProviderId, model: string | null): Promise<boolean>;
   readQuotaLeft?(providerId: AgentProviderId, model: string | null): Promise<PhoneAgentQuota | null>;
   getAvailableModels?(): JobModelOption[];
   runIsolatedProviderTurn(input: {
@@ -598,6 +600,10 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
 
   hasQuota(providerId: AgentProviderId, model: string | null): boolean {
     return this.#bridge.hasQuota?.(providerId, model) ?? true;
+  }
+
+  async quotaCameBack(providerId: AgentProviderId, model: string | null): Promise<boolean> {
+    return (await this.#bridge.quotaCameBack?.(providerId, model)) ?? false;
   }
 
   async readQuotaLeft(providerId: AgentProviderId, model: string | null): Promise<PhoneAgentQuota | null> {

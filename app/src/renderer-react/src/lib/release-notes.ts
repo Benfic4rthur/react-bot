@@ -6,6 +6,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.103.2",
+    date: "22/12/2026",
+    items: [
+      "Se a franquia for redefinida antes da hora, o trabalho continua sozinho em cerca de 1 minuto.",
+      "O celular mostra a franquia do agente também com o trabalho pausado.",
+    ],
+  },
+  {
     version: "0.103.1",
     date: "22/12/2026",
     items: [

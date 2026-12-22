@@ -166,8 +166,10 @@ export class JobPhoneView {
   }
 
   #agentQuota(job: JobSummary): PhoneAgentQuota | null {
-    const role = job.currentStage ? roleForStage(job.currentStage) : null;
-    if (job.status !== "running" || job.executionMode !== "openbot_live" || !role) return null;
+    const stage = job.interruptedStage ?? job.currentStage;
+    const role = stage ? roleForStage(stage) : null;
+    if (!["running", "paused_interrupted"].includes(job.status) || job.executionMode !== "openbot_live" || !role)
+      return null;
     return this.#source.quota?.(job.roleAssignments[role], job.roleModelConfigs[role].model) ?? null;
   }
 

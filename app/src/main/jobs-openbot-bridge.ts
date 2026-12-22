@@ -50,6 +50,7 @@ export interface LiveBridgeAgentService
     | "listQueue"
     | "cancelQueuedMessage"
     | "interrupt"
+    | "quotaReturned"
     | "deleteAgent"
     | "listModels"
     | "listAgents"
@@ -82,6 +83,7 @@ const LIVE_ACTIVITY_MAX_CHARS = 220;
 
 const FIVE_HOURS_MINUTES = 300;
 const WEEK_MINUTES = 10_080;
+const RETURNED_BELOW_PERCENT = 95;
 const FIRST_MILLISECOND_STAMP = 100_000_000_000;
 
 interface QuotaReading {
@@ -114,6 +116,18 @@ function quotaLeft(reading: QuotaReading | undefined): PhoneQuotaWindow | null {
     left: Math.max(0, Math.min(100, Math.round(100 - usedPercent))),
     renewsAt: at === null ? null : new Date(at).toISOString(),
   };
+}
+
+async function quotaCameBack(
+  service: LiveBridgeAgentService,
+  providerId: AgentProviderId,
+  model: string | null,
+  accountId: string | null,
+): Promise<boolean> {
+  const windows = await readQuotaWindows(service, providerId, model);
+  if (!windows || [...windows.values()].some(({ usedPercent }) => usedPercent >= RETURNED_BELOW_PERCENT)) return false;
+  await runCauseEffect(service.quotaReturned(providerId, accountId));
+  return true;
 }
 
 function eventAgentId(event: AgentEvent): string | null {
@@ -741,6 +755,8 @@ export function createOpenBotLiveBridge(
       return fiveHours || week ? { fiveHours, week } : null;
     },
 
+    quotaCameBack: (providerId, model) => quotaCameBack(service, providerId, model, null),
+
     hasQuota(providerId, model) {
       return !readRuntimeUsageLimit(service, providerId, model ?? null, undefined, undefined).limited;
     },
@@ -787,7 +803,10 @@ export function createOpenBotLiveBridge(
         existingAgent?.id,
         existingAccountId,
       );
-      if (preflightLimit.limited) {
+      if (
+        preflightLimit.limited &&
+        !(await quotaCameBack(service, input.providerId, effectiveModel, existingAccountId ?? null))
+      ) {
         const exhausted = await readExhaustedWindow(service, input.providerId, effectiveModel, existingAgent?.id, null);
         throw quotaExhausted(
           input.providerId,

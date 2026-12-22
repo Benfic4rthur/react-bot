@@ -171,6 +171,7 @@ export interface JobWorkNotice {
 
 export interface JobServiceOptions {
   quotaMarginMs?: number;
+  quotaPollMs?: number;
   githubApi?: JobGitHubApi;
   cloneRepository?: (fullName: string, destination: string) => Promise<void>;
   worktreeRoot?: string;
@@ -224,6 +225,7 @@ export class JobService {
   readonly #exhaustedProviders = new Map<string, Map<AgentProviderId, QuotaRetry>>();
   readonly #quotaTimers = new Map<string, ReturnType<typeof setTimeout>>();
   readonly #quotaMarginMs: number;
+  readonly #quotaPollMs: number;
   readonly #announcedTasks = new Map<string, Set<string>>();
   readonly #safePause = new Set<string>();
   readonly #progress: JobProgressStore;
@@ -248,6 +250,7 @@ export class JobService {
   constructor(options: JobServiceOptions) {
     this.db = new JobKindDatabase(options.dbPath);
     this.#quotaMarginMs = options.quotaMarginMs ?? 60_000;
+    this.#quotaPollMs = options.quotaPollMs ?? QUOTA_WAIT_POLL_MS;
     this.#work = new JobWorkStore(this.db.db);
     this.#roadmaps = new ProjectRoadmapStore(this.db.db);
     this.#worktreeRoot =
@@ -5026,17 +5029,37 @@ export class JobService {
     const wait = job ? this.#quotaWait(job) : null;
     if (!wait) return;
     const remaining = Date.parse(wait.retryAt) - Date.now();
-    const delay = remaining > 0 ? Math.min(remaining, QUOTA_WAIT_POLL_MS) : QUOTA_WAIT_POLL_MS;
+    const delay = remaining > 0 ? Math.min(remaining, this.#quotaPollMs) : this.#quotaPollMs;
     this.#quotaTimers.set(
       jobId,
       setTimeout(() => {
-        try {
-          if (!this.#resumeAfterQuota(jobId)) this.#armQuotaWait(jobId);
-        } catch {
-          this.#armQuotaWait(jobId);
-        }
+        this.#continueWhenQuotaReturns(jobId).catch(() => this.#armQuotaWait(jobId));
       }, delay),
     );
+  }
+
+  async #continueWhenQuotaReturns(jobId: string): Promise<void> {
+    if (this.#resumeAfterQuota(jobId)) return;
+    const retryAt = this.#waitingUntil(jobId);
+    const returned = await this.#quotaCameBack(jobId);
+    if (this.#disposed || this.#quotaTimers.has(jobId) || this.#waitingUntil(jobId) !== retryAt) return;
+    if (returned) this.#resume(jobId, true);
+    else this.#armQuotaWait(jobId);
+  }
+
+  #waitingUntil(jobId: string): string | null {
+    const job = this.#disposed ? null : this.db.getJobSummary(jobId);
+    return (job && this.#quotaWait(job)?.retryAt) ?? null;
+  }
+
+  async #quotaCameBack(jobId: string): Promise<boolean> {
+    const job = this.#requireJob(jobId);
+    const role = job.interruptedStage ? roleForStage(job.interruptedStage) : null;
+    if (!role || this.#findUnavailableRoles(job.roleAssignments, job.executionMode).length > 0) return false;
+    const { model, fallbackProviderId, fallbackModel } = job.roleModelConfigs[role];
+    const executor = this.#executorFor(job.executionMode);
+    if (await executor.quotaCameBack?.(job.roleAssignments[role], model)) return true;
+    return Boolean(fallbackProviderId && (await executor.quotaCameBack?.(fallbackProviderId, fallbackModel ?? null)));
   }
 
   #resumeAfterQuota(jobId: string): boolean {

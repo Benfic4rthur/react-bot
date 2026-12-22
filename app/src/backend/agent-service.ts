@@ -6866,6 +6866,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     return outcome;
   }).bind(this);
 
+  quotaReturned(provider: AgentProvider, accountId: string | null): Effect.Effect<void> {
+    return this.#usageLimits.accountReset(provider, accountId);
+  }
+
   removeProviderAccount(provider: AgentProvider, accountId: string): Effect.Effect<AgentStatus, AgentLifecycleFailed> {
     return this.#endpoints
       .runExclusive(() =>

@@ -27,11 +27,16 @@ const PANEL_URL = "https://tunabot-painel.allm4.workers.dev";
 const STOP_LIMIT_MS = 10_000;
 const TURN_OFF = ["/s", "/f", "/t", "3"];
 
+const QUOTA_REFRESH_MS = 60_000;
+
 const logger = createOpenBotLogger("remote-control");
 
 export function createRemoteControl(jobs: JobService): RemoteControl {
   const panelUrl = readPanelUrl(process.env.TUNABOT_PANEL_URL);
-  const quotas = new AgentQuotas((providerId, model) => jobs.readQuotaLeft(providerId, model));
+  const quotas = new AgentQuotas(
+    (providerId, model) => jobs.readQuotaLeft(providerId, model),
+    () => remote.jobsChanged(),
+  );
   const source = {
     listJobs: () => jobs.listJobs(),
     listProjects: () => jobs.listProjects(),
@@ -131,11 +136,13 @@ export function createRemoteControl(jobs: JobService): RemoteControl {
     const notice = notices.changed(event.jobId);
     if (notice) remote.notify(notice);
   });
+  const quotaTimer = setInterval(() => remote.jobsChanged(), QUOTA_REFRESH_MS);
   const reconnect = () => remote.reconnect();
   powerMonitor.on("resume", reconnect);
   app.once("will-quit", () => {
     powerMonitor.off("resume", reconnect);
     stopJobs();
+    clearInterval(quotaTimer);
     remote.dispose();
   });
   try {

@@ -12,8 +12,9 @@ function color(left: number): string {
   return left <= SHORT ? "#fbbf24" : "#34d399";
 }
 
-export function workingCard(view: LinkView): PhoneJobCard | null {
-  return view.jobs?.find((job) => job.tone === "work" && job.agentQuota) ?? null;
+export function quotaCard(view: LinkView): PhoneJobCard | null {
+  const cards = view.jobs?.filter((job) => job.agentQuota && !job.archived) ?? [];
+  return cards.find((job) => job.tone === "work") ?? cards[0] ?? null;
 }
 
 export function QuotaChip({ view, job, onOpen }: { view: LinkView; job: PhoneJobCard | null; onOpen: () => void }) {
@@ -56,14 +57,14 @@ export function QuotaSheet({ jobId, tools }: { jobId: string; tools: SheetTools 
   return (
     <Sheet label="Franquia do agente" onClose={tools.onClose}>
       <h2 className="px-3 text-lg font-semibold">Franquia de {job?.agent ?? "agente"}</h2>
-      <p className="px-3 pb-4 text-sm text-zinc-500">Quanto ainda resta do agente que está trabalhando.</p>
+      <p className="px-3 pb-4 text-sm text-zinc-500">Quanto ainda resta do agente deste trabalho.</p>
       {quota ? (
         <div className="space-y-6 rounded-3xl bg-black/25 p-4">
           {quota.fiveHours && <Meter name="5 horas" window={quota.fiveHours} now={now} />}
           {quota.week && <Meter name="Semana" window={quota.week} now={now} />}
         </div>
       ) : (
-        <p className="px-3 pb-4 text-sm text-zinc-400">Nenhum agente está trabalhando agora.</p>
+        <p className="px-3 pb-4 text-sm text-zinc-400">Nenhum agente está em uso agora.</p>
       )}
     </Sheet>
   );

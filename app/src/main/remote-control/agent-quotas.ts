@@ -10,10 +10,15 @@ interface Entry {
 
 export class AgentQuotas {
   readonly #read: (providerId: AgentProviderId, model: string | null) => Promise<PhoneAgentQuota | null>;
+  readonly #changed: () => void;
   readonly #entries = new Map<string, Entry>();
 
-  constructor(read: (providerId: AgentProviderId, model: string | null) => Promise<PhoneAgentQuota | null>) {
+  constructor(
+    read: (providerId: AgentProviderId, model: string | null) => Promise<PhoneAgentQuota | null>,
+    changed: () => void,
+  ) {
     this.#read = read;
+    this.#changed = changed;
   }
 
   latest(providerId: AgentProviderId, model: string | null, now = Date.now()): PhoneAgentQuota | null {
@@ -24,7 +29,9 @@ export class AgentQuotas {
     this.#entries.set(key, entry);
     void this.#read(providerId, model)
       .then((quota) => {
-        if (quota) entry.quota = quota;
+        if (!quota || JSON.stringify(quota) === JSON.stringify(entry.quota)) return;
+        entry.quota = quota;
+        this.#changed();
       })
       .catch(() => undefined);
     return entry.quota;

@@ -588,11 +588,17 @@ describe("quota of the working agent", () => {
   it("reads each agent once a minute and keeps the last number when a reading fails", async () => {
     const asked: string[] = [];
     let left = 40;
-    const quotas = new AgentQuotas(async (providerId) => {
-      asked.push(providerId);
-      if (left < 0) throw new Error("offline");
-      return { fiveHours: { left, renewsAt: null }, week: null };
-    });
+    let changes = 0;
+    const quotas = new AgentQuotas(
+      async (providerId) => {
+        asked.push(providerId);
+        if (left < 0) throw new Error("offline");
+        return { fiveHours: { left, renewsAt: null }, week: null };
+      },
+      () => {
+        changes += 1;
+      },
+    );
     expect(quotas.latest("claude", null, 0)).toBeNull();
     await expect.poll(() => quotas.latest("claude", null, 1_000)?.fiveHours?.left).toBe(40);
     left = -1;
@@ -600,5 +606,6 @@ describe("quota of the working agent", () => {
     expect(quotas.latest("claude", null, 62_000)?.fiveHours?.left).toBe(40);
     expect(quotas.latest("codex", null, 62_000)).toBeNull();
     expect(asked).toEqual(["claude", "claude", "codex"]);
+    expect(changes).toBe(1);
   });
 });

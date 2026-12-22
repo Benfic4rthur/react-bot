@@ -1,7 +1,7 @@
 import type { PhoneJobCard, PhoneProject } from "@openbot/contracts/phone-link";
 import { ChevronRight, Ellipsis, Folder, ListTodo, Plus, Settings } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { QuotaChip, workingCard } from "./AgentQuota";
+import { QuotaChip, quotaCard } from "./AgentQuota";
 import { HeatChip, HotNotice, PowerNotice } from "./Computer";
 import type { LinkView, PhoneLink } from "./link";
 import { jobCount, type Menu } from "./Menus";
@@ -62,7 +62,7 @@ export function Home({
 }: ListProps & { link: PhoneLink; tab: "jobs" | "projects"; onOptions: () => void; onRetry: () => void }) {
   const canStart = (view.projects ?? []).some((project) => !project.archived);
   const loading = view.jobs === null && (view.status === "connecting" || view.status === "online");
-  const working = workingCard(view);
+  const inUse = quotaCard(view);
   const suggestPush = view.status === "online" && !view.pushOn && pushSupport() === "ready";
   return (
     <main className="room-for-bar mx-auto min-h-dvh max-w-xl px-4">
@@ -76,7 +76,7 @@ export function Home({
             <span className="truncate">{view.computer}</span>
           </p>
         </div>
-        <QuotaChip view={view} job={working} onOpen={() => working && onMenu({ type: "quota", jobId: working.id })} />
+        <QuotaChip view={view} job={inUse} onOpen={() => inUse && onMenu({ type: "quota", jobId: inUse.id })} />
         <HeatChip view={view} onOpen={() => onMenu({ type: "computer" })} />
         {canStart && (
           <button
