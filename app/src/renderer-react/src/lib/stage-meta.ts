@@ -9,6 +9,7 @@ import {
   type JobRoleModelConfig,
   type JobStageId,
   type JobStatus,
+  type JobSummary,
   type JobWorkflowRole,
   pickLatestProviderModel,
 } from "@openbot/contracts/ipc-jobs";
@@ -85,6 +86,16 @@ export const ROLE_META: ReadonlyArray<{
     description: "Avalia os achados, solicita correções ou libera para sua aprovação.",
   },
 ] as const;
+
+export function jobStatusMeta(job: Pick<JobSummary, "status" | "projectStage">) {
+  const meta = STATUS_META[job.status];
+  if (!job.projectStage || (job.status !== "approved" && job.status !== "completed")) return meta;
+  return {
+    label: `Falta a etapa ${job.projectStage.number} de ${job.projectStage.total}`,
+    badgeClass: "bg-amber-500/15 text-amber-200 border-amber-400/30",
+    dotClass: "bg-amber-400",
+  };
+}
 
 export const STATUS_META: Record<JobStatus, { label: string; badgeClass: string; dotClass: string }> = {
   awaiting_intake: {

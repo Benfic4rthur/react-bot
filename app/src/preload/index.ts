@@ -2076,6 +2076,8 @@ const openbotApi: OpenBotDesktopApi = {
     listGitHubRepos: decodeListGitHubReposResult,
     startOnboarding: decodeJobDetail,
     openMaintenanceFromOnboarding: decodeJobDetail,
+    continueRoadmap: decodeJobDetail,
+    stopRoadmap: decodeJobDetail,
     setProjectGitPolicy: decodeJobDetail,
     auditEligibility: decodeAuditEligibility,
     startAudit: decodeJobDetail,

@@ -33,7 +33,7 @@ import {
   quotaToneColor,
   windowRingCaption,
 } from "../lib/providers-api";
-import { actorForStage, formatShortTime, PIPELINE_STAGES, providerLabel, STATUS_META } from "../lib/stage-meta";
+import { actorForStage, formatShortTime, jobStatusMeta, PIPELINE_STAGES, providerLabel } from "../lib/stage-meta";
 import { AgentAvatar, ProviderQuotaRings } from "./AgentAvatar";
 import { AgentRoleConfig } from "./AgentRoleConfig";
 import { DeleteJobDialog } from "./DeleteJobDialog";
@@ -202,7 +202,8 @@ export function WorkspaceHome({
 
   const matchesSearchAndStatus = (job: JobSummary): boolean => {
     if (filterTab === "active") {
-      if (job.status === "approved" || job.status === "completed" || job.status === "cancelled") return false;
+      const finished = (job.status === "approved" || job.status === "completed") && !job.projectStage;
+      if (finished || job.status === "cancelled") return false;
     }
     if (filterTab === "approval" && job.status !== "awaiting_approval" && job.status !== "awaiting_plan_approval")
       return false;
@@ -272,7 +273,7 @@ export function WorkspaceHome({
   const orphanJobs = treeJobs.filter((job) => !job.projectId || !knownProjectIds.has(job.projectId));
 
   function renderJobRow(job: JobSummary) {
-    const status = STATUS_META[job.status];
+    const status = jobStatusMeta(job);
     const stageActor = actorForStage(job.currentStage, job.roleAssignments);
     const jobArchived = isJobArchived(job);
     const isMaintenance = job.jobKind === "maintenance";
@@ -820,7 +821,7 @@ export function WorkspaceHome({
                 ) : (
                   <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
                     {shownCenterJobs.map((job) => {
-                      const status = STATUS_META[job.status];
+                      const status = jobStatusMeta(job);
                       const stageActor = actorForStage(job.currentStage, job.roleAssignments);
                       const isMaintenance = job.jobKind === "maintenance";
                       const shortStage = job.currentStage

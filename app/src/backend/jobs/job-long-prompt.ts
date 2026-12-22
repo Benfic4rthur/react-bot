@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import { removeFolder } from "../safe-removal";
 
+const INLINE_BRIEF = 6_000;
+
 export interface DeliveredPrompt {
   prompt: string;
   remove: () => Promise<void>;
@@ -15,17 +17,30 @@ function pointerTo(path: string, content: string, subject: string): string {
 
 export async function deliverPrompt(
   projectPath: string,
-  prompt: string,
+  basePrompt: string,
   task: string,
+  brief: string | null = null,
   limit: number = INPUT_LIMITS.messageText,
 ): Promise<DeliveredPrompt> {
-  if (prompt.length <= limit) return { prompt, remove: async () => undefined };
+  const inlineBrief =
+    brief && brief.length <= INLINE_BRIEF
+      ? `Pedido original do projeto inteiro, só para consulta (faça apenas a etapa de agora):\n${brief}\n\n`
+      : "";
+  const briefInFile = brief !== null && brief.length > INLINE_BRIEF;
+  let prompt = `${inlineBrief}${basePrompt}`;
+  if (!briefInFile && prompt.length <= limit) return { prompt, remove: async () => undefined };
   const parent = join(projectPath, ".tunabot");
   await mkdir(parent, { recursive: true });
   const folder = await mkdtemp(join(parent, "pedido-"));
   const remove = () => removeFolder(folder);
   try {
     await writeFile(join(folder, ".gitignore"), "*\n");
+    if (briefInFile) {
+      const briefPath = join(folder, "pedido-original.md");
+      await writeFile(briefPath, brief);
+      prompt = `[O pedido original do projeto inteiro está no arquivo ${briefPath} (${brief.length} caracteres). Procure nele e leia todas as partes que tratam da etapa de agora antes de começar, e respeite as regras gerais dele. Não comece as outras etapas. É um arquivo temporário do TunaBot: não edite, não apague e não inclua em commits.]\n\n${prompt}`;
+      if (prompt.length <= limit) return { prompt, remove };
+    }
     const taskPath = join(folder, "tarefa.md");
     const taskPointer = pointerTo(taskPath, task, "O pedido do usuário");
     const withTaskFile = task.length > taskPointer.length ? prompt.replaceAll(task, () => taskPointer) : prompt;

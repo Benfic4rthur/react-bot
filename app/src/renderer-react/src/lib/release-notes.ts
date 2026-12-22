@@ -6,6 +6,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.94.0",
+    date: "22/12/2026",
+    items: [
+      "Projetos grandes são divididos em etapas, e o TunaBot guarda a lista. Ao aprovar uma, aparece o botão para continuar na próxima, com o seu pedido original.",
+      "Enquanto faltar etapa, o projeto aparece como pendente. Cada etapa só começa com o seu clique.",
+      "Quando você responde a um plano, o planejador ajusta o plano anterior em vez de começar outro.",
+    ],
+  },
+  {
     version: "0.93.6",
     date: "22/12/2026",
     items: [

@@ -124,6 +124,14 @@ import {
 } from "./job-github";
 import { JobKindDatabase } from "./job-kind-database";
 import { JobProgressStore, type SavedJobProgress } from "./job-progress-store";
+import {
+  continueTask,
+  dropsRoadmap,
+  ProjectRoadmapStore,
+  parseRoadmap,
+  planningRoadmapNote,
+  stageRoadmapNote,
+} from "./job-roadmap";
 import { discardSnapshot, snapshot } from "./job-snapshot";
 import {
   auditReportFrom,
@@ -204,6 +212,7 @@ export class JobService {
   readonly #progress: JobProgressStore;
   readonly #networkWaits = new Map<string, ReturnType<typeof setTimeout>>();
   readonly #work: JobWorkStore;
+  readonly #roadmaps: ProjectRoadmapStore;
   readonly #worktreeRoot: string;
   readonly #unprotectedDrives: () => Promise<string[]>;
   readonly #github: JobGitHubApi;
@@ -222,6 +231,7 @@ export class JobService {
   constructor(options: JobServiceOptions) {
     this.db = new JobKindDatabase(options.dbPath);
     this.#work = new JobWorkStore(this.db.db);
+    this.#roadmaps = new ProjectRoadmapStore(this.db.db);
     this.#worktreeRoot =
       options.worktreeRoot ??
       join(options.dbPath === ":memory:" ? tmpdir() : dirname(options.dbPath), "tunabot-worktrees");
@@ -401,7 +411,7 @@ export class JobService {
   getWorkspace(): JobWorkspaceOverview {
     return {
       projects: this.db.listProjects(),
-      jobs: this.db.listJobs(),
+      jobs: this.listJobs(),
       providerStatus: this.getProviderAvailability(),
       defaultRoleAssignments: this.db.getDefaultRoleAssignments(),
       defaultRoleModelConfigs: this.db.getDefaultRoleModelConfigs(),
@@ -414,7 +424,8 @@ export class JobService {
   }
 
   listJobs(input?: ListJobsInput): JobSummary[] {
-    return this.db.listJobs(input?.projectId);
+    const pending = this.#roadmaps.pendingByJob();
+    return this.db.listJobs(input?.projectId).map((job) => ({ ...job, projectStage: pending.get(job.id) ?? null }));
   }
 
   getJob(jobId: string): JobDetail {
@@ -422,7 +433,7 @@ export class JobService {
     if (!job) throw new Error(`Trabalho não encontrado: ${jobId}`);
     const project = job.projectId ? this.db.getProjectById(job.projectId) : null;
     return {
-      job,
+      job: { ...job, projectStage: this.#roadmaps.pendingByJob().get(job.id) ?? null },
       project,
       stageRuns: this.db.listStageRuns(jobId),
       timeline: this.db.listTimelineEvents(jobId),
@@ -1159,6 +1170,9 @@ export class JobService {
         : (note ?? job.taskDescription);
 
     this.db.transaction(() => {
+      const roadmap = this.#roadmaps.get(job.projectId);
+      if (roadmap?.activeJobId === job.id && roadmap.brief === job.taskDescription)
+        this.#roadmaps.save({ ...roadmap, brief: updatedTask }, now);
       this.db.updateJob(job.id, {
         taskDescription: updatedTask,
         status: "running",
@@ -1197,6 +1211,7 @@ export class JobService {
     }
     const now = this.#now();
     this.db.transaction(() => {
+      this.#roadmaps.detach(job.projectId, job.id, now);
       this.db.updateJob(job.id, {
         status: "completed",
         currentStage: null,
@@ -1350,6 +1365,7 @@ export class JobService {
 
       this.db.transaction(() => {
         this.db.resolveApproval(pending.id, "approved", note, now);
+        this.#roadmaps.finishStage(job.projectId, job.id, now);
         this.db.db.prepare("DELETE FROM job_publish_grants WHERE job_id=?").run(job.id);
         if (shouldPublish && managed && taskBranch && policy)
           this.db.db
@@ -1514,6 +1530,7 @@ export class JobService {
   ): void {
     const now = this.#now();
     this.db.transaction(() => {
+      this.#recordRoadmap(this.#requireJob(jobId), planMarkdown, now);
       this.db.updateJob(jobId, {
         status: "awaiting_plan_approval",
         currentStage: "gpt_plan",
@@ -1532,6 +1549,131 @@ export class JobService {
       });
     });
     this.#emit({ type: "workspace-updated", jobId });
+  }
+
+  #recordRoadmap(job: JobSummary, planMarkdown: string, now: string): void {
+    const existing = this.#roadmaps.get(job.projectId);
+    if (existing?.activeJobId === job.id && dropsRoadmap(planMarkdown)) {
+      this.#roadmaps.remove(existing.projectId);
+      return;
+    }
+    const parsed = parseRoadmap(planMarkdown);
+    if (!job.projectId || !parsed || parsed.current === null) return;
+    if (existing?.activeJobId && existing.activeJobId !== job.id) return;
+    const creation =
+      job.jobKind === "maintenance"
+        ? this.db.listJobs(job.projectId).findLast((entry) => entry.jobKind === "task" && entry.taskDescription.trim())
+        : null;
+    const ownBrief = [creation?.taskDescription, job.taskDescription].filter(Boolean).join("\n\n");
+    const replacesOwn = job.jobKind === "task" && existing?.activeJobId === job.id;
+    const { current } = parsed;
+    const sameRoadmap = existing?.stages.some((old) => parsed.stages.some((stage) => stage.title === old.title));
+    this.#roadmaps.save(
+      {
+        projectId: job.projectId,
+        brief: existing && sameRoadmap && !replacesOwn ? existing.brief : ownBrief,
+        stages: parsed.stages.map((stage, index) => ({
+          ...stage,
+          done:
+            index !== current &&
+            (stage.done || Boolean(existing?.stages.some((old) => old.done && old.title === stage.title))),
+        })),
+        current,
+        activeJobId: job.id,
+        lastJobId: job.id,
+      },
+      now,
+    );
+  }
+
+  async continueRoadmap(jobId: string): Promise<JobDetail> {
+    const source = this.#requireJob(jobId);
+    if (!source.projectId || !source.projectPath) throw new Error("Este trabalho não tem um projeto vinculado.");
+    const pendingRoadmap = this.#roadmaps.get(source.projectId);
+    if (!pendingRoadmap || pendingRoadmap.current === null)
+      throw new Error("Não há etapas pendentes registradas neste projeto.");
+    if (pendingRoadmap.activeJobId) throw new Error("Já existe uma etapa em andamento neste projeto.");
+    if (source.githubPublishStatus === "publishing")
+      throw new Error("Aguarde a publicação no GitHub antes de começar a próxima etapa.");
+    const inspection = await inspectRepository(source.projectPath);
+    const now = this.#now();
+    const keepsJob = source.jobKind === "maintenance" || (source.jobKind === "task" && source.status === "completed");
+    const linked = keepsJob ? source.id : this.#work.maintenanceJobFor(source.projectId);
+    const known = linked ? this.db.getJobSummary(linked) : null;
+    if (known && known.status !== "approved" && known.status !== "completed")
+      throw new Error(`Termine o que está em andamento em "${known.title}" antes de começar a próxima etapa.`);
+    const policy = this.#work.getPolicy(source.projectId);
+    const createdHere = this.db
+      .listJobs(source.projectId)
+      .some((entry) => entry.jobKind === "task" && entry.status === "approved");
+    const inMaintenance = known?.jobKind !== "task";
+    if (!policy && !createdHere && inMaintenance && (known ?? source).executionMode === "openbot_live")
+      throw new Error("Configure a propriedade e a política Git do projeto antes de começar a próxima etapa.");
+    const unavailable = this.#findUnavailableRoles((known ?? source).roleAssignments, (known ?? source).executionMode);
+    if (unavailable.length > 0)
+      throw new Error(
+        `Não é possível começar a próxima etapa porque há provedor(es) indisponível(is): ${unavailable.map((item) => `${item.label} (${item.reason})`).join("; ")}.`,
+      );
+    const target = known ?? this.#createMaintenance(source, now);
+    if (
+      inMaintenance &&
+      (!policy ? createdHere : policy.strategy === "current_branch" && !policy.remoteUrl && inspection.remoteUrl)
+    )
+      this.#work.savePolicy({
+        projectId: source.projectId,
+        ownership: policy?.ownership ?? "own",
+        strategy: "current_branch",
+        baseBranch: policy?.baseBranch ?? inspection.defaultBranch,
+        defaultBranch: inspection.defaultBranch,
+        remoteUrl: inspection.remoteUrl,
+        repoFullName: inspection.repoFullName,
+        developmentBranches: inspection.developmentBranches,
+        contributionNotes: policy?.contributionNotes ?? null,
+        updatedAt: now,
+      });
+    this.db.transaction(() => {
+      const roadmap = this.#roadmaps.get(source.projectId);
+      if (!roadmap || roadmap.activeJobId || roadmap.current === null)
+        throw new Error("As etapas deste projeto mudaram. Confira a lista e tente de novo.");
+      if (this.#work.currentBranch(target.id)?.state === "published") this.#work.releaseCurrentBranch(target.id);
+      if (!this.#reopenWithFollowUp(this.#requireJob(target.id), continueTask(roadmap, roadmap.current), now))
+        throw new Error("O trabalho de manutenção não está pronto para receber a próxima etapa.");
+      this.#roadmaps.save({ ...roadmap, activeJobId: target.id, lastJobId: target.id }, now);
+    });
+    this.#emit({ type: "workspace-updated", jobId: target.id });
+    this.#launchPipeline(target.id, "gpt_plan");
+    return this.getJob(target.id);
+  }
+
+  stopRoadmap(jobId: string): JobDetail {
+    const job = this.#requireJob(jobId);
+    const roadmap = this.#roadmaps.get(job.projectId);
+    if (!job.projectId || !roadmap) throw new Error("Não há etapas registradas neste projeto.");
+    if (roadmap.activeJobId) throw new Error("Termine a etapa em andamento antes de encerrar a lista de etapas.");
+    this.db.transaction(() => {
+      this.#roadmaps.remove(roadmap.projectId);
+      this.#notice(
+        job.id,
+        null,
+        "Lista de etapas encerrada",
+        `O TunaBot não vai mais chamar as próximas etapas deste projeto. Elas eram:\n${roadmap.stages.map((stage, index) => `${index + 1}. ${stage.title}${stage.done ? " (feita)" : ""}`).join("\n")}`,
+        { roadmapStopped: true },
+      );
+    });
+    this.#emit({ type: "workspace-updated", jobId: job.id });
+    return this.getJob(job.id);
+  }
+
+  #previousPlan(job: JobSummary): string | null {
+    const last = this.db.listStageRuns(job.id).at(-1);
+    const refining =
+      last?.stage === "gpt_plan" &&
+      last.status === "completed" &&
+      job.taskDescription.length > last.inputSummary.length &&
+      job.taskDescription.startsWith(last.inputSummary);
+    return refining
+      ? `Plano que você apresentou antes, e que o usuário respondeu. Ajuste este plano em vez de começar outro do zero:\n${last.outputSummary}`
+      : null;
   }
 
   async waitForIdle(jobId?: string): Promise<void> {
@@ -1571,6 +1713,7 @@ export class JobService {
   ): void {
     const now = this.#now();
     this.db.transaction(() => {
+      this.#roadmaps.detach(this.#requireJob(jobId).projectId, jobId, now);
       this.db.updateJob(jobId, {
         status: "completed",
         currentStage: null,
@@ -1819,6 +1962,13 @@ export class JobService {
         const executor = this.#executorFor(job.executionMode);
         const workspace = await this.#taskWorkspace(job, stage);
         const protectedWorkspace = workspace.path !== job.projectPath || job.jobKind === "maintenance";
+        const roadmap = this.#roadmaps.get(job.projectId);
+        const roadmapNote =
+          stage === "gpt_plan"
+            ? [planningRoadmapNote(roadmap, jobId), this.#previousPlan(job)].filter(Boolean).join("\n\n")
+            : stageRoadmapNote(roadmap, jobId);
+        const originalBrief =
+          roadmap?.activeJobId === jobId && !job.taskDescription.startsWith(roadmap.brief) ? roadmap.brief : null;
         const driveRule = protectedWorkspace ? await this.#driveRule(job) : null;
         if (signal.aborted || this.#disposed) return;
         const makeContext = (stageRole: JobWorkflowRole): JobStageContext => {
@@ -1828,7 +1978,8 @@ export class JobService {
             job,
             projectName,
             projectPath: workspace.path,
-            workspaceNote: [workspace.note, driveRule].filter(Boolean).join("\n\n") || null,
+            workspaceNote: [workspace.note, driveRule, roadmapNote].filter(Boolean).join("\n\n") || null,
+            originalBrief,
             confirmWorkspace: () => this.#confirmTaskFolder(job, workspace.path),
             protectedWorkspace,
             round: job.revisionRound,
@@ -2373,6 +2524,7 @@ export class JobService {
           }
         : null,
       maintenanceJobId: this.#work.relatedJob(job.id),
+      roadmap: this.#roadmaps.info(job.projectId),
     };
   }
 
@@ -2704,8 +2856,15 @@ export class JobService {
       this.#emit({ type: "workspace-updated", jobId: linked });
       return this.getJob(linked);
     }
-    const project = this.db.getProjectById(job.projectId);
-    if (!project) throw new Error("Projeto do Onboarding não encontrado.");
+    const created = this.#createMaintenance(job, now);
+    this.#emit({ type: "workspace-updated", jobId: created.id });
+    return this.getJob(created.id);
+  }
+
+  #createMaintenance(job: JobSummary, now: string): JobSummary {
+    const project = job.projectId ? this.db.getProjectById(job.projectId) : null;
+    if (!project) throw new Error("Projeto não encontrado.");
+    const fromOnboarding = job.jobKind === "onboarding";
     const created = this.createJob({
       projectId: project.id,
       jobKind: "maintenance",
@@ -2742,17 +2901,22 @@ export class JobService {
           knowledge
             ? `Memória técnica do Onboarding: ${knowledge.sections.length} seção(ões)${knowledge.commitSha ? `, revisão ${knowledge.commitSha.slice(0, 12)}` : ""}.`
             : null,
-          "Nenhuma branch foi criada e nada foi executado. Envie uma tarefa (pode colar o texto de um ticket) quando quiser.",
+          fromOnboarding
+            ? "Nenhuma branch foi criada e nada foi executado. Envie uma tarefa (pode colar o texto de um ticket) quando quiser."
+            : `Este trabalho continua as etapas iniciadas em "${job.title}".`,
         ]
           .filter(Boolean)
           .join("\n"),
-        metadata: { maintenanceReady: true, fromOnboarding: job.id, projectId: project.id },
+        metadata: {
+          maintenanceReady: true,
+          ...(fromOnboarding ? { fromOnboarding: job.id } : { fromCreation: job.id }),
+          projectId: project.id,
+        },
         createdAt: now,
       });
     });
     this.#work.relateJobs(job.id, created.job.id, "maintenance", now);
-    this.#emit({ type: "workspace-updated", jobId: created.job.id });
-    return this.getJob(created.job.id);
+    return this.#requireJob(created.job.id);
   }
 
   async setProjectGitPolicy(input: SetProjectGitPolicyInput): Promise<JobDetail> {

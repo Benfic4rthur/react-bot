@@ -43,6 +43,7 @@ export interface JobStageContext {
   correctionNotes: string[];
   handoffNote?: string | null;
   workspaceNote?: string | null;
+  originalBrief?: string | null;
   confirmWorkspace?: () => Promise<void>;
   changedFiles: JobChangedFile[];
   testResults: JobTestResult[];
@@ -622,7 +623,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
     const prompt = [ctx.handoffNote ?? "", ctx.workspaceNote ?? "", basePrompt, PORTUGUESE_PROGRESS_RULE]
       .filter(Boolean)
       .join("\n\n");
-    const delivered = await deliverPrompt(ctx.projectPath, prompt, ctx.job.taskDescription);
+    const delivered = await deliverPrompt(ctx.projectPath, prompt, ctx.job.taskDescription, ctx.originalBrief ?? null);
     const result = await this.#bridge
       .runIsolatedProviderTurn({
         jobId: ctx.job.id,

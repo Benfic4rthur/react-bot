@@ -313,6 +313,50 @@ describe("TunaBot UI — projetos, configuração dos agentes, bloqueio de indis
     }
   });
 
+  it("mostra as etapas do projeto e leva para a próxima quando a atual é aprovada", async () => {
+    const sample = createSampleFolder("sample-etapas");
+    const { api, providersApi, githubApi, service } = createTestApi([]);
+    api.continueRoadmap = (jobId) => service.continueRoadmap(jobId);
+    api.stopRoadmap = async (jobId) => service.stopRoadmap(jobId);
+    try {
+      const jobId = service.createJob({}).job.id;
+      await service.setJobFolder({ jobId, folderPath: sample });
+      await service.confirmJobStart({
+        jobId,
+        title: "Simulador",
+        taskDescription:
+          "Simulador\n\nETAPAS DO PROJETO\n1. [AGORA] Fundação — base\n2. [DEPOIS] Motor 3D — galáxia\n3. [DEPOIS] Vida — células",
+      });
+      await service.waitForIdle(jobId);
+      render(<App api={api} providersApi={providersApi} githubApi={githubApi} />);
+      const [entry] = await screen.findAllByText("Simulador");
+      if (!entry) throw new Error("Trabalho não encontrado");
+      fireEvent.click(entry);
+      const card = await screen.findByRole("region", { name: "Etapas do projeto" });
+      expect(card).toHaveTextContent("Etapa 1 de 3: Fundação");
+      expect(within(card).queryByRole("button", { name: /Continuar para/ })).toBeNull();
+
+      act(() => void service.approveJobPlan({ jobId }));
+      fireEvent.click(await screen.findByRole("button", { name: "Aprovar resultado" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Continuar para a etapa 2" }));
+      await waitFor(() =>
+        expect(screen.getByRole("region", { name: "Etapas do projeto" })).toHaveTextContent("Etapa 2 de 3: Motor 3D"),
+      );
+      const next = service.listJobs().find((job) => job.jobKind === "maintenance");
+      await service.waitForIdle(next?.id);
+      expect(next?.projectStage).toEqual({ number: 2, total: 3 });
+
+      act(() => void service.dismissJobPlan(next?.id ?? ""));
+      expect((await screen.findAllByText("Falta a etapa 2 de 3")).length).toBeGreaterThan(0);
+      fireEvent.click(screen.getByRole("button", { name: "Ver todas as etapas" }));
+      fireEvent.click(screen.getByRole("button", { name: "Parar de acompanhar as etapas" }));
+      fireEvent.click(screen.getByRole("button", { name: "Encerrar lista" }));
+      await waitFor(() => expect(screen.queryByRole("region", { name: "Etapas do projeto" })).toBeNull());
+    } finally {
+      await service.dispose();
+    }
+  });
+
   it("exclui só o projeto vazio e mantém a pasta do computador", async () => {
     const sample = createSampleFolder("sample-vazio");
     const { api, providersApi, githubApi, service } = createTestApi([]);

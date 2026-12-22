@@ -207,7 +207,21 @@ export interface JobFlowInfo {
   phases: JobFlowPhaseInfo[];
 }
 
+export interface ProjectRoadmapStage {
+  title: string;
+  goal: string;
+  done: boolean;
+}
+
+export interface ProjectRoadmapInfo {
+  stages: ProjectRoadmapStage[];
+  current: number | null;
+  activeJobId: string | null;
+  lastJobId: string;
+}
+
 export interface JobWorkInfo {
+  roadmap?: ProjectRoadmapInfo | null;
   policy: ProjectGitPolicy | null;
   branch: JobTaskBranch | null;
   branches: JobTaskBranch[];

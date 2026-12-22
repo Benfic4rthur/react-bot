@@ -6,6 +6,17 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.94.0] - 2026-12-22
+
+### Added
+
+- **Etapas do projeto:** quando um pedido é grande demais para uma entrega só, ou quando você pede a divisão, o planejador lista todas as etapas e o TunaBot guarda essa lista. Ao aprovar uma etapa, o trabalho mostra o que falta e o botão **Continuar para a etapa N**, que abre a manutenção do projeto, entrega o pedido original aos agentes e prepara o plano seguinte. Nenhuma etapa começa sem o seu clique.
+- Pedidos que cabem em uma entrega seguem sem etapas. Para desfazer a divisão, responda ao plano com "faz tudo de uma vez" ou use **Parar de acompanhar as etapas**.
+
+### Fixed
+
+- Ao responder um plano, o planejador agora recebe o plano anterior e ajusta em cima dele.
+
 ## [0.93.6] - 2026-12-22
 
 ### Fixed

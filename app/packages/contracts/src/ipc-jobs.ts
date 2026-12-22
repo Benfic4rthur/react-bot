@@ -329,6 +329,7 @@ export interface JobSummary {
   completedAt: string | null;
   pendingApprovalId: string | null;
   lastEventPreview: string | null;
+  projectStage?: { number: number; total: number } | null;
 }
 
 export interface JobStageRun {

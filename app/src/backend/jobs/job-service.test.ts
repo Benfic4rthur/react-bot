@@ -108,6 +108,115 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
     }
   });
 
+  it("lembra das etapas do projeto e puxa a próxima, com o pedido original, até acabar", async () => {
+    const env = createTempWorkspace();
+    const stages = ["Fundação", "Motor 3D", "Vida"];
+    const block = (current: number) =>
+      [
+        "## Plano",
+        "Detalhe da etapa.",
+        "",
+        "**ETAPAS DO PROJETO**",
+        "",
+        ...stages.map((title, index) => {
+          const state = index < current ? "FEITA" : index === current ? "AGORA" : "DEPOIS";
+          return `${index + 1}. **[${state}]** ${title} — entrega ${title}`;
+        }),
+      ].join("\n");
+    const task = `Pedido original completo.\n${"Regra geral do projeto.\n".repeat(400)}FIM`;
+    const planReplies = ["Primeiro plano, sem lista.", block(0), block(1), "Só um ajuste, sem etapas.", block(2)];
+    const planPrompts: string[] = [];
+    const implementPrompts: string[] = [];
+    const briefs: string[] = [];
+    const liveExecutor = new OpenBotLiveStageExecutor({
+      getProviderStatuses: () =>
+        (["codex", "claude", "antigravity"] as const).map((id) => ({
+          id,
+          displayName: id,
+          state: "available",
+          version: null,
+          message: null,
+        })),
+      runIsolatedProviderTurn: async ({ role, prompt }) => {
+        const briefPath = /no arquivo (.+?pedido-original\.md) \(/u.exec(prompt)?.[1];
+        if (briefPath) briefs.push(readFileSync(briefPath, "utf8"));
+        if (role === "implement") implementPrompts.push(prompt);
+        if (role !== "plan") return { agentId: role, replyText: "Veredicto: Aprovado. Feito." };
+        planPrompts.push(prompt);
+        return { agentId: role, replyText: planReplies.shift() ?? "" };
+      },
+    });
+    const service = new JobService({ dbPath: env.dbPath, liveExecutor });
+    const deliver = async (jobId: string) => {
+      service.approveJobPlan({ jobId });
+      await service.waitForIdle(jobId);
+      expect(service.getJob(jobId).job.status).toBe("awaiting_approval");
+      return service.decideApproval({ jobId, approved: true });
+    };
+    try {
+      const creationId = service.createJob({ executionMode: "openbot_live" }).job.id;
+      await service.setJobFolder({ jobId: creationId, folderPath: env.glintFolder });
+      await service.confirmJobStart({ jobId: creationId, taskDescription: task });
+      await service.waitForIdle(creationId);
+      expect(service.getJob(creationId).work?.roadmap).toBeNull();
+      service.sendMessage({ jobId: creationId, text: "Divida em etapas e faça só a primeira." });
+      await service.waitForIdle(creationId);
+      expect(planPrompts[1]).toContain("Primeiro plano, sem lista.");
+      expect(service.getJob(creationId).work?.roadmap).toMatchObject({ current: 0, activeJobId: creationId });
+      await expect(service.continueRoadmap(creationId)).rejects.toThrow("etapa em andamento");
+
+      planReplies.unshift("Plano inteiro.\n\n**ETAPAS DO PROJETO: NENHUMA**", block(0));
+      service.sendMessage({ jobId: creationId, text: "Faz tudo de uma vez." });
+      await service.waitForIdle(creationId);
+      expect(service.getJob(creationId).work?.roadmap).toBeNull();
+      service.sendMessage({ jobId: creationId, text: "Mudei de ideia, volte às etapas." });
+      await service.waitForIdle(creationId);
+
+      const first = await deliver(creationId);
+      expect(implementPrompts[0]).toContain("SOMENTE a etapa 1 de 3: Fundação");
+      expect(first.job).toMatchObject({ status: "approved", projectStage: { number: 2, total: 3 } });
+      expect(first.work?.roadmap?.stages.map((stage) => stage.done)).toEqual([true, false, false]);
+      expect(briefs).toEqual([]);
+
+      const second = await service.continueRoadmap(creationId);
+      const maintenanceId = second.job.id;
+      expect(second.job).toMatchObject({ jobKind: "maintenance", status: "running", projectPath: env.glintFolder });
+      expect(second.job.taskDescription).toContain("Etapa 2 de 3: Motor 3D");
+      expect(second.work?.policy).toMatchObject({ ownership: "own", strategy: "current_branch" });
+      await service.waitForIdle(maintenanceId);
+      expect(service.getJob(maintenanceId).work?.roadmap).toMatchObject({ current: 1, activeJobId: maintenanceId });
+      expect(briefs.at(-1)).toContain(task);
+      expect(briefs.at(-1)).toContain("Divida em etapas e faça só a primeira.");
+      expect(planPrompts.at(-1)).toContain("2. [AGORA] Motor 3D");
+      await deliver(maintenanceId);
+      expect(briefs).toHaveLength(4);
+
+      service.sendMessage({ jobId: maintenanceId, text: "Mude a cor do botão." });
+      await service.waitForIdle(maintenanceId);
+      await deliver(maintenanceId);
+      expect(briefs).toHaveLength(4);
+      expect(service.getJob(maintenanceId).job.projectStage).toEqual({ number: 3, total: 3 });
+      expect(service.listJobs().find((job) => job.id === creationId)?.projectStage).toBeNull();
+
+      await service.continueRoadmap(maintenanceId);
+      await service.waitForIdle(maintenanceId);
+      service.dismissJobPlan(maintenanceId);
+      expect(service.getJob(maintenanceId).job.projectStage).toEqual({ number: 3, total: 3 });
+      planReplies.push("Plano da etapa, sem repetir a lista.");
+      await service.continueRoadmap(maintenanceId);
+      await service.waitForIdle(maintenanceId);
+      const last = await deliver(maintenanceId);
+      expect(last.job.projectStage).toBeNull();
+      expect(last.work?.roadmap?.stages.every((stage) => stage.done)).toBe(true);
+      await expect(service.continueRoadmap(maintenanceId)).rejects.toThrow("Não há etapas pendentes");
+      service.stopRoadmap(maintenanceId);
+      expect(service.getJob(maintenanceId).work?.roadmap).toBeNull();
+      expect(readdirSync(join(env.glintFolder, ".tunabot"))).toEqual([]);
+    } finally {
+      await service.dispose();
+    }
+  });
+
   it("pausa para aprovação do plano, permite conversar e passa o plano ao implementador após aprovar", async () => {
     const env = createTempWorkspace();
     const turns: string[] = [];

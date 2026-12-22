@@ -56,9 +56,9 @@ import { prefetchReading, useReaderPlayer } from "../lib/reader-player";
 import {
   actorForStage,
   formatRoleRuntimeSummary,
+  jobStatusMeta,
   PIPELINE_STAGES,
   providerLabel,
-  STATUS_META,
   stageLabel,
 } from "../lib/stage-meta";
 import { formatTokens, usageForTimelineEvent } from "../lib/usage-format";
@@ -87,6 +87,7 @@ import { MarkdownMessage } from "./MarkdownMessage";
 import { PreviewPanel } from "./PreviewPanel";
 import { RenameJobDialog } from "./RenameJobDialog";
 import { ReplyActions } from "./ReplyActions";
+import { RoadmapCard } from "./RoadmapCard";
 import { TimelineItem } from "./TimelineItem";
 import { UpdateHeaderControl } from "./UpdateHeaderControl";
 
@@ -502,7 +503,7 @@ export function JobWorkspacePage({
     }
   }, [job.title]);
 
-  const statusMeta = STATUS_META[job.status];
+  const statusMeta = jobStatusMeta(job);
   const isFinished = job.status === "approved" || job.status === "completed";
   const isAwaitingPlanApproval = job.status === "awaiting_plan_approval";
   const publishing = job.githubPublishStatus === "publishing";
@@ -1678,6 +1679,8 @@ export function JobWorkspacePage({
                   </div>
                 </section>
               )}
+
+              {!isPreStart && onWorkAction && <RoadmapCard detail={detail} busy={busy} onRun={onWorkAction} />}
             </div>
           </div>
 
@@ -1694,15 +1697,18 @@ export function JobWorkspacePage({
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="text-sm font-semibold tracking-tight text-emerald-200">
-                        Trabalho de criação concluído e aprovado
+                        {job.projectStage
+                          ? `Resultado aprovado. Falta a etapa ${job.projectStage.number} de ${job.projectStage.total}`
+                          : "Trabalho de criação concluído e aprovado"}
                       </p>
                       <span className="rounded-full border border-emerald-400/25 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-200">
                         Chat encerrado
                       </span>
                     </div>
                     <p className="text-xs leading-relaxed text-zinc-300">
-                      O histórico original desta criação foi preservado. Para solicitar ajustes ou novas
-                      funcionalidades, continue pelo trabalho de manutenção já vinculado à mesma pasta
+                      {job.projectStage ? "Para seguir o projeto, use o botão Continuar acima. " : ""}O histórico
+                      original desta criação foi preservado. Para solicitar ajustes ou novas funcionalidades, continue
+                      pelo trabalho de manutenção já vinculado à mesma pasta
                       {job.githubRepoFullName ? (
                         <>
                           {" "}

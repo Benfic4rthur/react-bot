@@ -116,6 +116,8 @@ export function jobIpcHandlers({
       listGitHubRepos: handler(() => jobs.listGitHubRepos()),
       startOnboarding: payloadHandler(parseStartOnboardingInput, (input) => jobs.startOnboarding(input)),
       openMaintenanceFromOnboarding: payloadHandler(parseJobId, (jobId) => jobs.openMaintenanceFromOnboarding(jobId)),
+      continueRoadmap: payloadHandler(parseJobId, (jobId) => jobs.continueRoadmap(jobId)),
+      stopRoadmap: payloadHandler(parseJobId, (jobId) => jobs.stopRoadmap(jobId)),
       setProjectGitPolicy: payloadHandler(parseSetProjectGitPolicyInput, (input) => jobs.setProjectGitPolicy(input)),
       auditEligibility: payloadHandler(parseJobId, (id) => jobs.auditEligibility(id)),
       startAudit: payloadHandler(parseStartJobAuditInput, (input) => jobs.startAudit(input)),

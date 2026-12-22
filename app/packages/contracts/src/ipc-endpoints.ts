@@ -2560,6 +2560,8 @@ export const IPC_ENDPOINTS = {
     listGitHubRepos: request<undefined, ListGitHubReposResult>()("jobs:list-github-repos"),
     startOnboarding: request<StartOnboardingInput, JobDetail>()("jobs:start-onboarding"),
     openMaintenanceFromOnboarding: request<string, JobDetail>()("jobs:open-maintenance-from-onboarding"),
+    continueRoadmap: request<string, JobDetail>()("jobs:continue-roadmap"),
+    stopRoadmap: request<string, JobDetail>()("jobs:stop-roadmap"),
     setProjectGitPolicy: request<SetProjectGitPolicyInput, JobDetail>()("jobs:set-project-git-policy"),
     auditEligibility: request<string, import("./ipc-job-work").AuditEligibility>()("jobs:audit-eligibility"),
     startAudit: request<StartJobAuditInput, JobDetail>()("jobs:start-audit"),

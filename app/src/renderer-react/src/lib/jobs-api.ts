@@ -93,6 +93,8 @@ export interface JobsApi {
   listGitHubRepos?(): Promise<ListGitHubReposResult>;
   startOnboarding?(input: StartOnboardingInput): Promise<JobDetail>;
   openMaintenanceFromOnboarding?(jobId: string): Promise<JobDetail>;
+  continueRoadmap?(jobId: string): Promise<JobDetail>;
+  stopRoadmap?(jobId: string): Promise<JobDetail>;
   setProjectGitPolicy?(input: SetProjectGitPolicyInput): Promise<JobDetail>;
   auditEligibility?(jobId: string): Promise<import("@openbot/contracts/ipc-job-work").AuditEligibility>;
   startAudit?(input: StartJobAuditInput): Promise<JobDetail>;
