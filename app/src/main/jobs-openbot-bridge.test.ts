@@ -17,6 +17,7 @@ import { describe, expect, it } from "vitest";
 import type { FailureSignal } from "../backend/agent/failure-signal";
 import {
   createOpenBotLiveBridge,
+  isJobAgent,
   type LiveBridgeAgentFolders,
   type LiveBridgeAgentService,
 } from "./jobs-openbot-bridge";
@@ -37,6 +38,7 @@ function createFakeEnvironment(options?: {
   scopedUsage?: AccountUsage;
   emitUsageChanged?: AccountUsage;
   holdOnSend?: boolean;
+  keepsWorking?: boolean;
   failOnlyOnSendIndex?: number;
   assistantReplies?: Array<{ text: string; itemType?: string }>;
 }) {
@@ -47,6 +49,7 @@ function createFakeEnvironment(options?: {
   const queuedByAgent = new Map<string, string[]>();
   const cancelledDeliveries: Array<{ agentId: string; deliveryId: string }> = [];
   const deletedAgents: string[] = [];
+  const interruptedTurns: Array<{ agentId: string; turnId: string }> = [];
   const sentPrompts: Array<{ agentId: string; text: string }> = [];
   let sendCount = 0;
   let currentRuntime: AgentRuntimeSnapshot = {
@@ -174,7 +177,17 @@ function createFakeEnvironment(options?: {
       );
       return Effect.void;
     },
+    interrupt: (agentId: string, turnId: string) => {
+      interruptedTurns.push({ agentId, turnId });
+      currentRuntime = {
+        ...currentRuntime,
+        activeTurns: currentRuntime.activeTurns.filter((turn) => turn.turnId !== turnId),
+      };
+      return Effect.void;
+    },
     deleteAgent: (agentId: string) => {
+      if (currentRuntime.activeTurns.some((turn) => turn.agentId === agentId))
+        return Effect.die(new Error("The agent is working."));
       deletedAgents.push(agentId);
       const idx = agents.findIndex((entry) => entry.id === agentId);
       if (idx >= 0) agents.splice(idx, 1);
@@ -255,6 +268,17 @@ function createFakeEnvironment(options?: {
         createdAt: new Date().toISOString(),
         status: "completed",
       });
+      if (options?.keepsWorking && sendCount === 1) {
+        const turn = { agentId: input.agentId, threadId: "thread_1", turnId: "turn_1" };
+        currentRuntime = { ...currentRuntime, activeTurns: [turn] };
+        queueMicrotask(() => emitter.emit("event", { type: "turn-started", ...turn }));
+        return Effect.succeed({
+          messageId: userId,
+          deliveries: [
+            { id: deliveryId, recipientAgentId: input.agentId, status: "starting" as const, position: null },
+          ],
+        });
+      }
       if (shouldFailThisSend && options?.holdOnSend) {
         queuedByAgent.set(input.agentId, [...(queuedByAgent.get(input.agentId) ?? []), deliveryId]);
         if (options.runtimeSnapshotAfterTurn) {
@@ -389,6 +413,7 @@ function createFakeEnvironment(options?: {
     updatedInputs,
     cancelledDeliveries,
     deletedAgents,
+    interruptedTurns,
     emitter,
   };
 }
@@ -1024,6 +1049,55 @@ describe("createOpenBotLiveBridge", () => {
       week: { left: 6, renewsAt: null },
     });
     expect(await bridge.readQuotaLeft?.("codex", null)).toBeNull();
+  });
+
+  const work = {
+    jobId: "job_pause",
+    role: "implement" as const,
+    providerId: "claude" as const,
+    projectName: "SampleApp",
+    projectPath: "C:\\temp\\sample-app",
+    prompt: "Faça a etapa",
+  };
+
+  it("really stops the agent when the job is paused", async () => {
+    const { service, folders, interruptedTurns, deletedAgents, sentPrompts } = createFakeEnvironment({
+      keepsWorking: true,
+    });
+    const bridge = createOpenBotLiveBridge(service, folders);
+    const controller = new AbortController();
+    const turn = bridge.runIsolatedProviderTurn({ ...work, signal: controller.signal });
+    const stopped = expect(turn).rejects.toThrow("aborted");
+    await expect.poll(() => sentPrompts.length).toBe(1);
+    controller.abort();
+    await stopped;
+    expect(interruptedTurns).toEqual([{ agentId: "agent_1", turnId: "turn_1" }]);
+    expect(deletedAgents).toEqual(["agent_1"]);
+  });
+
+  it("stops an earlier agent of the same job before a new one starts", async () => {
+    const { service, folders, interruptedTurns, callOrder } = createFakeEnvironment({ keepsWorking: true });
+    const bridge = createOpenBotLiveBridge(service, folders);
+    const first = bridge.runIsolatedProviderTurn({ ...work, signal: new AbortController().signal });
+    first.catch(() => undefined);
+    await expect.poll(() => callOrder.includes("sendMessage")).toBe(true);
+    expect(service.listAgents().every(isJobAgent)).toBe(true);
+    const second = await bridge.runIsolatedProviderTurn({ ...work, signal: new AbortController().signal });
+    expect(interruptedTurns).toEqual([{ agentId: "agent_1", turnId: "turn_1" }]);
+    expect(second.agentId).toBe("agent_2");
+  });
+
+  it("lets the agent work while another one answers a question", async () => {
+    const { service, folders, interruptedTurns, callOrder } = createFakeEnvironment({ keepsWorking: true });
+    const bridge = createOpenBotLiveBridge(service, folders);
+    const controller = new AbortController();
+    const first = bridge.runIsolatedProviderTurn({ ...work, signal: controller.signal });
+    first.catch(() => undefined);
+    await expect.poll(() => callOrder.includes("sendMessage")).toBe(true);
+    await bridge.runIsolatedProviderTurn({ ...work, disposable: true, signal: new AbortController().signal });
+    expect(interruptedTurns).toEqual([]);
+    controller.abort();
+    await first.catch(() => undefined);
   });
 });
 

@@ -374,6 +374,7 @@ import { SIDE_QUESTION_CHAT_MESSAGES, sideQuestionPrompt } from "./agent/side-qu
 import type { AgentSidebar } from "./agent/sidebar-tools";
 import type { SkillLearner } from "./agent/skill-learning";
 import type { LocalSkillTools } from "./agent/skill-tools";
+import { endDeliveriesOf } from "./agent/stopped-agents";
 import {
   agentProviderAccount,
   isCodexTurnNotRunning,
@@ -6509,6 +6510,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       heldRoutines?: RoutineHoldWindow | undefined;
       rosterLoaded?: Effect.Effect<void> | undefined;
       beforeProviderStart?: Effect.Effect<void> | undefined;
+      staysStopped?: ((agent: AgentSummary) => boolean) | undefined;
     } = {},
   ) {
     this.#stopping = false;
@@ -6557,6 +6559,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         Effect.mapError(
           (failure) => new AgentLifecycleFailed({ operation: "reconcile provider sessions", cause: failure.cause }),
         ),
+      );
+    const { staysStopped } = options;
+    if (staysStopped)
+      yield* endDeliveriesOf(
+        this.#mailbox,
+        new Set(
+          this.#store
+            .list()
+            .filter(staysStopped)
+            .map((agent) => agent.id),
+        ),
+      ).pipe(
+        Effect.mapError((failure) => new AgentLifecycleFailed({ operation: "end stopped work", cause: failure.cause })),
       );
     yield* lifecycleStep("recover agent state", () => {
       this.#boot.recoverPersistedTurns();

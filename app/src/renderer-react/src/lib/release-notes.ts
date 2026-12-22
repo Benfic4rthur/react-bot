@@ -6,6 +6,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.103.1",
+    date: "22/12/2026",
+    items: [
+      "Pausar um trabalho agora interrompe o agente de verdade.",
+      "Depois de atualizar ou reiniciar, o agente só volta quando você clica em Retomar trabalho.",
+      "Dois agentes não mexem mais nos mesmos arquivos ao mesmo tempo.",
+    ],
+  },
+  {
     version: "0.103.0",
     date: "22/12/2026",
     items: [

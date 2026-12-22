@@ -49,6 +49,7 @@ export interface LiveBridgeAgentService
     | "getTurnUsage"
     | "listQueue"
     | "cancelQueuedMessage"
+    | "interrupt"
     | "deleteAgent"
     | "listModels"
     | "listAgents"
@@ -73,6 +74,8 @@ const POST_TURN_LIMIT_WAIT_MS = 150;
 const USAGE_LOOKUP_TIMEOUT_MS = 1_500;
 const QUOTA_LOOKUP_TIMEOUT_MS = 8_000;
 const QUOTA_SETTLE_MS = 35_000;
+const STOP_LIMIT_MS = 10_000;
+const STOP_CHECK_MS = 200;
 const LIVE_USAGE_INTERVAL_MS = 2_000;
 const LIVE_ACTIVITY_LIMIT = 6;
 const LIVE_ACTIVITY_MAX_CHARS = 220;
@@ -610,6 +613,55 @@ function listQueuedDeliveryIds(service: LiveBridgeAgentService, agentId: string)
   }
 }
 
+export function isJobAgent(agent: Pick<AgentSummary, "description">): boolean {
+  return /^Agente isolado \(.+, papel .+\) do trabalho /u.test(agent.description);
+}
+
+function agentLabel(label: string, role: string, jobId: string): string {
+  return `Agente isolado (${label}, papel ${role}) do trabalho ${jobId} no projeto `;
+}
+
+function isWorking(service: LiveBridgeAgentService, agentId: string): boolean {
+  return (
+    service.getRuntimeSnapshot().activeTurns.some((turn) => turn.agentId === agentId) ||
+    service.listQueue(agentId).deliveries.some(({ status }) => status === "starting" || status === "running")
+  );
+}
+
+async function stopAgentWork(service: LiveBridgeAgentService, agentId: string): Promise<boolean> {
+  const deadline = Date.now() + STOP_LIMIT_MS;
+  let asked: string | null = null;
+  while (isWorking(service, agentId)) {
+    if (Date.now() >= deadline) return false;
+    const turnId = service.getRuntimeSnapshot().activeTurns.find((turn) => turn.agentId === agentId)?.turnId;
+    if (turnId && turnId !== asked) {
+      asked = turnId;
+      const stopped = runCauseEffect(service.interrupt(agentId, turnId, undefined, { dropsQueued: true }));
+      stopped.catch(() => {
+        asked = null;
+      });
+    }
+    await new Promise((resolve) => setTimeout(resolve, STOP_CHECK_MS));
+  }
+  return true;
+}
+
+async function stopEarlierAgents(
+  service: LiveBridgeAgentService,
+  jobId: string,
+  role: string,
+  label: string,
+): Promise<void> {
+  const owner = `, papel ${role}) do trabalho ${jobId} no projeto `;
+  for (const agent of service.listAgents()) {
+    if (!isJobAgent(agent) || !agent.description.includes(owner) || !isWorking(service, agent.id)) continue;
+    if (!(await stopAgentWork(service, agent.id)))
+      throw new Error(
+        `Um agente deste trabalho ainda está trabalhando e não parou. Para dois agentes não mexerem nos mesmos arquivos, ${label} não começou. Espere um pouco e clique em Retomar trabalho.`,
+      );
+  }
+}
+
 async function cleanupFailedTurn(
   service: LiveBridgeAgentService,
   agentId: string,
@@ -621,7 +673,8 @@ async function cleanupFailedTurn(
   for (const deliveryId of toCancel) {
     await runCauseEffect(service.cancelQueuedMessage(agentId, deliveryId)).catch(() => undefined);
   }
-  if (deleteCreatedAgent) {
+  const stopped = await stopAgentWork(service, agentId).catch(() => false);
+  if (deleteCreatedAgent && stopped) {
     await runCauseEffect(service.deleteAgent(agentId)).catch(() => undefined);
   }
 }
@@ -712,6 +765,8 @@ export function createOpenBotLiveBridge(
             ? `O agente ${label} (${input.providerId}) exige o isolador nativo do Windows (TunaBotConfine.exe), que não foi encontrado. Recompile ou reinstale o TunaBot para executar etapas protegidas com segurança.`
             : `O agente ${label} (${input.providerId}) exige isolamento de processo (sandbox-exec), que não está disponível neste sistema.`,
         );
+      if (!input.disposable) await stopEarlierAgents(service, input.jobId, input.role, label);
+      if (input.signal.aborted) throw new Error("aborted");
       const existingAgent = input.existingAgentId
         ? service.listAgents().find((agent) => agent.id === input.existingAgentId)
         : undefined;
@@ -751,7 +806,7 @@ export function createOpenBotLiveBridge(
         const agentName =
           `${label} · ${input.role} · ${input.projectName} · ${shortJob}`.slice(0, 48).trim() || "TunaBot";
         const agentDescription =
-          `Agente isolado (${label}, papel ${input.role}) do trabalho ${input.jobId} no projeto ${input.projectName} (${input.projectPath}).`.slice(
+          `${agentLabel(label, input.role, input.jobId)}${input.projectName} (${input.projectPath}).`.slice(
             0,
             INPUT_LIMITS.agentDescription,
           );

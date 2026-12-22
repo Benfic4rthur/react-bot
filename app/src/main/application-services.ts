@@ -387,7 +387,7 @@ import { loadIngressQueueKey } from "./ingress-queue-key";
 import { InstanceTransferService } from "./instance-transfer-service";
 import { InterfaceSizeService } from "./interface-size-service";
 import { prepareToolRuntimeForTest } from "./ipc/mcp-server-handlers";
-import { createOpenBotLiveBridge } from "./jobs-openbot-bridge";
+import { createOpenBotLiveBridge, isJobAgent } from "./jobs-openbot-bridge";
 import { LanguageService } from "./language-service";
 import { LibraryFoldersService } from "./library-folders-service";
 import { LicenseDesktopService } from "./license-service";
@@ -5650,6 +5650,7 @@ export async function createApplicationServices({
         heldRoutines: takeRoutineHold(routineHoldFile, (message) => logger.warn(message)),
         rosterLoaded: rosterLoaded.pipe(Effect.andThen(host.limitEarlierMemberMcpServers())),
         beforeProviderStart: Fiber.join(computerUseWarmUp).pipe(Effect.asVoid),
+        staysStopped: isJobAgent,
       });
       if (quitting()) return;
       yield* eventsRuntime.start();

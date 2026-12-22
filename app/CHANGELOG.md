@@ -6,6 +6,14 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.103.1] - 2026-12-22
+
+### Fixed
+
+- **Pausar para o agente de verdade:** ao pausar ou cancelar, o TunaBot parava de acompanhar o agente, mas ele podia continuar trabalhando por trás e gastando franquia. Agora o agente é interrompido.
+- **Agente não volta sozinho:** ao fechar, atualizar ou reiniciar o TunaBot, o agente de um trabalho recomeçava sem ninguém pedir. Agora ele só volta com **Retomar trabalho**.
+- **Um agente por vez:** antes de começar uma etapa, o TunaBot para qualquer agente antigo do mesmo papel naquele trabalho. Se ele não parar, a etapa não começa.
+
 ## [0.103.0] - 2026-12-22
 
 ### Added
