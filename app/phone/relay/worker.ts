@@ -113,7 +113,7 @@ export class PhoneRoom extends DurableObject<Env> {
     } else {
       const host = this.#host();
       server.send(JSON.stringify({ t: "host", online: host !== null }));
-      if (credential.role === "phone") host?.send(JSON.stringify({ t: "came", id }));
+      if (credential.role === "phone") deliver(host, JSON.stringify({ t: "came", id }));
     }
     return new Response(null, {
       status: 101,
@@ -132,7 +132,7 @@ export class PhoneRoom extends DurableObject<Env> {
     if (!value) return;
     if (sender.role !== "host") {
       if (value.t === "data" && isString(value.data))
-        this.#host()?.send(JSON.stringify({ t: "from", role: sender.role, id: sender.id, data: value.data }));
+        deliver(this.#host(), JSON.stringify({ t: "from", role: sender.role, id: sender.id, data: value.data }));
       return;
     }
     if (value.t === "allow") {
@@ -142,7 +142,7 @@ export class PhoneRoom extends DurableObject<Env> {
     }
     if (value.t === "to" && isString(value.id) && isString(value.data)) {
       for (const target of [...this.ctx.getWebSockets(`phone:${value.id}`), ...this.ctx.getWebSockets("pair")]) {
-        if (readAttachment(target)?.id === value.id) target.send(JSON.stringify({ t: "data", data: value.data }));
+        if (readAttachment(target)?.id === value.id) deliver(target, JSON.stringify({ t: "data", data: value.data }));
       }
     }
   }
@@ -160,7 +160,7 @@ export class PhoneRoom extends DurableObject<Env> {
     if (sender?.role === "host" && !this.#host(socket)) this.#tellPhones(false);
     if (sender?.role !== "phone") return;
     const others = this.ctx.getWebSockets(`phone:${sender.id}`).filter((other) => other !== socket && isOpen(other));
-    if (others.length === 0) this.#host()?.send(JSON.stringify({ t: "gone", id: sender.id }));
+    if (others.length === 0) deliver(this.#host(), JSON.stringify({ t: "gone", id: sender.id }));
   }
 
   #host(except?: WebSocket): WebSocket | null {
@@ -179,7 +179,7 @@ export class PhoneRoom extends DurableObject<Env> {
   #tellPhones(online: boolean, except?: WebSocket): void {
     const text = JSON.stringify({ t: "host", online });
     for (const socket of this.ctx.getWebSockets()) {
-      if (socket !== except && readAttachment(socket)?.role !== "host" && isOpen(socket)) socket.send(text);
+      if (socket !== except && readAttachment(socket)?.role !== "host") deliver(socket, text);
     }
   }
 
@@ -213,6 +213,15 @@ function refuse(): Response {
     webSocket: client,
     headers: { "Sec-WebSocket-Protocol": PHONE_LINK_PROTOCOL },
   });
+}
+
+function deliver(socket: WebSocket | null, text: string): void {
+  if (!socket || !isOpen(socket)) return;
+  try {
+    socket.send(text);
+  } catch {
+    socket.close(1011, "send");
+  }
 }
 
 function isOpen(socket: WebSocket): boolean {

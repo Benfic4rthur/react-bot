@@ -357,6 +357,8 @@ describe("daily quota of the panel", () => {
       },
     ];
     expect(await readCloudflareUsage(async () => Response.json(answers.shift()), "boa", Date.now())).toBe(200);
+    const noAccount = async () => Response.json({ result: [] });
+    await expect(readCloudflareUsage(noAccount, "curta", Date.now())).rejects.toThrow("Account Settings");
     const refused = async () => new Response("{}", { status: 403 });
     await expect(readCloudflareUsage(refused, "ruim", Date.now())).rejects.toThrow("recusou");
     const noPermission = [{ result: [{ id: "conta" }] }, { data: null, errors: [{ message: "authz" }] }];

@@ -227,8 +227,8 @@ function QuotaCard({
         Chave de leitura do Cloudflare
       </label>
       <p className="text-xs leading-relaxed text-zinc-400">
-        Crie no Cloudflare uma chave só com a permissão Account Analytics: Read. Ela fica criptografada neste computador
-        e serve apenas para ver o consumo do painel.
+        Crie no Cloudflare uma chave só com as permissões Account Analytics: Read e Account Settings: Read. Ela fica
+        criptografada neste computador e serve apenas para ver o consumo do painel.
       </p>
       <div className="flex flex-wrap gap-2">
         <input

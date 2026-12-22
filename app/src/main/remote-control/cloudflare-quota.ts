@@ -30,7 +30,8 @@ export function nextQuotaReset(now: number): string {
 export async function readCloudflareUsage(request: Request, key: string, now: number): Promise<number> {
   const accounts = await call(request, key, `${API}/accounts?per_page=5`);
   const account = isValueArray(accounts.result) ? accounts.result.find(isDynamicRecord) : null;
-  if (!account || !isString(account.id)) throw new Error("Esta chave não dá acesso a nenhuma conta do Cloudflare.");
+  if (!account || !isString(account.id))
+    throw new Error("Falta nesta chave a permissão Account Settings: Read, que mostra qual é a conta.");
   const day = new Date(now).toISOString().slice(0, 10);
   const answer = await call(request, key, `${API}/graphql`, {
     query: USAGE_QUERY,

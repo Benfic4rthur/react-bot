@@ -6,6 +6,11 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+### Fixed
+
+- O painel do celular não fica mais preso em "Conectando…" quando o iPhone abre duas conexões quase juntas. O painel já publicado tem a correção.
+- A tela da franquia diz as duas permissões que a chave do Cloudflare precisa: Account Analytics: Read e Account Settings: Read.
+
 ## [0.100.0] - 2026-12-22
 
 ### Added

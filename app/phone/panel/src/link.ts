@@ -30,6 +30,7 @@ import { type DynamicRecord, isString } from "@openbot/contracts/runtime-values"
 const SAVED_KEY = "tunabot.phone";
 const PAIR_TIMEOUT_MS = 25_000;
 const HOST_SILENCE_MS = 25_000;
+const ANSWER_MS = 6_000;
 const HIDDEN_GRACE_MS = 10_000;
 const FIRST_RETRY_MS = 1_000;
 const LAST_RETRY_MS = 20_000;
@@ -148,6 +149,8 @@ export class PhoneLink {
   #silenceTimer: number | undefined;
   #hiddenTimer: number | undefined;
   #stopped = false;
+  #attempt = 0;
+  #startedAt = 0;
   readonly #actions = new Map<string, WaitingAction>();
 
   constructor(saved: SavedLink) {
@@ -231,6 +234,7 @@ export class PhoneLink {
 
   readonly #wake = (): void => {
     if (document.hidden || this.#stopped) return;
+    if (this.#view.status === "connecting" && Date.now() - this.#startedAt < ANSWER_MS) return;
     if (this.#view.status !== "online" && this.#view.status !== "revoked") this.retry();
   };
 
@@ -257,6 +261,7 @@ export class PhoneLink {
   }
 
   #drop(): void {
+    this.#attempt += 1;
     clearTimeout(this.#retryTimer);
     clearTimeout(this.#silenceTimer);
     const socket = this.#socket;
@@ -272,8 +277,11 @@ export class PhoneLink {
     this.#drop();
     if (this.#stopped) return;
     this.#set({ status: "connecting" });
+    this.#startedAt = Date.now();
+    const attempt = this.#attempt;
+    this.#silenceTimer = window.setTimeout(() => this.#tryLater("offline"), HOST_SILENCE_MS);
     void phoneToken(this.#saved.key).then((token) => {
-      if (this.#socket || this.#stopped) return;
+      if (attempt !== this.#attempt) return;
       const socket = openSocket(this.#saved.room, `phone.${this.#saved.id}.${token}`);
       this.#socket = socket;
       socket.onmessage = (event) => {
@@ -298,7 +306,12 @@ export class PhoneLink {
       this.#set({ status: "replaced" });
       return;
     }
-    this.#set({ status: "offline" });
+    this.#tryLater("offline");
+  }
+
+  #tryLater(status: "offline" | "away"): void {
+    this.#drop();
+    this.#set({ status });
     if (document.hidden) return;
     this.#retryTimer = window.setTimeout(() => this.#connect(), this.#retryMs);
     this.#retryMs = Math.min(LAST_RETRY_MS, this.#retryMs * 2);
@@ -308,13 +321,18 @@ export class PhoneLink {
     this.#session = null;
     this.#nonce = toBase64Url(randomBytes(16));
     this.#send(helloFrame(this.#nonce));
-    this.#expectHost();
+    clearTimeout(this.#silenceTimer);
+    this.#silenceTimer = window.setTimeout(() => {
+      if (Date.now() - this.#startedAt > HOST_SILENCE_MS) this.#tryLater("away");
+      else this.#hello();
+    }, ANSWER_MS);
   }
 
   #expectHost(): void {
     clearTimeout(this.#silenceTimer);
     this.#silenceTimer = window.setTimeout(() => {
-      this.#set({ status: "away" });
+      this.#set({ status: "connecting" });
+      this.#startedAt = Date.now();
       this.#hello();
     }, HOST_SILENCE_MS);
   }
