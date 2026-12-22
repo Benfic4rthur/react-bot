@@ -1,14 +1,28 @@
 import type { PhoneJobCard, PhoneJobView, PhoneMessage } from "@openbot/contracts/phone-link";
 import { Check, ChevronDown, ChevronLeft, Ellipsis } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { MarkdownMessage } from "../../../src/renderer-react/src/components/MarkdownMessage";
+import { splitAgentNote } from "./agent-note";
 import { JobBar } from "./JobBar";
 import type { LinkView, PhoneLink } from "./link";
 import type { Menu } from "./Menus";
 import { AwayNotice, agentColor, clock, duration, Face, JobFace, LinkState, Ring, TONES, useNow } from "./parts";
 
 const LONG_MESSAGE = 700;
-const FEW_TASKS = 4;
+
+type TaskStatus = PhoneJobView["tasks"][number]["status"];
+
+const TASK_TEXT: Readonly<Record<TaskStatus, string>> = {
+  completed: "text-zinc-500 line-through decoration-zinc-600",
+  inProgress: "font-semibold text-zinc-50",
+  pending: "text-zinc-300",
+};
+
+const TASK_STATE: Readonly<Record<TaskStatus, string>> = {
+  completed: " (feita)",
+  inProgress: " (fazendo agora)",
+  pending: " (falta fazer)",
+};
 
 export function JobScreen({
   link,
@@ -30,6 +44,7 @@ export function JobScreen({
   const open = view.job?.id === jobId ? view.job : null;
   const job = open?.view ?? null;
   const card: PhoneJobCard | undefined = job ?? view.jobs?.find((entry) => entry.id === jobId);
+  const { note, tasks } = splitAgentNote(job?.summary ?? null, job?.tasks ?? []);
   const missing = view.status === "online" && view.jobs !== null && !card;
   return (
     <main className="room-for-bar mx-auto min-h-dvh max-w-xl px-4">
@@ -58,8 +73,7 @@ export function JobScreen({
       <div className="space-y-7 pt-3">
         <AwayNotice view={view} onRetry={onRetry} />
         {missing && <p className="py-16 text-center text-sm text-zinc-500">Este trabalho não existe mais.</p>}
-        {job && (job.tone === "work" ? <Working job={job} /> : <Stopped job={job} />)}
-        {job && job.tasks.length > 0 && <Tasks tasks={job.tasks} color={agentColor(job.agent)} />}
+        {job && (job.tone === "work" ? <Working job={job} note={note} tasks={tasks} /> : <Stopped job={job} />)}
         {job && <Details job={job} />}
         {open?.messages && <Talk messages={open.messages} />}
         {!job && !missing && (view.status === "online" || view.status === "connecting") && (
@@ -71,7 +85,7 @@ export function JobScreen({
   );
 }
 
-function Working({ job }: { job: PhoneJobView }) {
+function Working({ job, note, tasks }: { job: PhoneJobView; note: string; tasks: PhoneJobView["tasks"] }) {
   const now = useNow(15_000);
   const color = agentColor(job.agent);
   const percent = job.whole?.percent ?? job.percent ?? 0;
@@ -104,7 +118,8 @@ function Working({ job }: { job: PhoneJobView }) {
         )}
       </div>
       <Steps job={job} color={color} />
-      {job.summary && <Clamp text={job.summary} />}
+      {tasks.length > 0 && <Tasks tasks={tasks} color={color} />}
+      {note && <p className="mt-3 rounded-2xl bg-black/25 px-4 py-3 text-sm leading-relaxed text-zinc-200">{note}</p>}
     </section>
   );
 }
@@ -153,20 +168,6 @@ function Steps({ job, color }: { job: PhoneJobView; color: string }) {
   );
 }
 
-function Clamp({ text }: { text: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <button
-      type="button"
-      aria-expanded={open}
-      onClick={() => setOpen(!open)}
-      className="mt-5 block w-full rounded-2xl bg-black/25 px-4 py-3 text-left"
-    >
-      <span className={`text-sm leading-relaxed text-zinc-200 ${open ? "" : "line-clamp-4"}`}>{text}</span>
-    </button>
-  );
-}
-
 function Stopped({ job }: { job: PhoneJobView }) {
   return (
     <section className="card p-5" aria-label="Andamento">
@@ -187,90 +188,72 @@ function Stopped({ job }: { job: PhoneJobView }) {
 }
 
 function Tasks({ tasks, color }: { tasks: PhoneJobView["tasks"]; color: string }) {
-  const [showAll, setShowAll] = useState(false);
-  const keys = new Map<string, number>();
-  const items = tasks.map((task) => {
-    const repeat = (keys.get(task.text) ?? 0) + 1;
-    keys.set(task.text, repeat);
-    return { ...task, key: `${task.text}:${repeat}` };
+  const seen = new Map<string, number>();
+  const active = tasks.findIndex((task) => task.status === "inProgress");
+  const nowIndex = active >= 0 ? active : tasks.findIndex((task) => task.status === "pending");
+  const items = tasks.map((task, index) => {
+    const repeat = (seen.get(task.text) ?? 0) + 1;
+    seen.set(task.text, repeat);
+    const status: TaskStatus = index === nowIndex ? "inProgress" : task.status;
+    return { text: task.text, status, key: `${task.text}:${repeat}` };
   });
-  const done = items.filter((task) => task.status === "completed");
-  const now = items.filter((task) => task.status === "inProgress");
-  const next = items.filter((task) => task.status === "pending");
-  const hideDone = done.length > FEW_TASKS && !showAll;
+  const done = items.filter((task) => task.status === "completed").length;
+  const now = items[nowIndex];
   return (
-    <section className="space-y-3" aria-label="Tarefas desta etapa">
-      <h2 className="title-2 flex items-baseline justify-between">
+    <section className="mt-5 rounded-2xl bg-black/25 px-4 py-4" aria-label="Tarefas desta etapa">
+      <h2 className="flex items-baseline justify-between gap-3 text-[15px] font-semibold text-zinc-100">
         Tarefas
-        <span className="text-sm font-medium tabular-nums text-zinc-500">
-          {done.length} de {items.length} feitas
+        <span className="text-[13px] font-medium tabular-nums text-zinc-400">
+          {done} de {items.length} {items.length === 1 ? "feita" : "feitas"}
         </span>
       </h2>
-      <div className="card overflow-hidden">
-        {now.length > 0 && (
-          <TaskGroup title="Fazendo agora">
-            {now.map((task) => (
-              <li key={task.key} className="flex gap-3">
-                <span
-                  aria-hidden="true"
-                  className="mt-0.5 h-5 w-5 shrink-0 animate-spin rounded-full border-[2.5px] border-white/10"
-                  style={{ borderTopColor: color }}
-                />
-                <span className="text-[15px] font-medium leading-snug text-zinc-50">{task.text}</span>
-              </li>
-            ))}
-          </TaskGroup>
-        )}
-        {next.length > 0 && (
-          <TaskGroup title={`Falta fazer (${next.length})`}>
-            {next.map((task) => (
-              <li key={task.key} className="flex gap-3">
-                <span aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 rounded-full border-2 border-white/15" />
-                <span className="text-[15px] leading-snug text-zinc-300">{task.text}</span>
-              </li>
-            ))}
-          </TaskGroup>
-        )}
-        {done.length > 0 && (
-          <TaskGroup title={`Feitas (${done.length})`}>
-            {!hideDone &&
-              done.map((task) => (
-                <li key={task.key} className="flex gap-3">
-                  <span
-                    aria-hidden="true"
-                    className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-400/90 text-[#111214]"
-                  >
-                    <Check className="h-3 w-3" strokeWidth={3.5} />
-                  </span>
-                  <span className="text-[15px] leading-snug text-zinc-500">{task.text}</span>
-                </li>
-              ))}
-            {done.length > FEW_TASKS && (
-              <li>
-                <button
-                  type="button"
-                  onClick={() => setShowAll(!showAll)}
-                  className="-my-1.5 flex min-h-11 items-center gap-2 text-sm font-medium text-zinc-300"
-                >
-                  <ChevronDown className={`h-4 w-4 transition-transform ${showAll ? "rotate-180" : ""}`} />
-                  {showAll ? "Esconder" : "Mostrar"}
-                </button>
-              </li>
-            )}
-          </TaskGroup>
-        )}
-      </div>
+      {now && (
+        <p className="mt-3 rounded-xl px-3 py-2.5 text-[15px] leading-snug" style={{ backgroundColor: `${color}26` }}>
+          <span className="block text-[13px] text-zinc-300">
+            Fazendo agora: tarefa {nowIndex + 1} de {items.length}
+          </span>
+          <span className="mt-0.5 block font-semibold text-zinc-50">{now.text}</span>
+        </p>
+      )}
+      <ol className="mt-4 space-y-3">
+        {items.map((task, index) => (
+          <li
+            key={task.key}
+            aria-current={task.status === "inProgress" ? "step" : undefined}
+            className="flex gap-2.5 text-[15px] leading-snug"
+          >
+            <TaskMark status={task.status} color={color} />
+            <span className="w-5 shrink-0 text-right tabular-nums text-zinc-500">{index + 1}.</span>
+            <span className={`min-w-0 break-words ${TASK_TEXT[task.status]}`}>
+              {task.text}
+              <span className="sr-only">{TASK_STATE[task.status]}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
     </section>
   );
 }
 
-function TaskGroup({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div className="border-t border-white/[0.06] p-4 first:border-t-0">
-      <h3 className="mb-3 text-[13px] font-medium text-zinc-500">{title}</h3>
-      <ul className="space-y-3.5">{children}</ul>
-    </div>
-  );
+function TaskMark({ status, color }: { status: TaskStatus; color: string }) {
+  if (status === "completed")
+    return (
+      <span
+        aria-hidden="true"
+        className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-400/90 text-[#111214]"
+      >
+        <Check className="h-3 w-3" strokeWidth={3.5} />
+      </span>
+    );
+  if (status === "inProgress")
+    return (
+      <span
+        aria-hidden="true"
+        className="h-5 w-5 shrink-0 animate-spin rounded-full border-[2.5px] border-white/15"
+        style={{ borderTopColor: color }}
+      />
+    );
+  return <span aria-hidden="true" className="h-5 w-5 shrink-0 rounded-full border-2 border-white/20" />;
 }
 
 function Details({ job }: { job: PhoneJobView }) {
