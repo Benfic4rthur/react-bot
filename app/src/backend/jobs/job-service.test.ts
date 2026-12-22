@@ -7,8 +7,11 @@ import {
   cloneRoleModelConfigs,
   DEFAULT_JOB_ROLE_ASSIGNMENTS,
   DEFAULT_JOB_ROLE_MODEL_CONFIGS,
+  type JobRoleModelConfig,
   nextSupportedReasoningEffort,
   normalizeRoleModelConfigs,
+  parseJobRoleModelConfigs,
+  parseSetJobRoleModelConfigsInput,
 } from "@openbot/contracts/ipc-jobs";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -1410,6 +1413,40 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       escalateReviewEffort: true,
       justification: "Risco alto.",
     });
+  });
+
+  it("tira a reserva quando a tela pede Nenhuma e guarda o resto", async () => {
+    const env = createTempWorkspace();
+    const service = new JobService({ dbPath: env.dbPath });
+    try {
+      const jobId = service.createJob().job.id;
+      const save = (patch: Partial<JobRoleModelConfig>) => {
+        const { roleModelConfigs } = service.getJob(jobId).job;
+        const sent = {
+          jobId,
+          roleModelConfigs: { ...roleModelConfigs, implement: { ...roleModelConfigs.implement, ...patch } },
+        };
+        return service.setJobRoleModelConfigs(parseSetJobRoleModelConfigsInput(JSON.parse(JSON.stringify(sent)))).job
+          .roleModelConfigs.implement;
+      };
+      expect(save({ fallbackProviderId: "antigravity", fallbackReasoningEffort: "high" }).fallbackProviderId).toBe(
+        "antigravity",
+      );
+      const none = { fallbackProviderId: null, fallbackModel: null, fallbackReasoningEffort: null };
+      expect(save(none).fallbackProviderId ?? null).toBeNull();
+      expect(save({ reasoningEffort: "xhigh" })).toMatchObject({ reasoningEffort: "xhigh" });
+      expect(service.getJob(jobId).job.roleModelConfigs.implement.fallbackProviderId ?? null).toBeNull();
+
+      const defaults = service.getDefaultRoleModelConfigs();
+      const withReserve = { ...defaults, implement: { ...defaults.implement, fallbackProviderId: "antigravity" } };
+      service.setDefaultRoleModelConfigs(parseJobRoleModelConfigs(withReserve));
+      const without = { ...withReserve, implement: { ...withReserve.implement, ...none } };
+      expect(
+        service.setDefaultRoleModelConfigs(parseJobRoleModelConfigs(without)).implement.fallbackProviderId ?? null,
+      ).toBeNull();
+    } finally {
+      await service.dispose();
+    }
   });
 
   it("guarda o esforço escolhido nas trocas entre principal e reserva", () => {

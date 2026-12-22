@@ -781,10 +781,8 @@ function parseRoleModelConfig(value: unknown, label: string): JobRoleModelConfig
     }
     fallbackReasoningEffort = record.fallbackReasoningEffort;
   }
-  return withPrimary(
-    withFallback({ model, reasoningEffort }, fallbackProviderId, fallbackModel, fallbackReasoningEffort),
-    record,
-  );
+  const base = { model, reasoningEffort, ...(record.fallbackProviderId === null ? { fallbackProviderId: null } : {}) };
+  return withPrimary(withFallback(base, fallbackProviderId, fallbackModel, fallbackReasoningEffort), record);
 }
 
 export function parseJobRoleModelConfigs(value: unknown): JobRoleModelConfigs {

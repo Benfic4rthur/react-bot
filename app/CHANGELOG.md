@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.98.1] - 2026-12-22
+
+### Fixed
+
+- Escolher **Nenhuma** como agente reserva agora fica salvo, no trabalho e na configuração padrão. Antes a tela voltava para o reserva anterior.
+
 ## [0.98.0] - 2026-12-22
 
 ### Changed
