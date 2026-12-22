@@ -456,11 +456,11 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       await service.waitForIdle(jobId);
       expect(publishPrompts[1]).toContain("não crie outra branch");
       expect(publishPrompts[1]).toContain("A tentativa anterior de envio falhou");
-      expect(service.getJob(jobId).job.githubPublishStatus).toBe("published");
+      expect(service.getJob(jobId).timeline.filter((event) => event.metadata.githubPublish)).toHaveLength(1);
       expect(git("ls-remote", "origin", "refs/heads/main")).toContain(git("rev-parse", "HEAD"));
 
-      const next = service.listJobs().find((job) => job.jobKind === "maintenance");
-      if (!next) throw new Error("A próxima etapa não começou");
+      const next = service.getJob(jobId).job;
+      expect(service.listJobs()).toHaveLength(1);
       expect(next.taskDescription).toContain("Etapa 2 de 2: Motor 3D");
       await service.waitForIdle(next.id);
       expect(service.getJob(next.id).job.status).toBe("awaiting_plan_approval");
@@ -555,38 +555,42 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       expect(briefs).toEqual([]);
 
       const second = await service.continueRoadmap(creationId);
-      const maintenanceId = second.job.id;
-      expect(second.job).toMatchObject({ jobKind: "maintenance", status: "running", projectPath: env.glintFolder });
+      expect(second.job).toMatchObject({ id: creationId, jobKind: "task", status: "running" });
+      expect(service.listJobs()).toHaveLength(1);
       expect(second.job.taskDescription).toContain("Etapa 2 de 3: Motor 3D");
-      expect(second.work?.policy).toMatchObject({ ownership: "own", strategy: "current_branch" });
-      await service.waitForIdle(maintenanceId);
-      expect(service.getJob(maintenanceId).work?.roadmap).toMatchObject({ current: 1, activeJobId: maintenanceId });
+      await service.waitForIdle(creationId);
+      expect(service.getJob(creationId).work?.roadmap).toMatchObject({ current: 1, activeJobId: creationId });
       expect(briefs.at(-1)).toContain(task);
       expect(briefs.at(-1)).toContain("Divida em etapas e faça só a primeira.");
       expect(planPrompts.at(-1)).toContain("2. [AGORA] Motor 3D");
-      await deliver(maintenanceId);
+      await deliver(creationId);
       expect(briefs).toHaveLength(4);
 
-      service.sendMessage({ jobId: maintenanceId, text: "Mude a cor do botão." });
-      await service.waitForIdle(maintenanceId);
-      await deliver(maintenanceId);
+      service.sendMessage({ jobId: creationId, text: "Mude a cor do botão." });
+      await service.waitForIdle(creationId);
+      await deliver(creationId);
       expect(briefs).toHaveLength(4);
-      expect(service.getJob(maintenanceId).job.projectStage).toEqual({ number: 3, total: 3 });
-      expect(service.listJobs().find((job) => job.id === creationId)?.projectStage).toBeNull();
+      expect(service.getJob(creationId).job.projectStage).toEqual({ number: 3, total: 3 });
 
-      await service.continueRoadmap(maintenanceId);
-      await service.waitForIdle(maintenanceId);
-      service.dismissJobPlan(maintenanceId);
-      expect(service.getJob(maintenanceId).job.projectStage).toEqual({ number: 3, total: 3 });
+      const old = service.createJob({ jobKind: "maintenance" }).job.id;
+      service.db.db.prepare("UPDATE project_roadmaps SET active_job_id = ?, last_job_id = ?").run(old, old);
+      await expect(service.continueRoadmap(creationId)).rejects.toThrow("etapa em andamento");
+      service.deleteJob(old);
+      expect(service.getJob(creationId).job.projectStage).toEqual({ number: 3, total: 3 });
+
+      await service.continueRoadmap(creationId);
+      await service.waitForIdle(creationId);
+      service.dismissJobPlan(creationId);
+      expect(service.getJob(creationId).job.projectStage).toEqual({ number: 3, total: 3 });
       planReplies.push("Plano da etapa, sem repetir a lista.");
-      await service.continueRoadmap(maintenanceId);
-      await service.waitForIdle(maintenanceId);
-      const last = await deliver(maintenanceId);
+      await service.continueRoadmap(creationId);
+      await service.waitForIdle(creationId);
+      const last = await deliver(creationId);
       expect(last.job.projectStage).toBeNull();
       expect(last.work?.roadmap?.stages.every((stage) => stage.done)).toBe(true);
-      await expect(service.continueRoadmap(maintenanceId)).rejects.toThrow("Não há etapas pendentes");
-      service.stopRoadmap(maintenanceId);
-      expect(service.getJob(maintenanceId).work?.roadmap).toBeNull();
+      await expect(service.continueRoadmap(creationId)).rejects.toThrow("Não há etapas pendentes");
+      service.stopRoadmap(creationId);
+      expect(service.getJob(creationId).work?.roadmap).toBeNull();
       expect(readdirSync(join(env.glintFolder, ".tunabot"))).toEqual([]);
     } finally {
       await service.dispose();

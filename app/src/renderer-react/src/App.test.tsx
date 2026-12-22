@@ -343,11 +343,10 @@ describe("TunaBot UI — projetos, configuração dos agentes, bloqueio de indis
       await waitFor(() =>
         expect(screen.getByRole("region", { name: "Etapas do projeto" })).toHaveTextContent("Etapa 2 de 3: Motor 3D"),
       );
-      const next = service.listJobs().find((job) => job.jobKind === "maintenance");
-      await service.waitForIdle(next?.id);
-      expect(next?.projectStage).toBeNull();
+      expect(service.listJobs().map((job) => job.id)).toEqual([jobId]);
+      await act(() => service.waitForIdle(jobId));
 
-      act(() => void service.dismissJobPlan(next?.id ?? ""));
+      act(() => void service.dismissJobPlan(jobId));
       expect((await screen.findAllByText("Falta a etapa 2 de 3")).length).toBeGreaterThan(0);
       fireEvent.click(screen.getByRole("button", { name: "Ver todas as etapas" }));
       fireEvent.click(screen.getByRole("button", { name: "Parar de acompanhar as etapas" }));
@@ -388,7 +387,6 @@ describe("TunaBot UI — projetos, configuração dos agentes, bloqueio de indis
       expect(card).toBeInTheDocument();
       expect(screen.getAllByText("Não subiu para o GitHub").length).toBeGreaterThan(0);
       fireEvent.click(screen.getByRole("button", { name: "Enviar de novo" }));
-      fireEvent.click(await screen.findByRole("button", { name: "Abrir a etapa 2" }));
       await waitFor(() =>
         expect(screen.getByRole("region", { name: "Etapas do projeto" })).toHaveTextContent("Etapa 2 de 2: Motor 3D"),
       );

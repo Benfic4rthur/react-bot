@@ -6,6 +6,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.99.1",
+    date: "22/12/2026",
+    items: [
+      "A próxima etapa de um projeto continua na mesma tarefa, sem abrir um trabalho de manutenção.",
+      "Corrigida a falha ao planejar em projetos que já geraram um instalador.",
+      "Apagar o trabalho de uma etapa não faz mais o projeto perder o botão de continuar.",
+    ],
+  },
+  {
     version: "0.99.0",
     date: "22/12/2026",
     items: [

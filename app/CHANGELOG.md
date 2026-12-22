@@ -6,6 +6,17 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.99.1] - 2026-12-22
+
+### Changed
+
+- **A próxima etapa continua na mesma tarefa:** ao aprovar uma etapa de um projeto em criação, a seguinte segue na mesma conversa. Antes o TunaBot abria um trabalho de manutenção com o projeto ainda pela metade. A manutenção fica para depois da última etapa.
+
+### Fixed
+
+- O planejamento não falha mais com "Invalid package ... app.asar" em projetos que já geraram um instalador ou aplicativo Electron.
+- Apagar o trabalho em que uma etapa estava não faz mais o projeto perder o botão **Continuar para a etapa**.
+
 ## [0.99.0] - 2026-12-22
 
 ### Added

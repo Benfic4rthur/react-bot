@@ -1,8 +1,10 @@
-import { cp, lstat, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { basename, join, resolve, sep } from "node:path";
+import { fsPromisesWithoutAsarArchives } from "../fs-without-asar-archives";
 import { isSecretFile } from "../secret-files";
 import { SNAPSHOT_FOLDER_NAME } from "../windows-confinement-folders";
 import { git } from "./job-git";
+
+const { cp, lstat, mkdir, mkdtemp, realpath, rm } = fsPromisesWithoutAsarArchives;
 
 export async function discardSnapshot(root: string, dir: string) {
   const parent = resolve(root, SNAPSHOT_FOLDER_NAME);

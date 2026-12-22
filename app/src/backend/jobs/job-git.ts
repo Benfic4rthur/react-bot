@@ -1,12 +1,14 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
-import { lstat, mkdtemp, readdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import type { DynamicRecord } from "@openbot/contracts/runtime-values";
+import { fsPromisesWithoutAsarArchives } from "../fs-without-asar-archives";
 import { removeFolder } from "../safe-removal";
 import { isSecretFile } from "../secret-files";
+
+const { lstat, mkdtemp, readdir, readFile, realpath, rm, stat } = fsPromisesWithoutAsarArchives;
 
 export type ParsedJson = DynamicRecord | readonly ParsedJson[] | string | number | boolean | null;
 

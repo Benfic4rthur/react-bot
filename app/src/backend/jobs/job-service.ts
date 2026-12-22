@@ -1741,14 +1741,20 @@ export class JobService {
       job.jobKind === "maintenance"
         ? this.db.listJobs(job.projectId).findLast((entry) => entry.jobKind === "task" && entry.taskDescription.trim())
         : null;
-    const ownBrief = [creation?.taskDescription, job.taskDescription].filter(Boolean).join("\n\n");
-    const replacesOwn = job.jobKind === "task" && existing?.activeJobId === job.id;
+    const ownBrief = [creation && (existing?.brief ?? creation.taskDescription), job.taskDescription]
+      .filter(Boolean)
+      .join("\n\n");
+    const continuing = this.#continuesStages(job);
+    const replacesOwn = job.jobKind === "task" && existing?.activeJobId === job.id && !continuing;
     const { current } = parsed;
     const sameRoadmap = existing?.stages.some((old) => parsed.stages.some((stage) => stage.title === old.title));
     this.#roadmaps.save(
       {
         projectId: job.projectId,
-        brief: existing && sameRoadmap && !replacesOwn ? existing.brief : ownBrief,
+        brief:
+          existing && (sameRoadmap || (continuing && job.jobKind === "task")) && !replacesOwn
+            ? existing.brief
+            : ownBrief,
         stages: parsed.stages.map((stage, index) => ({
           ...stage,
           done:
@@ -1780,7 +1786,7 @@ export class JobService {
     const inspection = await inspectRepository(source.projectPath);
     if (this.#disposed) throw new Error("O TunaBot está fechando.");
     const now = this.#now();
-    const keepsJob = source.jobKind === "maintenance" || (source.jobKind === "task" && source.status === "completed");
+    const keepsJob = source.jobKind !== "onboarding";
     const linked = keepsJob ? source.id : this.#work.maintenanceJobFor(source.projectId);
     const known = linked ? this.db.getJobSummary(linked) : null;
     if (known && known.status !== "approved" && known.status !== "completed")
@@ -1820,7 +1826,7 @@ export class JobService {
         throw new Error("As etapas deste projeto mudaram. Confira a lista e tente de novo.");
       if (this.#work.currentBranch(target.id)?.state === "published") this.#work.releaseCurrentBranch(target.id);
       if (!this.#reopenWithFollowUp(this.#requireJob(target.id), continueTask(roadmap, roadmap.current), now))
-        throw new Error("O trabalho de manutenção não está pronto para receber a próxima etapa.");
+        throw new Error("Este trabalho não está pronto para receber a próxima etapa.");
       this.#roadmaps.save({ ...roadmap, activeJobId: target.id, lastJobId: target.id }, now);
     });
     this.#emit({ type: "workspace-updated", jobId: target.id });
@@ -1846,6 +1852,11 @@ export class JobService {
     });
     this.#emit({ type: "workspace-updated", jobId: job.id });
     return this.getJob(job.id);
+  }
+
+  #continuesStages(job: JobSummary): boolean {
+    const roadmap = this.#roadmaps.get(job.projectId);
+    return roadmap?.activeJobId === job.id && roadmap.stages.some((stage) => stage.done);
   }
 
   #stageNotSent(jobId: string): boolean {
@@ -2196,7 +2207,8 @@ export class JobService {
         const { projectName } = job;
         const executor = this.#executorFor(job.executionMode);
         const workspace = await this.#taskWorkspace(job, stage);
-        const protectedWorkspace = workspace.path !== job.projectPath || job.jobKind === "maintenance";
+        const protectedWorkspace =
+          workspace.path !== job.projectPath || job.jobKind === "maintenance" || this.#continuesStages(job);
         const roadmap = this.#roadmaps.get(job.projectId);
         const roadmapNote =
           stage === "gpt_plan"
@@ -3255,8 +3267,8 @@ export class JobService {
     if (policy?.ownership === "collaborative" && policy.strategy !== "branch_pr" && stage !== "gpt_plan")
       throw new Error("A implementação colaborativa requer uma branch isolada e um remoto GitHub.");
     if (!policy || !usesTaskBranch(policy.strategy) || !job.projectPath) {
-      const rules =
-        job.jobKind === "maintenance" && stage !== "gpt_plan" ? [DIRECT_FOLDER_RULE, WINDOWS_COMMAND_RULE] : [];
+      const existingProject = job.jobKind === "maintenance" || this.#continuesStages(job);
+      const rules = existingProject && stage !== "gpt_plan" ? [DIRECT_FOLDER_RULE, WINDOWS_COMMAND_RULE] : [];
       return { path: basePath, note: [knowledge, ...rules].filter(Boolean).join("\n\n") || null };
     }
     let branch = this.#work.currentBranch(job.id);

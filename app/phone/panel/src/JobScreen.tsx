@@ -108,7 +108,11 @@ function JobCard({ job }: { job: PhoneJobView }) {
             </span>
           )}
           {job.changedFiles > 0 && <span>{job.changedFiles} arquivos mudados</span>}
-          {job.tests.passed > 0 && <span className="text-emerald-300/80">{job.tests.passed} testes passaram</span>}
+          {job.tests.passed > 0 && (
+            <span className="text-emerald-300/80">
+              {job.tests.passed === 1 ? "1 teste passou" : `${job.tests.passed} testes passaram`}
+            </span>
+          )}
           {job.tests.failed > 0 && <span className="text-rose-300">{job.tests.failed} testes falharam</span>}
         </p>
       )}

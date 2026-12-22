@@ -139,7 +139,13 @@ export class ProjectRoadmapStore {
     if (!projectId) return null;
     const row = this.#db
       .prepare(
-        `SELECT r.*, (SELECT id FROM jobs WHERE id = r.active_job_id) AS live_job_id
+        `SELECT r.*, (SELECT id FROM jobs WHERE id = r.active_job_id) AS live_job_id,
+                COALESCE(
+                  (SELECT id FROM jobs WHERE id = r.last_job_id),
+                  (SELECT id FROM jobs WHERE project_id = r.project_id AND job_kind = 'task'
+                     AND status IN ('approved', 'completed') ORDER BY created_at DESC LIMIT 1),
+                  r.last_job_id
+                ) AS home_job_id
          FROM project_roadmaps r WHERE r.project_id = ?`,
       )
       .get(projectId);
@@ -152,7 +158,7 @@ export class ProjectRoadmapStore {
       stages,
       current: typeof row.current_index === "number" ? row.current_index : null,
       activeJobId: typeof row.live_job_id === "string" ? row.live_job_id : null,
-      lastJobId: String(row.last_job_id),
+      lastJobId: String(row.home_job_id),
     };
   }
 

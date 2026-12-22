@@ -1741,22 +1741,29 @@ export function JobWorkspacePage({
                           ? `Resultado aprovado. Falta a etapa ${job.projectStage.number} de ${job.projectStage.total}`
                           : "Trabalho de criação concluído e aprovado"}
                       </p>
-                      <span className="rounded-full border border-emerald-400/25 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-200">
-                        Chat encerrado
-                      </span>
+                      {!job.projectStage && (
+                        <span className="rounded-full border border-emerald-400/25 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-200">
+                          Chat encerrado
+                        </span>
+                      )}
                     </div>
                     <p className="text-xs leading-relaxed text-zinc-300">
-                      {job.projectStage ? "Para seguir o projeto, use o botão Continuar acima. " : ""}O histórico
-                      original desta criação foi preservado. Para solicitar ajustes ou novas funcionalidades, continue
-                      pelo trabalho de manutenção já vinculado à mesma pasta
-                      {job.githubRepoFullName ? (
+                      {job.projectStage ? (
+                        "Para seguir o projeto, use o botão Continuar acima. A próxima etapa continua aqui, nesta mesma conversa."
+                      ) : (
                         <>
-                          {" "}
-                          e ao repositório{" "}
-                          <span className="font-mono text-[11px] text-zinc-100">{job.githubRepoFullName}</span>
+                          O histórico original desta criação foi preservado. Para solicitar ajustes ou novas
+                          funcionalidades, continue pelo trabalho de manutenção já vinculado à mesma pasta
+                          {job.githubRepoFullName ? (
+                            <>
+                              {" "}
+                              e ao repositório{" "}
+                              <span className="font-mono text-[11px] text-zinc-100">{job.githubRepoFullName}</span>
+                            </>
+                          ) : null}
+                          .
                         </>
-                      ) : null}
-                      .
+                      )}
                     </p>
                   </div>
                 </div>
@@ -1778,17 +1785,19 @@ export function JobWorkspacePage({
                         {quickDeliverableAction.label}
                       </button>
                     )}
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => onOpenMaintenanceJob?.(existingMaintenanceJob?.id)}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-4 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-emerald-300 disabled:opacity-50"
-                    >
-                      <Wrench className="h-3.5 w-3.5" />
-                      {existingMaintenanceJob
-                        ? `Abrir ${existingMaintenanceJob.title}`
-                        : "Abrir trabalho de manutenção"}
-                    </button>
+                    {!job.projectStage && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => onOpenMaintenanceJob?.(existingMaintenanceJob?.id)}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-4 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-emerald-300 disabled:opacity-50"
+                      >
+                        <Wrench className="h-3.5 w-3.5" />
+                        {existingMaintenanceJob
+                          ? `Abrir ${existingMaintenanceJob.title}`
+                          : "Abrir trabalho de manutenção"}
+                      </button>
+                    )}
                   </div>
                   <span className="text-[11px] text-zinc-400">
                     {job.githubRepoFullName ? "Pasta e GitHub já configurados" : "Pasta já configurada"}
