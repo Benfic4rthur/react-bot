@@ -6,6 +6,13 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.93.5] - 2026-12-22
+
+### Added
+
+- **Excluir projeto vazio:** a lixeira aparece ao passar o mouse no projeto, e a opção também está no botão direito. O TunaBot tira o projeto da lista e não apaga a pasta do computador.
+- Projetos com trabalhos, incluindo os arquivados, não podem ser excluídos. O menu explica o motivo.
+
 ## [0.93.4] - 2026-12-22
 
 ### Changed

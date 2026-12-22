@@ -2589,6 +2589,7 @@ export const IPC_ENDPOINTS = {
     getProviderAvailability: request<undefined, JobProviderAvailability[]>()("jobs:get-provider-availability"),
     renameJob: request<RenameJobInput, JobDetail>()("jobs:rename-job"),
     deleteJob: request<string, void>()("jobs:delete-job"),
+    deleteProject: request<string, void>()("jobs:delete-project"),
     inspectDeliverable: request<string, JobDeliverableStatus>()("jobs:inspect-deliverable"),
     launchDeliverable: request<LaunchJobDeliverableInput, LaunchJobDeliverableResult>()("jobs:launch-deliverable"),
     openGitHubRepo: request<string, void>()("jobs:open-github-repo"),

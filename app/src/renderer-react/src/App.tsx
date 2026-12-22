@@ -958,6 +958,15 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
                   },
                 )
               }
+              onDeleteProject={(projectId, onDeleted) =>
+                void runAction(
+                  () => api.deleteProject(projectId),
+                  () => {
+                    onDeleted();
+                    void loadWorkspace();
+                  },
+                )
+              }
               onDeleteJob={(jobId) =>
                 void runAction(
                   () => api.deleteJob(jobId),

@@ -77,6 +77,7 @@ function createTestApi(
     getProviderAvailability: async () => service.getProviderAvailability(),
     renameJob: async (input) => service.renameJob(input),
     deleteJob: async (jobId) => service.deleteJob(jobId),
+    deleteProject: async (projectId) => service.deleteProject(projectId),
     onEvent: (listener) => service.subscribe(listener),
   };
 
@@ -307,6 +308,36 @@ describe("TunaBot UI — projetos, configuração dos agentes, bloqueio de indis
 
       service.deleteJob(jobId);
       expect(existsSync(path ?? "")).toBe(false);
+    } finally {
+      await service.dispose();
+    }
+  });
+
+  it("exclui só o projeto vazio e mantém a pasta do computador", async () => {
+    const sample = createSampleFolder("sample-vazio");
+    const { api, providersApi, githubApi, service } = createTestApi([]);
+
+    try {
+      const jobId = service.createJob({}).job.id;
+      await service.setJobFolder({ jobId, folderPath: sample });
+      await service.confirmJobStart({ jobId, jobKind: "maintenance", taskDescription: "" });
+      const projectId = service.getJob(jobId).job.projectId ?? "";
+      expect(() => service.deleteProject(projectId)).toThrow(/tem trabalhos/u);
+
+      render(<App api={api} providersApi={providersApi} githubApi={githubApi} />);
+      const project = await screen.findByRole("region", { name: "sample-vazio" });
+      expect(within(project).queryByRole("button", { name: /Excluir projeto/ })).toBeNull();
+
+      act(() => service.deleteJob(jobId));
+      fireEvent.click(await within(project).findByRole("button", { name: "Excluir projeto sample-vazio" }));
+      fireEvent.click(
+        within(screen.getByRole("dialog", { name: /Excluir o projeto/ })).getByRole("button", {
+          name: "Excluir projeto",
+        }),
+      );
+      await waitFor(() => expect(screen.queryByRole("region", { name: "sample-vazio" })).toBeNull());
+      expect(service.getWorkspace().projects).toEqual([]);
+      expect(existsSync(join(sample, "src", "index.ts"))).toBe(true);
     } finally {
       await service.dispose();
     }
@@ -761,6 +792,7 @@ describe("TunaBot UI — projetos, configuração dos agentes, bloqueio de indis
       setJobGitHubRepo: async (input) => service.setJobGitHubRepo(input),
       getProviderAvailability: async () => service.getProviderAvailability(),
       deleteJob: async (jobId) => service.deleteJob(jobId),
+      deleteProject: async (projectId) => service.deleteProject(projectId),
       onEvent: (listener) => service.subscribe(listener),
     };
 

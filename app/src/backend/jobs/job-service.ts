@@ -1465,6 +1465,17 @@ export class JobService {
     return this.getJob(job.id);
   }
 
+  deleteProject(projectId: string): void {
+    const project = this.db.getProjectById(projectId);
+    if (!project) throw new Error("Este projeto não existe mais na lista.");
+    const deleted = this.db.db
+      .prepare("DELETE FROM projects WHERE id = ? AND NOT EXISTS (SELECT 1 FROM jobs WHERE project_id = projects.id)")
+      .run(projectId);
+    if (deleted.changes === 0)
+      throw new Error(`O projeto "${project.name}" tem trabalhos e não pode ser excluído. Exclua os trabalhos antes.`);
+    this.#emit({ type: "workspace-updated" });
+  }
+
   deleteJob(jobId: string): void {
     const active = this.#activeRuns.get(jobId);
     if (active) {

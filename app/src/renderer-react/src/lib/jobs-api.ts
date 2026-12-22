@@ -81,6 +81,7 @@ export interface JobsApi {
   getProviderAvailability(): Promise<JobProviderAvailability[]>;
   renameJob(input: RenameJobInput): Promise<JobDetail>;
   deleteJob(jobId: string): Promise<void>;
+  deleteProject(projectId: string): Promise<void>;
   inspectDeliverable?(jobId: string): Promise<JobDeliverableStatus>;
   launchDeliverable?(input: LaunchJobDeliverableInput): Promise<LaunchJobDeliverableResult>;
   openGitHubRepo?(fullName: string): Promise<void>;

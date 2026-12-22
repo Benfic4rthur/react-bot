@@ -37,6 +37,7 @@ import { actorForStage, formatShortTime, PIPELINE_STAGES, providerLabel, STATUS_
 import { AgentAvatar, ProviderQuotaRings } from "./AgentAvatar";
 import { AgentRoleConfig } from "./AgentRoleConfig";
 import { DeleteJobDialog } from "./DeleteJobDialog";
+import { DeleteProjectDialog } from "./DeleteProjectDialog";
 import { GitHubRepoPicker } from "./GitHubRepoPicker";
 import { RenameJobDialog } from "./RenameJobDialog";
 import { UpdateHeaderControl } from "./UpdateHeaderControl";
@@ -59,6 +60,7 @@ interface WorkspaceHomeProps {
   onOpenJob: (jobId: string) => void;
   onRenameJob: (jobId: string, title: string) => void;
   onDeleteJob: (jobId: string) => void;
+  onDeleteProject: (projectId: string, onDeleted: () => void) => void;
   onOpenProviders: (focus?: CoreProviderId) => void;
   onInstallUpdate?: () => void;
   onSetProjectGitHubRepo: (projectId: string, repoFullName: string | null, repoPrivate: boolean | null) => void;
@@ -95,6 +97,7 @@ export function WorkspaceHome({
   onOpenJob,
   onRenameJob,
   onDeleteJob,
+  onDeleteProject,
   onOpenProviders,
   onInstallUpdate,
   onSetProjectGitHubRepo,
@@ -108,6 +111,7 @@ export function WorkspaceHome({
   const [contextMenu, setContextMenu] = useState<HomeContextMenu | null>(null);
   const [pendingRenameJob, setPendingRenameJob] = useState<JobSummary | null>(null);
   const [pendingDeleteJob, setPendingDeleteJob] = useState<JobSummary | null>(null);
+  const [pendingDeleteProject, setPendingDeleteProject] = useState<JobProjectSummary | null>(null);
   const [showProjectAgents, setShowProjectAgents] = useState(false);
   const [quotaExpanded, setQuotaExpanded] = useState(() => readStoredBoolean(QUOTA_EXPANDED_STORAGE_KEY, false));
   const [archivedJobIds, setArchivedJobIds] = useState<ReadonlySet<string>>(() =>
@@ -184,7 +188,7 @@ export function WorkspaceHome({
     event.preventDefault();
     event.stopPropagation();
     const x = Math.min(event.clientX, window.innerWidth - 220);
-    const y = Math.min(event.clientY, window.innerHeight - 130);
+    const y = Math.min(event.clientY, window.innerHeight - 190);
     setContextMenu({ kind: "project", project, x: Math.max(8, x), y: Math.max(8, y) });
   }
 
@@ -417,7 +421,7 @@ export function WorkspaceHome({
                       type="button"
                       onClick={() => onSelectProject(project.id)}
                       onContextMenu={(event) => openProjectContextMenu(event, project)}
-                      title={`${project.folderPath} · Botão direito para arquivar`}
+                      title={`${project.folderPath} · Botão direito para opções`}
                       className="flex min-w-0 flex-1 items-center gap-2 py-1.5 text-left"
                     >
                       <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#23262e] text-[10px] font-semibold text-blue-300">
@@ -439,6 +443,18 @@ export function WorkspaceHome({
                         </span>
                       )}
                     </button>
+                    {project.jobCount === 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setPendingDeleteProject(project)}
+                        disabled={busy}
+                        aria-label={`Excluir projeto ${project.name}`}
+                        title="Excluir projeto vazio"
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-zinc-500 opacity-0 transition focus-visible:opacity-100 group-hover:opacity-100 hover:bg-rose-500/15 hover:text-rose-300"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onCreateJob(project.id)}
@@ -1013,6 +1029,26 @@ export function WorkspaceHome({
                   </>
                 )}
               </button>
+              <div className="my-1 h-px bg-white/[0.07]" />
+              <button
+                type="button"
+                role="menuitem"
+                disabled={contextMenu.project.jobCount > 0}
+                onClick={() => {
+                  const target = contextMenu.project;
+                  setContextMenu(null);
+                  setPendingDeleteProject(target);
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-rose-300 transition hover:bg-rose-500/15 disabled:cursor-not-allowed disabled:text-zinc-500 disabled:hover:bg-transparent"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Excluir projeto
+              </button>
+              {contextMenu.project.jobCount > 0 && (
+                <p className="px-2.5 pb-1.5 text-[10px] leading-snug text-zinc-500">
+                  Tem trabalhos, incluindo arquivados. Exclua os trabalhos antes.
+                </p>
+              )}
             </>
           )}
         </div>
@@ -1025,6 +1061,19 @@ export function WorkspaceHome({
         onConfirm={(jobId, title) => {
           setPendingRenameJob(null);
           onRenameJob(jobId, title);
+        }}
+      />
+
+      <DeleteProjectDialog
+        project={pendingDeleteProject}
+        busy={busy}
+        onCancel={() => setPendingDeleteProject(null)}
+        onConfirm={(projectId) => {
+          setPendingDeleteProject(null);
+          onDeleteProject(projectId, () => {
+            setProjectArchived(projectId, false);
+            if (selectedProjectId === projectId) onSelectProject(null);
+          });
         }}
       />
 

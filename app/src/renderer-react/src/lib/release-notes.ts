@@ -6,6 +6,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.93.5",
+    date: "22/12/2026",
+    items: [
+      "Dá para excluir projetos vazios pela lixeira ou pelo botão direito. A pasta do computador não é apagada.",
+      "Projetos com trabalhos, incluindo os arquivados, continuam protegidos contra exclusão.",
+    ],
+  },
+  {
     version: "0.93.4",
     date: "22/12/2026",
     items: [

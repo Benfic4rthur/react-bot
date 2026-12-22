@@ -162,6 +162,7 @@ export function jobIpcHandlers({
       getProviderAvailability: handler(() => jobs.getProviderAvailability()),
       renameJob: payloadHandler(parseRenameJobInput, (input) => jobs.renameJob(input)),
       deleteJob: payloadHandler(parseJobId, (jobId) => jobs.deleteJob(jobId)),
+      deleteProject: payloadHandler(parseJobId, (projectId) => jobs.deleteProject(projectId)),
       inspectDeliverable: payloadHandler(parseJobId, (jobId) => inspectJobDeliverable(jobs.getJob(jobId))),
       launchDeliverable: payloadHandler(parseLaunchJobDeliverableInput, (input) =>
         launchJobDeliverable(jobs.getJob(input.jobId), input.action, {
