@@ -6,6 +6,21 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.97.0] - 2026-12-22
+
+### Added
+
+- **Volta sozinho quando a franquia renova:** se o agente principal e o reserva ficarem sem franquia, o trabalho espera e continua sozinho com o primeiro que voltar, dando preferência ao principal. A tela mostra o dia e a hora, e os botões **Tentar agora** e **Não retomar sozinho**. A espera continua valendo depois de fechar e abrir o TunaBot. Um trabalho que você pausou nunca volta sozinho.
+
+### Changed
+
+- Escolher **Nenhuma** como reserva agora significa esperar a franquia do agente principal renovar.
+
+### Fixed
+
+- Quando a franquia do principal volta com o reserva trabalhando, o principal reassume na etapa seguinte. Antes o reserva seguia até o trabalho ser pausado e retomado.
+- O agente que reassume uma etapa agora sabe quem trabalhou nela antes e confere também os commits já feitos.
+
 ## [0.96.0] - 2026-12-22
 
 ### Added

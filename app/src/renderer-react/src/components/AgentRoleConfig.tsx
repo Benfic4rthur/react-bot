@@ -361,7 +361,7 @@ function FallbackSection({
           className={FALLBACK_SELECT_CLASS}
         >
           <option value="" className="bg-[#16171a] text-zinc-200">
-            Nenhuma: parar e avisar
+            Nenhuma: esperar a franquia renovar
           </option>
           {providerList
             .filter((option) => option.providerId !== primaryId)

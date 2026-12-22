@@ -26,6 +26,7 @@ import {
   startsWithNothingToDoMarker,
 } from "./job-executor";
 import { confirmPublished } from "./job-git";
+import { QuotaExhaustedError } from "./job-quota-wait";
 import { JobService } from "./job-service";
 
 const tempRoots: string[] = [];
@@ -108,6 +109,161 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
     } finally {
       await service.dispose();
     }
+  });
+
+  describe("franquia esgotada", () => {
+    const quotaSetup = (options: { claudeBackIn: number; reserveBackIn: number | null; reserveWorksFor?: number }) => {
+      const env = createTempWorkspace();
+      const calls: Array<{ role: string; providerId: string; prompt: string }> = [];
+      let claudeBackAt = 0;
+      const liveExecutor = new OpenBotLiveStageExecutor({
+        getProviderStatuses: () =>
+          (["codex", "claude", "antigravity"] as const).map((id) => ({
+            id,
+            displayName: id,
+            state: "available",
+            version: null,
+            message: null,
+          })),
+        hasQuota: (providerId) => providerId !== "claude" || Date.now() >= claudeBackAt,
+        runIsolatedProviderTurn: async ({ role, providerId, prompt }) => {
+          calls.push({ role, providerId, prompt });
+          if (role === "implement") {
+            if (claudeBackAt === 0) claudeBackAt = Date.now() + options.claudeBackIn;
+            if (providerId === "claude" && Date.now() < claudeBackAt)
+              throw new QuotaExhaustedError("Sem franquia disponível em Claude no momento.", claudeBackAt);
+            if (providerId === "antigravity" && options.reserveBackIn !== null)
+              throw new QuotaExhaustedError(
+                "Sem franquia disponível em Antigravity no momento.",
+                Date.now() + options.reserveBackIn,
+              );
+            if (providerId === "antigravity" && options.reserveWorksFor)
+              await new Promise((done) => setTimeout(done, options.reserveWorksFor));
+          }
+          return { agentId: `${role}-${providerId}`, replyText: "Veredicto: Aprovado. Feito." };
+        },
+      });
+      const open = () => new JobService({ dbPath: env.dbPath, liveExecutor, quotaMarginMs: 0 });
+      const start = async (service: JobService) => {
+        const jobId = service.createJob({ executionMode: "openbot_live" }).job.id;
+        const configs = service.getJob(jobId).job.roleModelConfigs;
+        service.setJobRoleModelConfigs({
+          jobId,
+          roleModelConfigs: { ...configs, implement: { ...configs.implement, fallbackProviderId: "antigravity" } },
+        });
+        await service.setJobFolder({ jobId, folderPath: env.glintFolder });
+        await service.confirmJobStart({ jobId, taskDescription: "Criar o aplicativo" });
+        await service.waitForIdle(jobId);
+        service.approveJobPlan({ jobId });
+        await expect.poll(() => service.getJob(jobId).job.status, { timeout: 5_000 }).not.toBe("running");
+        return jobId;
+      };
+      const quotaIsBack = () => Date.now() > claudeBackAt + 200;
+      return { open, start, quotaIsBack, implementers: () => calls.filter((call) => call.role === "implement") };
+    };
+    const status = (service: JobService, jobId: string) => service.getJob(jobId).job.status;
+
+    it("espera a primeira franquia que voltar e continua sozinho com o agente principal", async () => {
+      const { open, start, implementers } = quotaSetup({ claudeBackIn: 700, reserveBackIn: 60_000 });
+      const service = open();
+      try {
+        const jobId = await start(service);
+        const waiting = service.getJob(jobId);
+        expect(waiting.job.status).toBe("paused_interrupted");
+        expect(waiting.quotaWait?.resetKnown).toBe(true);
+        expect(implementers().map((call) => call.providerId)).toEqual(["claude", "antigravity"]);
+        await expect.poll(() => status(service, jobId), { timeout: 5_000 }).toBe("awaiting_approval");
+        expect(implementers().map((call) => call.providerId)).toEqual(["claude", "antigravity", "claude"]);
+        expect(implementers()[2]?.prompt).toContain("Continuação: Antigravity começou esta etapa");
+        const done = service.getJob(jobId);
+        expect(done.quotaWait).toBeNull();
+        expect(done.job.roleAssignments.implement).toBe("claude");
+        expect(done.timeline.some((event) => event.metadata.quotaResumed === true && event.actor === "system")).toBe(
+          true,
+        );
+      } finally {
+        await service.dispose();
+      }
+    });
+
+    it("não continua sozinho depois que o usuário cancela a espera", async () => {
+      const { open, start, quotaIsBack, implementers } = quotaSetup({ claudeBackIn: 400, reserveBackIn: 60_000 });
+      const service = open();
+      try {
+        const jobId = await start(service);
+        expect(service.cancelQuotaWait(jobId).quotaWait).toBeNull();
+        await expect.poll(quotaIsBack, { timeout: 5_000 }).toBe(true);
+        expect(status(service, jobId)).toBe("paused_interrupted");
+        expect(implementers()).toHaveLength(2);
+        service.resumeJob(jobId);
+        await service.waitForIdle(jobId);
+        expect(status(service, jobId)).toBe("awaiting_approval");
+        expect(implementers().at(-1)?.providerId).toBe("claude");
+      } finally {
+        await service.dispose();
+      }
+    });
+
+    it("continua sozinho quando o aplicativo é aberto de novo durante a espera", async () => {
+      const { open, start } = quotaSetup({ claudeBackIn: 900, reserveBackIn: 60_000 });
+      const first = open();
+      const jobId = await start(first);
+      await first.dispose();
+      const second = open();
+      try {
+        second.recoverOnBoot();
+        expect(second.getJob(jobId).quotaWait).not.toBeNull();
+        await expect.poll(() => status(second, jobId), { timeout: 5_000 }).toBe("awaiting_approval");
+      } finally {
+        await second.dispose();
+      }
+    });
+
+    it("devolve o papel ao agente principal na etapa seguinte à renovação", async () => {
+      const { open, start, implementers } = quotaSetup({
+        claudeBackIn: 200,
+        reserveBackIn: null,
+        reserveWorksFor: 400,
+      });
+      const service = open();
+      try {
+        const jobId = await start(service);
+        expect(status(service, jobId)).toBe("awaiting_approval");
+        expect(implementers().map((call) => call.providerId)).toEqual(["claude", "antigravity"]);
+        expect(service.getJob(jobId).job.roleAssignments.implement).toBe("claude");
+      } finally {
+        await service.dispose();
+      }
+    });
+
+    it("fica pausado quando foi o usuário que pausou, e retomar devolve o trabalho ao principal", async () => {
+      const { open, start, quotaIsBack, implementers } = quotaSetup({
+        claudeBackIn: 300,
+        reserveBackIn: null,
+        reserveWorksFor: 200,
+      });
+      const service = open();
+      try {
+        const stop = service.subscribe((event) => {
+          if (!("jobId" in event) || !event.jobId) return;
+          const { job, safePauseRequested } = service.getJob(event.jobId);
+          if (job.status === "running" && job.roleAssignments.implement === "antigravity" && !safePauseRequested) {
+            stop();
+            service.requestSafePause(event.jobId);
+          }
+        });
+        const jobId = await start(service);
+        expect(service.getJob(jobId)).toMatchObject({ job: { status: "paused_interrupted" }, quotaWait: null });
+        await expect.poll(quotaIsBack, { timeout: 5_000 }).toBe(true);
+        expect(status(service, jobId)).toBe("paused_interrupted");
+        service.resumeJob(jobId);
+        await service.waitForIdle(jobId);
+        expect(implementers().at(-1)?.providerId).toBe("claude");
+        expect(implementers().at(-1)?.prompt).toContain("Antigravity começou esta etapa");
+      } finally {
+        await service.dispose();
+      }
+    });
   });
 
   it("responde uma pergunta sem parar quem trabalha e entrega a mensagem a quem vem depois", async () => {

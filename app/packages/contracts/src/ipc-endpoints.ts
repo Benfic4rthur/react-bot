@@ -2555,6 +2555,7 @@ export const IPC_ENDPOINTS = {
     resumeJob: request<string, JobDetail>()("jobs:resume-job"),
     requestSafePause: request<string, JobDetail>()("jobs:request-safe-pause"),
     cancelSafePause: request<string, JobDetail>()("jobs:cancel-safe-pause"),
+    cancelQuotaWait: request<string, JobDetail>()("jobs:cancel-quota-wait"),
     pickOnboardingFolder: request<"source" | "destination", string | null>()("jobs:pick-onboarding-folder"),
     inspectOnboardingSource: request<OnboardingSource, OnboardingSourceInfo>()("jobs:inspect-onboarding-source"),
     listGitHubRepos: request<undefined, ListGitHubReposResult>()("jobs:list-github-repos"),

@@ -6,6 +6,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.97.0",
+    date: "22/12/2026",
+    items: [
+      "Se a franquia de todos os agentes do papel acabar, o trabalho espera e continua sozinho quando ela renovar.",
+      "Sem agente reserva, o trabalho espera o principal voltar. A tela mostra o horário e deixa cancelar a espera.",
+      "Quando a franquia do principal volta, ele reassume o lugar do reserva na etapa seguinte.",
+    ],
+  },
+  {
     version: "0.96.0",
     date: "22/12/2026",
     items: [

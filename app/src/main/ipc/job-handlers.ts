@@ -101,6 +101,7 @@ export function jobIpcHandlers({
       resumeJob: payloadHandler(parseJobId, (jobId) => jobs.resumeAnalysisOrJob(jobId)),
       requestSafePause: payloadHandler(parseJobId, (jobId) => jobs.requestSafePause(jobId)),
       cancelSafePause: payloadHandler(parseJobId, (jobId) => jobs.cancelSafePause(jobId)),
+      cancelQuotaWait: payloadHandler(parseJobId, (jobId) => jobs.cancelQuotaWait(jobId)),
       pickOnboardingFolder: payloadHandler(
         (value) => {
           if (value !== "source" && value !== "destination") throw new Error("Expected source or destination.");

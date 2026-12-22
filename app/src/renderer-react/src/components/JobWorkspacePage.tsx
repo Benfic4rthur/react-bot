@@ -9,6 +9,7 @@ import type {
   JobLiveTally,
   JobLiveTask,
   JobMessageAttachment,
+  JobQuotaWait,
   JobRoleAssignments,
   JobRoleModelConfigs,
   JobStageId,
@@ -132,6 +133,7 @@ interface JobWorkspacePageProps {
   onDismissPlan: () => void;
   onResume: () => void;
   onSafePause?: (enabled: boolean) => void;
+  onCancelQuotaWait?: () => void;
   onDecideApproval: (input: {
     approved: boolean;
     note?: string;
@@ -222,6 +224,7 @@ export function JobWorkspacePage({
   onDismissPlan,
   onResume,
   onSafePause,
+  onCancelQuotaWait,
   onDecideApproval,
   onChangeMode,
   onOpenProviders,
@@ -1556,22 +1559,37 @@ export function JobWorkspacePage({
                     <PauseCircle className="mt-0.5 h-5 w-5 shrink-0 text-orange-300" />
                     <div>
                       <h2 className="text-sm font-medium text-orange-200">
-                        Trabalho pausado em {stageLabel(job.interruptedStage ?? job.currentStage)}
+                        {detail.quotaWait ? "Sem franquia, esperando para continuar" : "Trabalho pausado"} em{" "}
+                        {stageLabel(job.interruptedStage ?? job.currentStage)}
                       </h2>
                       <p className="mt-0.5 text-xs text-zinc-300">
-                        Todo o histórico e os agentes escolhidos estão salvos em disco. Retome exatamente desta etapa.
+                        {detail.quotaWait
+                          ? quotaWaitText(detail.quotaWait)
+                          : "Todo o histórico e os agentes escolhidos estão salvos em disco. Retome exatamente desta etapa."}
                       </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={onResume}
-                    disabled={busy || unavailableRoles.length > 0}
-                    className="inline-flex items-center gap-2 rounded-xl bg-orange-400 px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-orange-300 disabled:opacity-50"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    Retomar trabalho
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {detail.quotaWait && onCancelQuotaWait && (
+                      <button
+                        type="button"
+                        onClick={onCancelQuotaWait}
+                        disabled={busy}
+                        className="rounded-xl border border-white/[0.14] bg-[#1d1f24] px-3.5 py-2 text-xs font-medium text-zinc-200 hover:bg-[#262930] disabled:opacity-50"
+                      >
+                        Não retomar sozinho
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={onResume}
+                      disabled={busy || unavailableRoles.length > 0}
+                      className="inline-flex items-center gap-2 rounded-xl bg-orange-400 px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-orange-300 disabled:opacity-50"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      {detail.quotaWait ? "Tentar agora" : "Retomar trabalho"}
+                    </button>
+                  </div>
                 </section>
               )}
 
@@ -1811,7 +1829,9 @@ export function JobWorkspacePage({
                           : isAwaitingPlanApproval
                             ? `Alinhe o plano com ${coordinatorLabel} ou aprove acima`
                             : isInterrupted
-                              ? "Trabalho pausado · Use Retomar trabalho"
+                              ? detail.quotaWait
+                                ? "Sem franquia · Volta sozinho quando ela renovar"
+                                : "Trabalho pausado · Use Retomar trabalho"
                               : isFinished
                                 ? "Continuar a conversa"
                                 : isPreStart
@@ -2800,6 +2820,18 @@ function LiveActivityAge({ updatedAt }: { updatedAt: string }) {
   const seconds = Math.max(0, Math.floor((now - parsed) / 1_000));
   const label = seconds < 10 ? "ativo agora" : seconds < 60 ? `há ${seconds}s` : `há ${Math.floor(seconds / 60)}min`;
   return <span className="shrink-0 text-[10px] tabular-nums text-blue-200/70">{label}</span>;
+}
+
+function quotaWaitText(wait: JobQuotaWait): string {
+  if (!wait.resetKnown)
+    return "O progresso está salvo. O provedor não informou quando a franquia renova: o TunaBot confere de tempos em tempos e continua sozinho. Ele precisa estar aberto.";
+  const when = new Date(wait.retryAt);
+  const time = when.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  const day =
+    when.toDateString() === new Date().toDateString()
+      ? ""
+      : `de ${when.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} `;
+  return `O progresso está salvo. O TunaBot continua sozinho ${day}às ${time}, quando a franquia renovar. Ele precisa estar aberto.`;
 }
 
 interface RequestProgress {

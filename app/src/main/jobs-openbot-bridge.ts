@@ -36,6 +36,7 @@ import { isUsageLimitDiagnostic } from "../backend/agent/provider-diagnostics";
 import type { AgentService } from "../backend/agent-service";
 import { runCauseEffect } from "../backend/effect-boundary";
 import type { OpenBotLiveBridge, OpenBotTurnResult } from "../backend/jobs/job-executor";
+import { QuotaExhaustedError } from "../backend/jobs/job-quota-wait";
 import { canConfineProcesses } from "../backend/process-confinement";
 import type { AgentFolders } from "./agent-folders";
 
@@ -398,6 +399,18 @@ function formatQuotaExhaustedMessage(
   return `Sem franquia disponível em ${label} no momento${suffix}. Troque este papel para ${alternatives} no painel Detalhes e clique em Retomar trabalho, ou aguarde a renovação.`;
 }
 
+function quotaExhausted(
+  providerId: AgentProviderId,
+  label: string,
+  windowLabel: string | null,
+  resetsAt: number | null,
+): QuotaExhaustedError {
+  return new QuotaExhaustedError(
+    formatQuotaExhaustedMessage(providerId, label, windowLabel, resetsAt),
+    resetsAt === null ? null : toEpochMs(resetsAt),
+  );
+}
+
 function pickLimitForProvider(
   limits: readonly AccountUsageLimit[],
   providerId: AgentProviderId,
@@ -699,13 +712,11 @@ export function createOpenBotLiveBridge(
       );
       if (preflightLimit.limited) {
         const exhausted = await readExhaustedWindow(service, input.providerId, effectiveModel, existingAgent?.id, null);
-        throw new Error(
-          formatQuotaExhaustedMessage(
-            input.providerId,
-            label,
-            exhausted?.windowLabel ?? null,
-            preflightLimit.resetsAt ?? exhausted?.resetsAt ?? null,
-          ),
+        throw quotaExhausted(
+          input.providerId,
+          label,
+          exhausted?.windowLabel ?? null,
+          preflightLimit.resetsAt ?? exhausted?.resetsAt ?? null,
         );
       }
 
@@ -1122,9 +1133,7 @@ export function createOpenBotLiveBridge(
 
         if (isUsageLimit) {
           const resetsAt = outcome.usageLimitReached?.resetsAt ?? runtimeLimit.resetsAt ?? exhausted?.resetsAt ?? null;
-          throw new Error(
-            formatQuotaExhaustedMessage(input.providerId, label, exhausted?.windowLabel ?? null, resetsAt),
-          );
+          throw quotaExhausted(input.providerId, label, exhausted?.windowLabel ?? null, resetsAt);
         }
 
         if (outcome.lastFailureCause === "rate_limit") {

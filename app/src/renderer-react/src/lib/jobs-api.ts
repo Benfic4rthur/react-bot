@@ -65,6 +65,7 @@ export interface JobsApi {
   resumeJob(jobId: string): Promise<JobDetail>;
   requestSafePause(jobId: string): Promise<JobDetail>;
   cancelSafePause(jobId: string): Promise<JobDetail>;
+  cancelQuotaWait(jobId: string): Promise<JobDetail>;
   decideApproval(input: DecideJobApprovalInput): Promise<JobDetail>;
   setExecutionMode(input: SetJobExecutionModeInput): Promise<JobDetail>;
   getDefaultRoleAssignments(): Promise<JobRoleAssignments>;

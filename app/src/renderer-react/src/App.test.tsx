@@ -63,6 +63,7 @@ function createTestApi(
     resumeJob: async (jobId) => service.resumeJob(jobId),
     requestSafePause: async (jobId) => service.requestSafePause(jobId),
     cancelSafePause: async (jobId) => service.cancelSafePause(jobId),
+    cancelQuotaWait: async (jobId) => service.cancelQuotaWait(jobId),
     decideApproval: async (input) => service.decideApproval(input),
     setExecutionMode: async (input) => service.setExecutionMode(input),
     getDefaultRoleAssignments: async () => service.getDefaultRoleAssignments(),
@@ -913,6 +914,7 @@ describe("TunaBot UI — projetos, configuração dos agentes, bloqueio de indis
       resumeJob: async (jobId) => service.resumeJob(jobId),
       requestSafePause: async (jobId) => service.requestSafePause(jobId),
       cancelSafePause: async (jobId) => service.cancelSafePause(jobId),
+      cancelQuotaWait: async (jobId) => service.cancelQuotaWait(jobId),
       decideApproval: async (input) => service.decideApproval(input),
       setExecutionMode: async (input) => service.setExecutionMode(input),
       getDefaultRoleAssignments: async () => service.getDefaultRoleAssignments(),
@@ -946,6 +948,11 @@ describe("TunaBot UI — projetos, configuração dos agentes, bloqueio de indis
       await waitFor(() => {
         expect(screen.getByText(/Sem franquia disponível em GPT/)).toBeInTheDocument();
       });
+      expect(screen.getByText(/Sem franquia, esperando para continuar/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Tentar agora" })).toBeEnabled();
+      fireEvent.click(screen.getByRole("button", { name: "Não retomar sozinho" }));
+      expect(await screen.findByRole("button", { name: "Retomar trabalho" })).toBeEnabled();
+      expect(screen.queryByText(/Sem franquia, esperando para continuar/)).not.toBeInTheDocument();
       const resendBtn = screen.getByRole("button", { name: "Reenviar mensagem" });
       expect(resendBtn).toBeEnabled();
 

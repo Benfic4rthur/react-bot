@@ -453,6 +453,7 @@ export interface JobDetail {
   liveActivity?: JobLiveActivity | null;
   safePauseRequested?: boolean;
   answeringMessages?: number;
+  quotaWait?: JobQuotaWait | null;
   work?: JobWorkInfo;
 }
 
@@ -1214,6 +1215,11 @@ export type JobLiveTaskStatus = "pending" | "inProgress" | "completed";
 export interface JobLiveTask {
   text: string;
   status: JobLiveTaskStatus;
+}
+
+export interface JobQuotaWait {
+  retryAt: string;
+  resetKnown: boolean;
 }
 
 export interface JobQuotaHandoff {

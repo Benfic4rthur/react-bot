@@ -2071,6 +2071,7 @@ const openbotApi: OpenBotDesktopApi = {
     resumeJob: decodeJobDetail,
     requestSafePause: decodeJobDetail,
     cancelSafePause: decodeJobDetail,
+    cancelQuotaWait: decodeJobDetail,
     pickOnboardingFolder: decodeOptionalJobString,
     inspectOnboardingSource: decodeOnboardingSourceInfo,
     listGitHubRepos: decodeListGitHubReposResult,

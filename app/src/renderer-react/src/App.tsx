@@ -858,6 +858,12 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
                   },
                 )
               }
+              onCancelQuotaWait={() =>
+                void runAction(
+                  () => api.cancelQuotaWait(activeJob.job.id),
+                  (detail) => setActiveJob(detail),
+                )
+              }
               onSafePause={(enabled) =>
                 void runAction(
                   () => (enabled ? api.requestSafePause(activeJob.job.id) : api.cancelSafePause(activeJob.job.id)),
