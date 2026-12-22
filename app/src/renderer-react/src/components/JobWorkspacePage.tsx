@@ -114,6 +114,7 @@ interface JobWorkspacePageProps {
   onSaveProjectAgentConfig: () => void;
   onResetProjectAgentConfig: () => void;
   onChangeGitHubRepo: (repoFullName: string | null, repoPrivate: boolean | null) => void;
+  onChangeProjectGitHubRepo: (repoFullName: string | null, repoPrivate: boolean | null) => void;
   onRefreshGitHubRepos: () => void;
   onConfirmStart: (input: {
     jobKind: JobKind;
@@ -217,6 +218,7 @@ export function JobWorkspacePage({
   onSaveProjectAgentConfig,
   onResetProjectAgentConfig,
   onChangeGitHubRepo,
+  onChangeProjectGitHubRepo,
   onRefreshGitHubRepos,
   onConfirmStart,
   onApprovePlan,
@@ -852,16 +854,21 @@ export function JobWorkspacePage({
             >
               Rodada {job.revisionRound} de {job.maxRevisionRounds}
             </span>
-            {job.githubRepoFullName && (
-              <button
-                type="button"
-                onClick={() => job.githubRepoFullName && onOpenGitHubRepo?.(job.githubRepoFullName)}
-                aria-label={`Abrir ${job.githubRepoFullName} no GitHub`}
-                title={`${job.githubRepoFullName}${job.githubRepoPrivate === true ? " (privado)" : job.githubRepoPrivate === false ? " (público)" : ""} · abrir no navegador`}
-                className="shrink-0 rounded-md p-1 text-zinc-400 transition hover:bg-white/[0.06] hover:text-zinc-100"
-              >
-                <GitHubMark className="h-3.5 w-3.5" />
-              </button>
+            {!isPreStart && (
+              <GitHubRepoPicker
+                value={job.githubRepoFullName}
+                valuePrivate={job.githubRepoPrivate}
+                githubStatus={githubStatus}
+                repositories={githubRepositories}
+                loadingRepos={githubBusy}
+                disabled={busy}
+                locked={job.status === "running" || job.githubPublishStatus === "publishing"}
+                compact
+                onSelect={onChangeProjectGitHubRepo}
+                onRefreshRepos={onRefreshGitHubRepos}
+                onOpenGitHubSettings={onOpenProviders}
+                onOpenRepo={onOpenGitHubRepo}
+              />
             )}
             {job.githubPublishStatus === "publishing" && (
               <span className="shrink-0 rounded-full border border-blue-400/30 bg-blue-500/15 px-2.5 py-0.5 text-[11px] font-medium text-blue-200">

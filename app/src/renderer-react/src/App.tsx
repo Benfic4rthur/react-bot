@@ -568,6 +568,7 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
         providers={providers}
         onOpenWorkspace={() => {
           setSection("workspace");
+          setSelectedProjectId(null);
           setActiveJobId(null);
           setActiveJob(null);
           void loadWorkspace();
@@ -843,6 +844,19 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
                   },
                 );
               }}
+              onChangeProjectGitHubRepo={(repoFullName, repoPrivate) => {
+                const { id: jobId, projectId } = activeJob.job;
+                void runAction(
+                  async () => {
+                    if (projectId) await api.setProjectGitHubRepo({ projectId, repoFullName, repoPrivate });
+                    return api.setJobGitHubRepo({ jobId, repoFullName, repoPrivate });
+                  },
+                  (detail) => {
+                    setActiveJob(detail);
+                    void loadWorkspace();
+                  },
+                );
+              }}
               onRefreshGitHubRepos={() => void loadGitHubRepositories()}
               onConfirmStart={(input) =>
                 void runAction(
@@ -981,12 +995,7 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
               projects={workspace.projects}
               jobs={workspace.jobs}
               providers={providers}
-              roleProviderAvailability={workspace.providerStatus}
               defaultRoleAssignments={workspace.defaultRoleAssignments}
-              defaultRoleModelConfigs={workspace.defaultRoleModelConfigs}
-              githubStatus={githubStatus}
-              githubRepositories={githubRepositories}
-              githubBusy={githubBusy}
               updateState={updateState}
               selectedProjectId={selectedProjectId}
               busy={busy}
@@ -1032,23 +1041,6 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
                 void loadGitHub();
               }}
               onInstallUpdate={() => void handleDownloadAndInstallUpdate()}
-              onSetProjectGitHubRepo={(projectId, repoFullName, repoPrivate) =>
-                void runAction(
-                  () => api.setProjectGitHubRepo({ projectId, repoFullName, repoPrivate }),
-                  () => {
-                    void loadWorkspace();
-                  },
-                )
-              }
-              onSetProjectAgentConfig={(projectId, roleAssignments, roleModelConfigs) =>
-                void runAction(
-                  () => api.setProjectAgentConfig({ projectId, roleAssignments, roleModelConfigs }),
-                  () => {
-                    void loadWorkspace();
-                  },
-                )
-              }
-              onRefreshGitHubRepos={() => void loadGitHubRepositories()}
               onRefresh={() => {
                 void runAction(() => loadWorkspace());
                 void loadProviders();

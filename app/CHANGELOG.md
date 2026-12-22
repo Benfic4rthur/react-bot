@@ -11,9 +11,11 @@ All notable changes to OpenBot will be documented here. The project follows
 ### Changed
 
 - **Franquia do painel com a seção fechada:** quem administra o painel vê a franquia diária em **Configurações > Remote Control** mesmo com a seção recolhida.
+- **GitHub na conversa:** o repositório do projeto, com o aviso de público ou privado, fica no topo da conversa. Ali dá para trocar o repositório do trabalho e do projeto ou abrir no navegador. O topo da tela inicial não mostra mais dados de projeto; os agentes do projeto se mudam na conversa, em **Agentes, modelo e esforço > Salvar no projeto**.
 
 ### Fixed
 
+- Clicar no robô do TunaBot abre sempre a tela inicial geral. Antes o projeto escolhido continuava selecionado, com o GitHub e os agentes dele no topo.
 - O painel do celular não fica mais preso em "Conectando…" quando o iPhone abre duas conexões quase juntas. O painel já publicado tem a correção.
 - A tela da franquia diz as duas permissões que a chave do Cloudflare precisa: Account Analytics: Read e Account Settings: Read.
 

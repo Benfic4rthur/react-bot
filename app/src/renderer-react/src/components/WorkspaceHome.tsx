@@ -1,9 +1,7 @@
 import type {
   JobArchive,
   JobProjectSummary,
-  JobProviderAvailability,
   JobRoleAssignments,
-  JobRoleModelConfigs,
   JobSummary,
   SetArchivedInput,
   TunaBotUpdateState,
@@ -28,7 +26,6 @@ import {
   Wrench,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import type { GitHubConnectorRepository, GitHubConnectorStatus } from "../lib/github-api";
 import {
   type CoreProviderId,
   type ProviderQuotaSummary,
@@ -38,10 +35,8 @@ import {
 } from "../lib/providers-api";
 import { formatShortTime, jobStatusMeta, providerLabel } from "../lib/stage-meta";
 import { AgentAvatar, ProviderQuotaRings } from "./AgentAvatar";
-import { AgentRoleConfig } from "./AgentRoleConfig";
 import { DeleteJobDialog } from "./DeleteJobDialog";
 import { DeleteProjectDialog } from "./DeleteProjectDialog";
-import { GitHubRepoPicker } from "./GitHubRepoPicker";
 import { RenameJobDialog } from "./RenameJobDialog";
 import { UpdateHeaderControl } from "./UpdateHeaderControl";
 
@@ -51,12 +46,7 @@ interface WorkspaceHomeProps {
   projects: JobProjectSummary[];
   jobs: JobSummary[];
   providers: ProviderQuotaSummary[];
-  roleProviderAvailability: JobProviderAvailability[];
   defaultRoleAssignments: JobRoleAssignments;
-  defaultRoleModelConfigs: JobRoleModelConfigs;
-  githubStatus: GitHubConnectorStatus;
-  githubRepositories: GitHubConnectorRepository[];
-  githubBusy: boolean;
   updateState?: TunaBotUpdateState | null;
   selectedProjectId: string | null;
   busy: boolean;
@@ -68,13 +58,6 @@ interface WorkspaceHomeProps {
   onDeleteProject: (projectId: string, onDeleted: () => void) => void;
   onOpenProviders: (focus?: CoreProviderId) => void;
   onInstallUpdate?: () => void;
-  onSetProjectGitHubRepo: (projectId: string, repoFullName: string | null, repoPrivate: boolean | null) => void;
-  onSetProjectAgentConfig: (
-    projectId: string,
-    roleAssignments: JobRoleAssignments | null,
-    roleModelConfigs: JobRoleModelConfigs | null,
-  ) => void;
-  onRefreshGitHubRepos: () => void;
   onRefresh: () => void;
 }
 
@@ -88,12 +71,7 @@ export function WorkspaceHome({
   projects,
   jobs,
   providers,
-  roleProviderAvailability,
   defaultRoleAssignments,
-  defaultRoleModelConfigs,
-  githubStatus,
-  githubRepositories,
-  githubBusy,
   updateState = null,
   selectedProjectId,
   busy,
@@ -105,11 +83,8 @@ export function WorkspaceHome({
   onDeleteProject,
   onOpenProviders,
   onInstallUpdate,
-  onSetProjectGitHubRepo,
-  onSetProjectAgentConfig,
   archive,
   onSetArchived,
-  onRefreshGitHubRepos,
   onRefresh,
 }: WorkspaceHomeProps) {
   const [searchQuery, setSearchQuery] = useState("");
@@ -119,7 +94,6 @@ export function WorkspaceHome({
   const [pendingRenameJob, setPendingRenameJob] = useState<JobSummary | null>(null);
   const [pendingDeleteJob, setPendingDeleteJob] = useState<JobSummary | null>(null);
   const [pendingDeleteProject, setPendingDeleteProject] = useState<JobProjectSummary | null>(null);
-  const [showProjectAgents, setShowProjectAgents] = useState(false);
   const [quotaExpanded, setQuotaExpanded] = useState(() => readStoredBoolean(QUOTA_EXPANDED_STORAGE_KEY, false));
   const archivedJobIds = useMemo<ReadonlySet<string>>(() => new Set(archive?.jobs), [archive]);
   const archivedProjectIds = useMemo<ReadonlySet<string>>(() => new Set(archive?.projects), [archive]);
@@ -483,57 +457,19 @@ export function WorkspaceHome({
             <AgentAvatar agent="tunabot" size={28} />
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-sm font-semibold tracking-tight text-zinc-100">
-                  {selectedProject ? `TunaBot · ${selectedProject.name}` : "TunaBot · Projetos e Trabalhos"}
-                </h1>
+                <h1 className="text-sm font-semibold tracking-tight text-zinc-100">TunaBot · Projetos e Trabalhos</h1>
                 {updateState?.currentVersion && (
                   <span className="rounded-md border border-white/[0.08] bg-white/[0.04] px-1.5 py-0.5 font-mono text-[11px] font-medium text-zinc-400">
                     (v{updateState.currentVersion})
                   </span>
                 )}
               </div>
-              <p className="text-xs text-zinc-400">
-                {selectedProject
-                  ? selectedProject.folderPath
-                  : "Trabalhos isolados por pasta com agentes configuráveis por etapa"}
-              </p>
+              <p className="text-xs text-zinc-400">Trabalhos isolados por pasta com agentes configuráveis por etapa</p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             {onInstallUpdate && <UpdateHeaderControl updateState={updateState} onInstallUpdate={onInstallUpdate} />}
-
-            {selectedProject && (
-              <>
-                <GitHubRepoPicker
-                  value={selectedProject.githubRepoFullName}
-                  valuePrivate={selectedProject.githubRepoPrivate}
-                  githubStatus={githubStatus}
-                  repositories={githubRepositories}
-                  loadingRepos={githubBusy}
-                  disabled={busy}
-                  compact
-                  onSelect={(repoFullName, repoPrivate) =>
-                    onSetProjectGitHubRepo(selectedProject.id, repoFullName, repoPrivate)
-                  }
-                  onRefreshRepos={onRefreshGitHubRepos}
-                  onOpenGitHubSettings={() => onOpenProviders()}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowProjectAgents((current) => !current)}
-                  aria-pressed={showProjectAgents}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
-                    showProjectAgents || selectedProject.roleAssignments || selectedProject.roleModelConfigs
-                      ? "border-blue-400/30 bg-blue-500/12 text-blue-200 hover:bg-blue-500/20"
-                      : "border-white/[0.08] bg-[#18191d] text-zinc-300 hover:bg-[#202228]"
-                  }`}
-                >
-                  <Gauge className="h-3.5 w-3.5" />
-                  Agentes do projeto
-                </button>
-              </>
-            )}
 
             <button
               type="button"
@@ -559,44 +495,6 @@ export function WorkspaceHome({
 
         <div className="flex-1 overflow-y-auto px-6 py-6">
           <div className="mx-auto max-w-5xl space-y-6">
-            {selectedProject && showProjectAgents && (
-              <section
-                aria-label={`Configuração de agentes de ${selectedProject.name}`}
-                className="rounded-2xl border border-white/[0.08] bg-[#16171b] p-5"
-              >
-                <AgentRoleConfig
-                  title={`Agentes, modelo e esforço · ${selectedProject.name}`}
-                  subtitle="Novos trabalhos criados neste projeto herdam esta configuração automaticamente."
-                  assignments={selectedProject.roleAssignments ?? defaultRoleAssignments}
-                  modelConfigs={selectedProject.roleModelConfigs ?? defaultRoleModelConfigs}
-                  providers={roleProviderAvailability}
-                  disabled={busy}
-                  compact
-                  idPrefix={`project-role-select-${selectedProject.id}`}
-                  hasProjectDefault={Boolean(selectedProject.roleAssignments || selectedProject.roleModelConfigs)}
-                  projectDefaultLabel={
-                    selectedProject.roleAssignments || selectedProject.roleModelConfigs
-                      ? "Configuração própria"
-                      : "Usando padrão global"
-                  }
-                  onChange={(nextRoles) =>
-                    onSetProjectAgentConfig(
-                      selectedProject.id,
-                      nextRoles,
-                      selectedProject.roleModelConfigs ?? defaultRoleModelConfigs,
-                    )
-                  }
-                  onChangeModelConfigs={(nextModels) =>
-                    onSetProjectAgentConfig(
-                      selectedProject.id,
-                      selectedProject.roleAssignments ?? defaultRoleAssignments,
-                      nextModels,
-                    )
-                  }
-                  onResetProjectDefault={() => onSetProjectAgentConfig(selectedProject.id, null, null)}
-                />
-              </section>
-            )}
             <div className="space-y-4">
               <div className="flex items-center">
                 <button

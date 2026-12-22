@@ -10,6 +10,8 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
     date: "22/12/2026",
     items: [
       "Quem administra o painel do celular vê a franquia diária mesmo com o Remote Control fechado em Configurações.",
+      "O repositório do GitHub e os agentes do projeto agora ficam só na conversa, não mais no topo da tela inicial.",
+      "Clicar no robô do TunaBot abre sempre a tela inicial geral, sem o projeto selecionado.",
       "O painel do celular não fica mais preso em Conectando.",
       "A tela da franquia mostra as duas permissões que a chave do Cloudflare precisa.",
     ],

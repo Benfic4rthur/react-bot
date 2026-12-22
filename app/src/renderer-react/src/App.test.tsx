@@ -705,6 +705,22 @@ describe("TunaBot UI — projetos, configuração dos agentes, bloqueio de indis
 
       fireEvent.click(confirmStartButton());
       await screen.findByRole("region", { name: "Aprovação do plano" });
+
+      for (const [from, to] of [
+        ["Benfic4rthur/glint-privado", "Benfic4rthur/tunabot"],
+        ["Benfic4rthur/tunabot", "Benfic4rthur/glint-privado"],
+      ] as const) {
+        const header = within(screen.getByRole("banner"));
+        fireEvent.click(header.getByRole("button", { name: new RegExp(from) }));
+        fireEvent.click(await header.findByRole("button", { name: new RegExp(to) }));
+        await waitFor(() => {
+          const workspace = service.getWorkspace();
+          expect(workspace.jobs[0]?.githubRepoFullName).toBe(to);
+          expect(workspace.projects[0]?.githubRepoFullName).toBe(to);
+          expect(header.getByRole("button", { name: new RegExp(to) })).toBeEnabled();
+        });
+      }
+
       fireEvent.click(screen.getByRole("button", { name: "Aprovar plano e enviar para implementação" }));
       await screen.findByRole("region", { name: "Aprovação final" });
 
@@ -1093,6 +1109,11 @@ describe("TunaBot UI — projetos, configuração dos agentes, bloqueio de indis
       expect(within(main).getByText("Criar app Busca-vagas")).toBeInTheDocument();
       expect(within(main).getByText("Manutenção")).toBeInTheDocument();
       expect(within(main).getByText("Criação")).toBeInTheDocument();
+
+      fireEvent.click(within(screen.getByRole("region", { name: "sample-glint" })).getByText("sample-glint"));
+      expect(within(main).queryByText("Criar app Busca-vagas")).toBeNull();
+      fireEvent.click(screen.getByTitle("TunaBot — Projetos e Trabalhos"));
+      expect(within(main).getByText("Criar app Busca-vagas")).toBeInTheDocument();
 
       fireEvent.contextMenu(within(main).getByText("Manutenção Glint"));
       fireEvent.click(await screen.findByRole("menuitem", { name: "Arquivar trabalho" }));

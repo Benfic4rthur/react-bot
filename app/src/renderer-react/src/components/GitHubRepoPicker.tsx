@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Globe, Lock, RefreshCw, Search, X } from "lucide-react";
+import { Check, ChevronDown, ExternalLink, Globe, Lock, RefreshCw, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { GitHubConnectorRepository, GitHubConnectorStatus } from "../lib/github-api";
 
@@ -13,6 +13,8 @@ interface GitHubRepoPickerProps {
   onSelect: (repoFullName: string | null, repoPrivate: boolean | null) => void;
   onRefreshRepos?: () => void;
   onOpenGitHubSettings?: () => void;
+  onOpenRepo?: (repoFullName: string) => void;
+  locked?: boolean;
 }
 
 export function GitHubRepoPicker({
@@ -26,6 +28,8 @@ export function GitHubRepoPicker({
   onSelect,
   onRefreshRepos,
   onOpenGitHubSettings,
+  onOpenRepo,
+  locked = false,
 }: GitHubRepoPickerProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -102,7 +106,24 @@ export function GitHubRepoPicker({
 
       {open && (
         <div className="absolute left-0 z-40 mt-1.5 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-white/[0.12] bg-[#16171b] p-2.5 shadow-2xl">
-          {!isConnected ? (
+          {value && onOpenRepo && (
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                onOpenRepo(value);
+              }}
+              className="mb-2 flex w-full items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-left text-xs text-zinc-200 transition hover:bg-white/[0.05]"
+            >
+              <ExternalLink className="h-3.5 w-3.5 text-zinc-400" />
+              Abrir no navegador
+            </button>
+          )}
+          {locked ? (
+            <p className="px-2.5 pb-1.5 text-xs leading-relaxed text-zinc-400">
+              Dá para trocar o repositório quando os agentes pararem.
+            </p>
+          ) : !isConnected ? (
             <div className="space-y-2.5 p-1.5">
               <p className="text-xs leading-relaxed text-zinc-300">
                 Conecte sua conta do GitHub para listar todos os seus repositórios públicos e privados e permitir que o
