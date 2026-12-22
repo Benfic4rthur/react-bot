@@ -394,6 +394,27 @@ function createFakeEnvironment(options?: {
 }
 
 describe("createOpenBotLiveBridge", () => {
+  it("removes the agent of a side answer and keeps the agent of a stage", async () => {
+    const { service, folders, deletedAgents } = createFakeEnvironment();
+    const bridge = createOpenBotLiveBridge(service, folders);
+    const turn = (disposable: boolean) =>
+      bridge.runIsolatedProviderTurn({
+        jobId: "job_test",
+        role: "plan",
+        providerId: "codex",
+        projectName: "Demo",
+        projectPath: "C:\\demo",
+        disposable,
+        prompt: "Pergunta",
+        signal: new AbortController().signal,
+      });
+    await turn(false);
+    expect(deletedAgents).toEqual([]);
+    const answer = await turn(true);
+    expect(answer.replyText.length).toBeGreaterThan(0);
+    expect(deletedAgents).toEqual([answer.agentId]);
+  });
+
   it.runIf(process.platform === "win32")(
     "blocks Antigravity and Claude when TunaBotConfine.exe is unavailable on Windows",
     async () => {

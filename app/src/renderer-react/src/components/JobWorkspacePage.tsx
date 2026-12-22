@@ -1488,6 +1488,12 @@ export function JobWorkspacePage({
                       );
                     });
                   })()}
+                  {(detail.answeringMessages ?? 0) > 0 && (
+                    <p role="status" className="flex items-center gap-2 pl-9 text-xs text-zinc-400">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Respondendo sua mensagem. O trabalho continua.
+                    </p>
+                  )}
                   {isFinished && <JobUsageSummaryCard detail={detail} scope={usageTaskScopes(detail).current} />}
                 </section>
               ) : (
@@ -1874,7 +1880,9 @@ export function JobWorkspacePage({
                               ? job.jobKind === "maintenance"
                                 ? "Converse com o Orquestrador, tire uma dúvida ou peça uma alteração..."
                                 : "Pedir mais alguma coisa neste trabalho..."
-                              : "Registrar uma observação no histórico..."
+                              : job.status === "running"
+                                ? "Pergunte algo ou mande uma observação, sem parar o trabalho..."
+                                : "Registrar uma observação no histórico..."
                         }
                         className="max-h-60 min-h-12 min-w-0 flex-1 resize-y overflow-y-auto bg-transparent px-1 text-sm leading-6 text-zinc-100 placeholder:text-zinc-400 focus:outline-none"
                       />
@@ -1900,7 +1908,9 @@ export function JobWorkspacePage({
                             ? "Responder"
                             : isFinished
                               ? "Enviar pedido"
-                              : "Registrar nota"}
+                              : job.status === "running"
+                                ? "Enviar"
+                                : "Registrar nota"}
                         {dictation.phase === "finishing" ? (
                           <Loader2 className="h-4 w-4 animate-spin" />
                         ) : (
@@ -1925,7 +1935,9 @@ export function JobWorkspacePage({
                             ? "Preencha o formulário acima e clique em Iniciar Onboarding."
                             : isAwaitingApproval
                               ? "Para mudar o resultado, descreva o ajuste acima e clique em Solicitar ajustes."
-                              : "A nota fica no histórico e não inicia outro pedido."}
+                              : job.status === "running"
+                                ? "Outro agente responde aqui e o trabalho continua. A resposta usa um pouco da franquia dele."
+                                : "Os agentes recebem esta nota quando você retomar o trabalho."}
                   </p>
                 )}
               </>
@@ -2310,7 +2322,8 @@ export function JobWorkspacePage({
 function conversationText(event: JobDetail["timeline"][number], pendingId: string | undefined, preStart: boolean) {
   const { kind, metadata, body, stage } = event;
   if (kind === "user_message" && (preStart || stage !== "intake")) return body;
-  if (kind === "agent_message" && (metadata.planProposal || metadata.maintenanceReady)) return body;
+  if (kind === "agent_message" && (metadata.planProposal || metadata.maintenanceReady || metadata.liveAnswer))
+    return body;
   if (kind === "decision" && (metadata.planApproved || metadata.planDismissed)) return body;
   if (kind === "decision" && stage === "intake") {
     if (typeof metadata.task === "string") return metadata.task;
@@ -2795,7 +2808,7 @@ interface RequestProgress {
 }
 
 function requestProgress(detail: JobDetail): RequestProgress | null {
-  const lastRequest = detail.timeline.findLast((event) => event.actor === "user");
+  const lastRequest = detail.timeline.findLast((event) => event.actor === "user" && !event.metadata.note);
   const startedAt = lastRequest?.createdAt ?? detail.stageRuns[0]?.startedAt;
   if (!startedAt) return null;
   const running = new Set(detail.stageRuns.filter((run) => run.status === "running").map((run) => run.id));

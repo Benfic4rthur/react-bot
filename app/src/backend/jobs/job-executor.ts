@@ -26,6 +26,12 @@ import { deliverPrompt } from "./job-long-prompt";
 const PORTUGUESE_PROGRESS_RULE =
   "Idioma: escreva em português do Brasil todas as mensagens de andamento, comentários intermediários, itens da sua lista de tarefas e a resposta final. Nomes de arquivos, comandos, código e termos técnicos ficam como estão.\n\nLista de tarefas: antes de ler ou editar qualquer arquivo, crie sua lista de tarefas (todo list) com todos os passos desta etapa, cada um curto e concreto, e mantenha a lista atualizada: marque cada tarefa como em andamento ao começar e como concluída ao terminar. Se descobrir um passo novo, acrescente à lista. O TunaBot usa essa lista para mostrar o progresso real ao usuário.";
 
+const ANSWER_RULE =
+  "Idioma: escreva em português do Brasil. Vá direto à resposta: não crie lista de tarefas nem mensagens de andamento.";
+
+const CLEANUP_RULE =
+  "Janelas e programas: feche tudo o que você abrir para testar (janelas do aplicativo, navegadores, servidores, emuladores e processos em segundo plano) assim que cada teste terminar, e confira antes da resposta final que nada seu ficou aberto. Prefira testar sem mostrar janela quando der o mesmo resultado, e abra uma de cada vez. Encerre só o que você mesmo abriu, pelo número do processo guardado ao abrir: nunca encerre por nome, porque o usuário pode estar usando o mesmo programa. A única exceção é quando o usuário pediu para ver o resultado: aí deixe aberto só o necessário e avise o que ficou aberto.";
+
 export interface JobStageContext {
   protectedWorkspace?: boolean;
   job: JobSummary;
@@ -122,6 +128,7 @@ export interface JobStageExecutor {
   runGptEvaluate(ctx: JobStageContext): Promise<GptEvaluateStageOutput>;
   runGitHubPublish?(ctx: GitHubPublishStageContext): Promise<GitHubPublishStageOutput>;
   runRoleTurn?(ctx: JobStageContext, prompt: string, sessionScope: string): Promise<string>;
+  answerQuestion?(ctx: JobStageContext, prompt: string): Promise<string>;
 }
 
 export interface LocalSandboxExecutorOptions {
@@ -250,6 +257,11 @@ export class LocalSandboxStageExecutor implements JobStageExecutor {
         models: [],
       };
     });
+  }
+
+  async answerQuestion(ctx: JobStageContext): Promise<string> {
+    await waitAbortable(this.#stepDelayMs, ctx.signal);
+    return `Simulação: com agentes reais, ${ctx.providerLabel} responderia sua mensagem aqui, sem parar o trabalho.`;
   }
 
   async runRoleTurn(ctx: JobStageContext, prompt: string): Promise<string> {
@@ -557,6 +569,7 @@ export interface OpenBotLiveBridge {
     projectPath: string;
     protectedWorkspace?: boolean;
     existingAgentId?: string;
+    disposable?: boolean;
     prompt: string;
     signal: AbortSignal;
     onUsage?: (usage: JobTurnUsage) => void;
@@ -619,9 +632,18 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
     return this.#invoke(ctx, prompt, sessionScope);
   }
 
-  async #invoke(ctx: JobStageContext, basePrompt: string, sessionScope = ""): Promise<string> {
+  answerQuestion(ctx: JobStageContext, prompt: string): Promise<string> {
+    return this.#invoke(ctx, prompt, "", true);
+  }
+
+  async #invoke(ctx: JobStageContext, basePrompt: string, sessionScope = "", isAnswer = false): Promise<string> {
     const mapKey = `${ctx.protectedWorkspace ? ctx.projectPath + ":" : ""}${sessionScope ? `${sessionScope}:` : ""}${ctx.stageRole}:${ctx.providerId}`;
-    const prompt = [ctx.handoffNote ?? "", ctx.workspaceNote ?? "", basePrompt, PORTUGUESE_PROGRESS_RULE]
+    const prompt = [
+      ctx.handoffNote ?? "",
+      ctx.workspaceNote ?? "",
+      basePrompt,
+      ...(isAnswer ? [ANSWER_RULE] : [CLEANUP_RULE, PORTUGUESE_PROGRESS_RULE]),
+    ]
       .filter(Boolean)
       .join("\n\n");
     const delivered = await deliverPrompt(ctx.projectPath, prompt, ctx.job.taskDescription, ctx.originalBrief ?? null);
@@ -636,6 +658,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         projectPath: ctx.projectPath,
         protectedWorkspace: ctx.protectedWorkspace ?? false,
         existingAgentId: ctx.sessionMap[mapKey],
+        disposable: isAnswer,
         prompt: delivered.prompt,
         signal: ctx.signal,
         onUsage: (usage) => ctx.reportLiveUsage?.(usage),
@@ -648,7 +671,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         if (applyQuota && quota && quota.length > 0) applyQuota(quota);
       })
       .catch(() => undefined);
-    if (result.agentId && result.agentId !== ctx.sessionMap[mapKey]) {
+    if (!isAnswer && result.agentId && result.agentId !== ctx.sessionMap[mapKey]) {
       ctx.saveSessionMap({ ...ctx.sessionMap, [mapKey]: result.agentId });
     }
     return result.replyText;

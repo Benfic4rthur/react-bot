@@ -6,6 +6,20 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.96.0] - 2026-12-22
+
+### Added
+
+- **Perguntas durante o trabalho:** a caixa de mensagem funciona enquanto um agente trabalha. Outro agente do mesmo trabalho lê uma cópia do projeto e o andamento, responde na conversa, e quem está trabalhando não para. O card de andamento continua na tela. A resposta usa a franquia do agente que responde e não entra no resumo de gasto da tarefa.
+
+### Changed
+
+- **Janelas fechadas depois do teste:** todos os agentes recebem a regra de fechar as janelas, os servidores e os programas que eles mesmos abriram assim que o teste termina, sem encerrar nada que seja do usuário. Se você pedir para ver o resultado, fica aberto só o necessário.
+
+### Fixed
+
+- As mensagens enviadas durante o trabalho agora chegam aos agentes das etapas seguintes. Antes o TunaBot avisava que elas seriam consideradas, mas só guardava no histórico.
+
 ## [0.95.0] - 2026-12-22
 
 ### Changed

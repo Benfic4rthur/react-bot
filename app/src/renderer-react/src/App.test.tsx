@@ -397,6 +397,56 @@ describe("TunaBot UI — projetos, configuração dos agentes, bloqueio de indis
     }
   });
 
+  it("responde na conversa enquanto o agente trabalha e mantém o andamento na tela", async () => {
+    const sample = createSampleFolder("sample-pergunta");
+    const { api, providersApi, githubApi, service } = createTestApi([]);
+    let finishWork = () => {};
+    let finishAnswer = () => {};
+    const original = LocalSandboxStageExecutor.prototype.runClaudeImplement;
+    vi.spyOn(LocalSandboxStageExecutor.prototype, "runClaudeImplement").mockImplementation(async function (
+      this: LocalSandboxStageExecutor,
+      ctx,
+    ) {
+      await new Promise<void>((done) => {
+        finishWork = done;
+      });
+      return original.call(this, ctx);
+    });
+    vi.spyOn(LocalSandboxStageExecutor.prototype, "answerQuestion").mockImplementation(async () => {
+      await new Promise<void>((done) => {
+        finishAnswer = done;
+      });
+      return "Eram janelas de teste.";
+    });
+    try {
+      const jobId = service.createJob({}).job.id;
+      await service.setJobFolder({ jobId, folderPath: sample });
+      await service.confirmJobStart({ jobId, title: "Pergunta", taskDescription: "Criar o aplicativo" });
+      await service.waitForIdle(jobId);
+      service.approveJobPlan({ jobId });
+      render(<App api={api} providersApi={providersApi} githubApi={githubApi} />);
+      const [entry] = await screen.findAllByText("Pergunta");
+      if (!entry) throw new Error("Trabalho não encontrado");
+      fireEvent.click(entry);
+      const box = await screen.findByPlaceholderText("Pergunte algo ou mande uma observação, sem parar o trabalho...");
+      fireEvent.change(box, { target: { value: "Posso fechar as janelas?" } });
+      fireEvent.click(screen.getByRole("button", { name: "Enviar mensagem" }));
+      expect(await screen.findByText("Respondendo sua mensagem. O trabalho continua.")).toBeInTheDocument();
+      expect(screen.getByText("Posso fechar as janelas?")).toBeInTheDocument();
+      await waitFor(() => expect(service.getJob(jobId).answeringMessages).toBe(1));
+      finishAnswer();
+      expect(await screen.findByText("Eram janelas de teste.")).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByText("Respondendo sua mensagem. O trabalho continua.")).toBeNull());
+      expect(screen.getByText(/está trabalhando em implementação/u)).toBeInTheDocument();
+      expect(service.getJob(jobId).job).toMatchObject({ status: "running", currentStage: "claude_implement" });
+    } finally {
+      finishWork();
+      finishAnswer();
+      await service.dispose();
+      vi.restoreAllMocks();
+    }
+  });
+
   it("exclui só o projeto vazio e mantém a pasta do computador", async () => {
     const sample = createSampleFolder("sample-vazio");
     const { api, providersApi, githubApi, service } = createTestApi([]);

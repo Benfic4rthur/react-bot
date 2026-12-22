@@ -1160,10 +1160,13 @@ export function createOpenBotLiveBridge(
         return quotaAfter ? quotaSpent(quotaBefore, quotaAfter) : null;
       })();
 
+      const usage = readUsage(true);
+      if (input.disposable && createdInThisCall) await cleanupFailedTurn(service, agentId, [], true);
+
       return {
         agentId,
         replyText: replyText || `Etapa concluída por ${label}.`,
-        usage: readUsage(true),
+        usage,
         quota,
       };
     },

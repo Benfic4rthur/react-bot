@@ -17,8 +17,22 @@ export async function discardSnapshot(root: string, dir: string) {
   await rm(actual, { recursive: true, force: true });
 }
 
+const BUILD_FOLDERS = ["dist", "build", "out", "release", "target", "coverage", ".next", ".cache"];
+
+export async function emptySnapshot(root: string): Promise<string> {
+  const parent = resolve(root, SNAPSHOT_FOLDER_NAME);
+  await mkdir(parent, { recursive: true });
+  return mkdtemp(join(parent, "snapshot-"));
+}
+
 // Copy file content, never the source .git directory, hooks, hard links or symlinks.
-export async function snapshot(root: string, source: string, sha: string | null, base?: string | null) {
+export async function snapshot(
+  root: string,
+  source: string,
+  sha: string | null,
+  base?: string | null,
+  whileChanging = false,
+) {
   const repo = await realpath(source);
   const parent = resolve(root, SNAPSHOT_FOLDER_NAME);
   if (parent === repo || parent.startsWith(repo + sep))
@@ -52,7 +66,12 @@ export async function snapshot(root: string, source: string, sha: string | null,
         const name = basename(path);
         if ([".git", "node_modules", ".venv", "__pycache__"].includes(name.toLowerCase()) || isSecretFile(name))
           return false;
-        const entry = await lstat(path);
+        if (whileChanging && BUILD_FOLDERS.includes(name.toLowerCase())) return false;
+        const entry = await lstat(path).catch((error: unknown) => {
+          if (whileChanging) return null;
+          throw error;
+        });
+        if (!entry) return false;
         return entry.isFile() || entry.isDirectory();
       },
     });

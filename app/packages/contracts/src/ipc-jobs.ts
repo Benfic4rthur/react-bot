@@ -452,6 +452,7 @@ export interface JobDetail {
   liveUsage?: JobLiveUsage | null;
   liveActivity?: JobLiveActivity | null;
   safePauseRequested?: boolean;
+  answeringMessages?: number;
   work?: JobWorkInfo;
 }
 

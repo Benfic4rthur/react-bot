@@ -133,7 +133,8 @@ import {
   planningRoadmapNote,
   stageRoadmapNote,
 } from "./job-roadmap";
-import { discardSnapshot, snapshot } from "./job-snapshot";
+import { noteDestination, sideAnswerPrompt, userNotes } from "./job-side-answer";
+import { discardSnapshot, emptySnapshot, snapshot } from "./job-snapshot";
 import {
   auditReportFrom,
   branchNameFor,
@@ -191,6 +192,9 @@ export const WORKFLOW_ROLE_LABELS: Record<JobWorkflowRole, string> = {
   evaluate: "Avaliação da revisão",
 };
 
+const SIDE_ANSWER_ROLES = ["plan", "evaluate", "review", "implement"] as const;
+const SIDE_ANSWER_TIMEOUT_MS = 5 * 60_000;
+
 export class JobService {
   readonly db: JobDatabase;
   readonly #protectedRoots: string[];
@@ -202,6 +206,7 @@ export class JobService {
   readonly #attachmentRoot: string;
   readonly #listeners = new Set<(event: JobPushEvent) => void>();
   readonly #activeRuns = new Map<string, { abort: AbortController; promise: Promise<void> }>();
+  readonly #answers = new Map<string, { abort: AbortController; promise: Promise<void>; waiting: number }>();
   #disposed = false;
   readonly #usage: JobUsageStore;
   readonly #liveUsage = new Map<string, JobLiveUsage>();
@@ -450,6 +455,7 @@ export class JobService {
       liveUsage: job.status === "running" ? (this.#liveUsage.get(jobId) ?? null) : null,
       liveActivity: job.status === "running" ? (this.#liveActivity.get(jobId) ?? null) : null,
       safePauseRequested: this.#safePause.has(jobId),
+      answeringMessages: this.#answers.get(jobId)?.waiting ?? 0,
       work: this.#workInfo(job),
     };
   }
@@ -867,6 +873,7 @@ export class JobService {
 
     let reopened = false;
     let refiningPlan = false;
+    let liveQuestion: string | null = null;
     this.db.transaction(() => {
       if (
         (input.newBranch || this.#work.currentBranch(job.id)?.state === "published") &&
@@ -876,13 +883,15 @@ export class JobService {
       }
       reopened = this.#reopenWithFollowUp(job, text, now);
       if (reopened) return;
-      this.db.appendTimelineEvent({
+      const merges = ["awaiting_plan_approval", "awaiting_intake", "awaiting_confirmation"].includes(job.status);
+      const sent = this.db.appendTimelineEvent({
         jobId: job.id,
         kind: "user_message",
         actor: "user",
         stage: job.status === "awaiting_plan_approval" ? "gpt_plan" : (job.currentStage ?? "intake"),
         title: "Sua mensagem",
         body: text,
+        metadata: merges ? {} : { note: true },
         createdAt: now,
       });
 
@@ -943,6 +952,8 @@ export class JobService {
           },
           createdAt: now,
         });
+      } else if (job.status === "running") {
+        liveQuestion = sent.id;
       } else {
         this.db.appendTimelineEvent({
           jobId: job.id,
@@ -950,7 +961,10 @@ export class JobService {
           actor: coordinatorId,
           stage: job.currentStage ?? "user_approval",
           title: `${coordinatorLabel} registrou sua observação`,
-          body: `Observação registrada no histórico deste trabalho (${job.projectName ?? "sem projeto"}). Ela será considerada na próxima etapa ou ciclo de ajuste.`,
+          body:
+            job.status === "awaiting_approval"
+              ? "Anotado. Os agentes só recebem esta observação se você clicar em Solicitar ajustes."
+              : "Anotado. Os agentes recebem esta observação quando você retomar o trabalho.",
           metadata: { providerId: coordinatorId, providerLabel: coordinatorLabel },
           createdAt: now,
         });
@@ -962,8 +976,129 @@ export class JobService {
       this.#launchPipeline(job.id, "gpt_plan");
       return this.getJob(job.id);
     }
+    if (liveQuestion) this.#queueAnswer(job.id, liveQuestion, text);
     this.#emit({ type: "job-updated", jobId: job.id });
     return this.getJob(job.id);
+  }
+
+  #queueAnswer(jobId: string, questionId: string, question: string): void {
+    const current = this.#answers.get(jobId);
+    const entry = current ?? { abort: new AbortController(), promise: Promise.resolve(), waiting: 0 };
+    entry.waiting += 1;
+    entry.promise = entry.promise
+      .then(() => this.#answerDuringWork(jobId, questionId, question, entry.abort.signal))
+      .catch(() => undefined)
+      .finally(() => {
+        entry.waiting -= 1;
+        if (entry.waiting === 0 && this.#answers.get(jobId) === entry) this.#answers.delete(jobId);
+        if (!this.#disposed && !entry.abort.signal.aborted) this.#emit({ type: "job-updated", jobId });
+      });
+    this.#answers.set(jobId, entry);
+  }
+
+  async #answerDuringWork(jobId: string, questionId: string, question: string, jobSignal: AbortSignal): Promise<void> {
+    if (jobSignal.aborted || this.#disposed) return;
+    const detail = this.getJob(jobId);
+    const { job } = detail;
+    const executor = this.#executorFor(job.executionMode);
+    const isAnalysis = this.#work.getFlow(jobId) !== null;
+    const available = new Set(
+      executor
+        .getProviderAvailability()
+        .filter((entry) => entry.available)
+        .map((entry) => entry.providerId),
+    );
+    const role = SIDE_ANSWER_ROLES.find(
+      (entry) =>
+        available.has(job.roleAssignments[entry]) &&
+        executor.hasQuota?.(job.roleAssignments[entry], job.roleModelConfigs[entry].model) !== false,
+    );
+    const providerId = job.roleAssignments[role ?? "plan"];
+    const providerLabel = jobProviderDisplayName(providerId);
+    const signal = AbortSignal.any([jobSignal, AbortSignal.timeout(SIDE_ANSWER_TIMEOUT_MS)]);
+    const isLive = job.executionMode === "openbot_live";
+    let copy: string | null = null;
+    let answer: string;
+    let failed = false;
+    try {
+      if (!role || !executor.answerQuestion) throw new Error("Nenhum agente deste trabalho está livre com franquia.");
+      const source = this.#work.currentBranch(jobId)?.worktreePath ?? job.projectPath ?? "";
+      let hasFiles = true;
+      if (isLive) {
+        const take = async () => snapshot(this.#worktreeRoot, source, await headSha(source), null, true);
+        copy = await take()
+          .catch(take)
+          .catch(() => {
+            hasFiles = false;
+            return emptySnapshot(this.#worktreeRoot);
+          });
+      }
+      if (signal.aborted || this.#disposed) return;
+      const projectPath = copy ?? source;
+      const worker = job.currentStage ? jobProviderDisplayName(this.#stageProvider(job)) : "outro agente";
+      const reply = await executor.answerQuestion(
+        {
+          job,
+          projectName: job.projectName ?? basename(source),
+          projectPath,
+          protectedWorkspace: isLive,
+          round: job.revisionRound,
+          stageRole: role,
+          providerId,
+          providerLabel,
+          roleAssignments: job.roleAssignments,
+          roleModelConfigs: job.roleModelConfigs,
+          model: job.roleModelConfigs[role].model,
+          reasoningEffort: "medium",
+          planSummary: "",
+          correctionNotes: [],
+          changedFiles: [],
+          testResults: [],
+          latestReview: null,
+          sessionMap: {},
+          saveSessionMap: () => undefined,
+          recordAction: () => undefined,
+          signal,
+        },
+        sideAnswerPrompt({
+          detail: this.getJob(jobId),
+          question: copy && job.projectPath ? question.replaceAll(job.projectPath, projectPath) : question,
+          questionId,
+          workerLabel: worker,
+          isAnalysis,
+          hasFiles,
+        }),
+      );
+      answer = copy ? reply.replaceAll(copy, source) : reply;
+    } catch (error) {
+      if (jobSignal.aborted || this.#disposed) return;
+      failed = true;
+      const reason = signal.aborted
+        ? "a resposta demorou demais"
+        : error instanceof Error
+          ? error.message
+          : String(error);
+      answer = `Não consegui responder agora: ${reason}\n\nO trabalho continua normalmente e sua mensagem ficou guardada. ${noteDestination(job.currentStage, isAnalysis)}`;
+    } finally {
+      if (copy) await discardSnapshot(this.#worktreeRoot, copy).catch(() => undefined);
+    }
+    if (jobSignal.aborted || this.#disposed || !this.db.getJobSummary(jobId)) return;
+    this.db.appendTimelineEvent({
+      jobId,
+      kind: "agent_message",
+      actor: providerId,
+      stage: job.currentStage,
+      title: failed ? "Mensagem sem resposta" : `${providerLabel} respondeu sem parar o trabalho`,
+      body: answer,
+      metadata: { liveAnswer: true, questionId, failed, providerId, providerLabel },
+      createdAt: this.#now(),
+    });
+  }
+
+  #stageProvider(job: JobSummary): AgentProviderId {
+    const running = this.db.listStageRuns(job.id).findLast((run) => run.status === "running");
+    const role = Object.values(job.roleAssignments).find((providerId) => providerId === running?.actor);
+    return role ?? job.roleAssignments.implement;
   }
 
   setExecutionMode(input: SetJobExecutionModeInput): JobDetail {
@@ -1504,6 +1639,8 @@ export class JobService {
   }
 
   deleteJob(jobId: string): void {
+    this.#answers.get(jobId)?.abort.abort();
+    this.#answers.delete(jobId);
     const active = this.#activeRuns.get(jobId);
     if (active) {
       active.abort.abort();
@@ -1722,9 +1859,12 @@ export class JobService {
     if (jobId) {
       const entry = this.#activeRuns.get(jobId);
       if (entry) await entry.promise.catch(() => {});
+      await this.#answers.get(jobId)?.promise;
       return;
     }
-    const promises = [...this.#activeRuns.values()].map((entry) => entry.promise.catch(() => {}));
+    const promises = [...this.#activeRuns.values(), ...this.#answers.values()].map((entry) =>
+      entry.promise.catch(() => {}),
+    );
     await Promise.all(promises);
   }
 
@@ -1734,7 +1874,7 @@ export class JobService {
     if (this.#prTimer) clearTimeout(this.#prTimer);
     for (const timer of this.#networkWaits.values()) clearTimeout(timer);
     this.#networkWaits.clear();
-    for (const entry of this.#activeRuns.values()) {
+    for (const entry of [...this.#activeRuns.values(), ...this.#answers.values()]) {
       entry.abort.abort();
     }
     await this.waitForIdle();
@@ -2041,7 +2181,10 @@ export class JobService {
             job,
             projectName,
             projectPath: workspace.path,
-            workspaceNote: [workspace.note, driveRule, roadmapNote].filter(Boolean).join("\n\n") || null,
+            workspaceNote:
+              [workspace.note, driveRule, roadmapNote, userNotes(this.db.listTimelineEvents(jobId))]
+                .filter(Boolean)
+                .join("\n\n") || null,
             originalBrief,
             confirmWorkspace: () => this.#confirmTaskFolder(job, workspace.path),
             protectedWorkspace,

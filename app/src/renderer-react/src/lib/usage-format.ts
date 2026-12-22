@@ -61,7 +61,7 @@ export function usageDetails(usage: ShownUsage): string {
 export function usageForTimelineEvent(detail: JobDetail, index: number): ShownUsage | null {
   const { timeline } = detail;
   const event = timeline[index];
-  if (!event || event.actor === "user") return null;
+  if (!event || event.actor === "user" || event.metadata.liveAnswer) return null;
   const byRun = new Map((detail.stageUsage ?? []).map((usage) => [usage.stageRunId, usage]));
   const runId = event.metadata.stageRunId;
   if (
@@ -77,6 +77,7 @@ export function usageForTimelineEvent(detail: JobDetail, index: number): ShownUs
     }
     for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
       const previous = timeline[cursor];
+      if (previous?.metadata.note || previous?.metadata.liveAnswer) continue;
       if (!previous || previous.kind === "user_message") return null;
       if (previous.kind !== "stage_completed") continue;
       const previousRun = previous.metadata.stageRunId;
@@ -90,6 +91,7 @@ export function usageForTimelineEvent(detail: JobDetail, index: number): ShownUs
 
 function isLastReplyOfRequest(timeline: JobDetail["timeline"], index: number): boolean {
   for (const later of timeline.slice(index + 1)) {
+    if (later.metadata.note || later.metadata.liveAnswer) continue;
     if (later.actor === "user") return true;
     if (later.kind === "agent_message" || later.kind === "system_notice" || later.kind === "approval_request")
       return false;

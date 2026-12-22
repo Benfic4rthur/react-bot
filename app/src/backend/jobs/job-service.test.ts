@@ -110,6 +110,120 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
     }
   });
 
+  it("responde uma pergunta sem parar quem trabalha e entrega a mensagem a quem vem depois", async () => {
+    const env = createTempWorkspace();
+    const prompts: Record<string, string[]> = { implement: [], review: [], evaluate: [], answer: [] };
+    const answerFolders: string[] = [];
+    let finishWork = () => {};
+    let workAborted = false;
+    let answerFails = false;
+    const liveExecutor = new OpenBotLiveStageExecutor({
+      getProviderStatuses: () =>
+        (["codex", "claude", "antigravity"] as const).map((id) => ({
+          id,
+          displayName: id,
+          state: "available",
+          version: null,
+          message: null,
+        })),
+      hasQuota: (providerId) => providerId !== "codex",
+      runIsolatedProviderTurn: async ({
+        role,
+        prompt,
+        disposable,
+        projectPath,
+        protectedWorkspace,
+        signal,
+        onActivity,
+      }) => {
+        if (disposable) {
+          if (answerFails) throw new Error("Sem resposta do provedor.");
+          prompts.answer?.push(prompt);
+          answerFolders.push(projectPath);
+          expect(protectedWorkspace).toBe(true);
+          expect(existsSync(join(projectPath, "src", "glint-app.ts"))).toBe(true);
+          expect(existsSync(join(projectPath, "dist"))).toBe(false);
+          return { agentId: "resposta", replyText: `Era o teste em ${join(projectPath, "src")}.` };
+        }
+        if (role === "plan") return { agentId: role, replyText: "Plano pronto." };
+        prompts[role]?.push(prompt);
+        if (role === "implement" && prompts.implement?.length === 1) {
+          onActivity?.({
+            summary: "Testando a instalação",
+            updates: ["Abri o aplicativo"],
+            updatedAt: new Date().toISOString(),
+            tasks: [{ text: "Testar janelas", status: "inProgress" }],
+          });
+          signal.addEventListener("abort", () => {
+            workAborted = true;
+          });
+          await new Promise<void>((done) => {
+            finishWork = done;
+          });
+        }
+        return { agentId: role, replyText: "Veredicto: Aprovado. Feito." };
+      },
+    });
+    mkdirSync(join(env.glintFolder, "dist"));
+    writeFileSync(join(env.glintFolder, "dist", "app.exe"), "x");
+    const service = new JobService({ dbPath: env.dbPath, liveExecutor, worktreeRoot: join(env.root, "copias") });
+    const answers = (jobId: string) =>
+      service.getJob(jobId).timeline.filter((event) => event.metadata.liveAnswer === true);
+    try {
+      const jobId = service.createJob({ executionMode: "openbot_live" }).job.id;
+      await service.setJobFolder({ jobId, folderPath: env.glintFolder });
+      await service.confirmJobStart({ jobId, taskDescription: "Criar o aplicativo" });
+      await service.waitForIdle(jobId);
+      service.approveJobPlan({ jobId });
+      await expect.poll(() => prompts.implement?.length).toBe(1);
+
+      const asked = service.sendMessage({ jobId, text: "Por que abriu um monte de janela?" });
+      expect(asked.job).toMatchObject({ status: "running", currentStage: "claude_implement" });
+      expect(asked.answeringMessages).toBe(1);
+      await expect.poll(() => answers(jobId).length).toBe(1);
+      const during = service.getJob(jobId);
+      expect(during.job).toMatchObject({ status: "running", currentStage: "claude_implement" });
+      expect(during.liveActivity?.summary).toBe("Testando a instalação");
+      expect(workAborted).toBe(false);
+      expect(answers(jobId)[0]).toMatchObject({ actor: "antigravity", kind: "agent_message" });
+      expect(answers(jobId)[0]?.body).toBe(`Era o teste em ${join(env.glintFolder, "src")}.`);
+      expect(prompts.answer?.[0]).toContain("Testar janelas");
+      expect(prompts.answer?.[0]).toContain("não abra programas nem janelas");
+      expect(prompts.answer?.[0]).not.toContain("crie sua lista de tarefas");
+      expect(existsSync(answerFolders[0] ?? "")).toBe(false);
+
+      answerFails = true;
+      service.sendMessage({ jobId, text: "Use azul nos botões." });
+      await expect.poll(() => answers(jobId).length).toBe(2);
+      expect(answers(jobId)[1]?.metadata.failed).toBe(true);
+      expect(answers(jobId)[1]?.body).toContain("Sem resposta do provedor.");
+      await expect.poll(() => service.getJob(jobId).answeringMessages).toBe(0);
+      expect(service.getJob(jobId).job.status).toBe("running");
+
+      finishWork();
+      await service.waitForIdle(jobId);
+      expect(service.getJob(jobId).job.status).toBe("awaiting_approval");
+      expect(prompts.implement?.[0]).toContain("feche tudo o que você abrir para testar");
+      expect(prompts.implement?.[0]).not.toContain("Use azul nos botões.");
+      for (const prompt of [prompts.review?.[0], prompts.evaluate?.[0]]) {
+        expect(prompt).toContain("Use azul nos botões.");
+        expect(prompt).toContain("Resposta já dada: Era o teste");
+      }
+      const late = service.sendMessage({ jobId, text: "Tudo certo." });
+      expect(late.timeline.at(-1)?.body).toContain("Solicitar ajustes");
+
+      service.decideApproval({ jobId, approved: true });
+      service.sendMessage({ jobId, text: "Outro pedido." });
+      await service.waitForIdle(jobId);
+      service.approveJobPlan({ jobId });
+      await service.waitForIdle(jobId);
+      expect(prompts.implement?.at(-1)).not.toContain("Use azul nos botões.");
+    } finally {
+      finishWork();
+      await service.dispose();
+    }
+  });
+
   it("sobe cada etapa para o GitHub, confere o envio e só depois começa a próxima", async () => {
     const env = createTempWorkspace();
     const folder = env.glintFolder;

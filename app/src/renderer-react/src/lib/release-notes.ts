@@ -6,6 +6,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.96.0",
+    date: "22/12/2026",
+    items: [
+      "Você pode perguntar durante o trabalho: outro agente responde na conversa e quem está trabalhando não para.",
+      "O que você escreve durante o trabalho agora chega de verdade aos agentes das etapas seguintes.",
+      "Os agentes recebem a regra de fechar as janelas e os programas que abriram assim que cada teste termina.",
+    ],
+  },
+  {
     version: "0.95.0",
     date: "22/12/2026",
     items: [
