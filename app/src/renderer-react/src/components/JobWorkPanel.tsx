@@ -7,7 +7,7 @@ import {
   PROJECT_GIT_STRATEGY_LABELS,
   type ProjectGitStrategy,
 } from "@openbot/contracts/ipc-job-work";
-import type { JobDetail } from "@openbot/contracts/ipc-jobs";
+import { appReleaseFailed, type JobDetail } from "@openbot/contracts/ipc-jobs";
 import {
   BookOpen,
   CheckCircle2,
@@ -560,17 +560,19 @@ export function JobWorkPanel({
               </p>
             )
           )}
-          {job.githubPublishStatus === "failed" && job.status === "approved" && (
-            <button
-              type="button"
-              disabled={busy || running}
-              onClick={() => onRun((api) => api.retryTaskPublish?.(job.id) ?? Promise.resolve(null))}
-              className={buttonClass}
-            >
-              <RefreshCw className="h-3 w-3" />
-              Publicar novamente
-            </button>
-          )}
+          {job.status === "approved" &&
+            (job.githubPublishStatus === "failed" ||
+              (job.githubPublishStatus === "published" && appReleaseFailed(detail))) && (
+              <button
+                type="button"
+                disabled={busy || running}
+                onClick={() => onRun((api) => api.retryTaskPublish?.(job.id) ?? Promise.resolve(null))}
+                className={buttonClass}
+              >
+                <RefreshCw className="h-3 w-3" />
+                Publicar novamente
+              </button>
+            )}
         </div>
       )}
 

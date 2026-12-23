@@ -6,6 +6,13 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.107.0] - 2026-12-23
+
+### Added
+
+- **O aplicativo que você cria se atualiza sozinho:** quando o projeto é um programa de computador preparado para se atualizar pelo GitHub, o TunaBot publica a versão nova junto com o código assim que você aprova. Antes de publicar, ele confere se o número da versão aumentou, se o instalador é mais novo que o código e se os arquivos chegaram inteiros. Se o instalador estiver velho, o agente gera outro. A tela de aprovação avisa que a versão também será publicada.
+- **Publicar a versão:** se só a versão falhar, a próxima etapa continua liberada e esse botão tenta de novo.
+
 ## [0.106.0] - 2026-12-23
 
 ### Added

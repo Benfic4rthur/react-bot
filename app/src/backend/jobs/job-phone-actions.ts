@@ -16,6 +16,7 @@ import type {
   PhoneWorkAction,
   PhoneWriteMode,
 } from "@openbot/contracts/phone-link";
+import { findAppRelease } from "./job-app-release";
 import type { JobService } from "./job-service";
 
 const CHANGED = "Isto mudou depois que você abriu. Confira de novo antes de confirmar.";
@@ -113,11 +114,16 @@ function approval(detail: JobDetail): PhoneApproval | null {
   const stage = roadmap?.activeJobId === job.id && roadmap.current !== null ? roadmap.current + 1 : 0;
   const usesBranch = policy?.strategy === "branch_push" || policy?.strategy === "branch_pr";
   const callsNext = stage > 0 && stage < (roadmap?.stages.length ?? 0) && !usesBranch;
+  const publishesVersion =
+    canPublish &&
+    !usesBranch &&
+    job.githubRepoPrivate !== true &&
+    Boolean(job.projectPath && job.githubRepoFullName && findAppRelease(job.projectPath, job.githubRepoFullName));
   const choices: PhoneApproval["choices"] = [];
   if (canPublish)
     choices.push({
       label: "Aprovar e subir no GitHub",
-      warning: `O resultado será enviado para ${job.githubRepoFullName}.${callsNext ? ` A etapa ${stage + 1} só começa quando você mandar.` : ""}`,
+      warning: `O resultado será enviado para ${job.githubRepoFullName}.${publishesVersion ? " A versão nova do aplicativo também é publicada." : ""}${callsNext ? ` A etapa ${stage + 1} só começa quando você mandar.` : ""}`,
       publish: true,
     });
   if (!canPublish || stage === 0)

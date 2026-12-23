@@ -27,6 +27,7 @@ import {
 import {
   type ApproveJobPlanInput,
   addTurnUsage,
+  appReleaseFailed,
   type ConfirmJobStartInput,
   type CreateJobInput,
   cloneRoleModelConfigs,
@@ -81,6 +82,15 @@ import {
 } from "@openbot/contracts/ipc-jobs";
 import type { PhoneAgentQuota } from "@openbot/contracts/phone-link";
 import type { DynamicRecord } from "@openbot/contracts/runtime-values";
+import {
+  AppReleaseNotReadyError,
+  type AppReleaseTarget,
+  appReleaseRules,
+  findAppRelease,
+  type GhRunner,
+  publishAppRelease,
+  runGh,
+} from "./job-app-release";
 import { markOnce, readArchive, saveArchive } from "./job-archive";
 import {
   deleteAttachmentFolder,
@@ -92,7 +102,12 @@ import {
 import { resolveJobAttachmentsFolder } from "./job-data-files";
 import type { JobDatabase } from "./job-database";
 import { chosenEffort, chosenEfforts, forgottenReviewRaise, keepChosenEfforts, raisedEffort } from "./job-effort";
-import { type JobStageContext, type JobStageExecutor, LocalSandboxStageExecutor } from "./job-executor";
+import {
+  type GitHubPublishStageContext,
+  type JobStageContext,
+  type JobStageExecutor,
+  LocalSandboxStageExecutor,
+} from "./job-executor";
 import {
   addTaskWorktree,
   branchExists,
@@ -177,6 +192,7 @@ export interface JobServiceOptions {
   networkPollMs?: number;
   checkNetwork?: () => Promise<unknown>;
   githubApi?: JobGitHubApi;
+  releaseGh?: GhRunner;
   cloneRepository?: (fullName: string, destination: string) => Promise<void>;
   worktreeRoot?: string;
   unprotectedDrives?: () => Promise<string[]>;
@@ -249,6 +265,7 @@ export class JobService {
   readonly #worktreeRoot: string;
   readonly #unprotectedDrives: () => Promise<string[]>;
   readonly #github: JobGitHubApi;
+  readonly #releaseGh: GhRunner;
   readonly #clone: (fullName: string, destination: string) => Promise<void>;
   #onNotice: ((notice: JobWorkNotice) => void) | null;
   readonly #readingHead = new Set<string>();
@@ -274,6 +291,7 @@ export class JobService {
       join(options.dbPath === ":memory:" ? tmpdir() : dirname(options.dbPath), "tunabot-worktrees");
     this.#unprotectedDrives = options.unprotectedDrives ?? (() => Promise.resolve([]));
     this.#github = options.githubApi ?? createGhApi();
+    this.#releaseGh = options.releaseGh ?? runGh;
     this.#clone = options.cloneRepository ?? cloneRepository;
     this.#onNotice = options.onNotice ?? null;
     this.#progress = new JobProgressStore(
@@ -2111,7 +2129,10 @@ export class JobService {
     const executor = this.#executorFor(job.executionMode);
     const publisherId = job.roleAssignments.evaluate;
     const publisherLabel = jobProviderDisplayName(publisherId);
-    const isStage = this.#roadmaps.get(job.projectId)?.activeJobId === jobId;
+    const roadmap = this.#roadmaps.get(job.projectId);
+    const isStage =
+      roadmap?.activeJobId === jobId || (roadmap?.lastJobId === jobId && appReleaseFailed(this.getJob(jobId)));
+    const release = job.executionMode === "openbot_live" ? this.#appRelease(job, repoFullName) : null;
 
     try {
       const lastApproval = this.db.listApprovals(jobId)[0];
@@ -2127,13 +2148,14 @@ export class JobService {
       )
         throw new Error("Publicação sem autorização válida para este projeto.");
       if (policy) await this.#checkDestination(job.projectPath, policy);
-      if (!executor.runGitHubPublish) {
-        throw new Error("Executor atual não oferece suporte à publicação no GitHub.");
-      }
-      const result = await executor.runGitHubPublish({
+      const { projectName, projectPath } = job;
+      const stageRules = isStage
+        ? "Este projeto é feito em etapas e a próxima começa logo depois deste envio, na mesma pasta. Faça o commit de tudo que é do projeto na branch atual e envie essa mesma branch: não crie outra branch nem Pull Request. O que não for do projeto deve entrar no .gitignore. O TunaBot confere no GitHub se o commit chegou."
+        : null;
+      const context = {
         job,
-        projectName: job.projectName,
-        projectPath: job.projectPath,
+        projectName,
+        projectPath,
         round: job.revisionRound,
         stageRole: "evaluate",
         providerId: publisherId,
@@ -2144,7 +2166,6 @@ export class JobService {
         reasoningEffort: job.roleModelConfigs.evaluate.reasoningEffort,
         ...this.#requestContext(job),
         correctionNotes: [],
-        sessionMap: this.db.getSessionMap(jobId),
         saveSessionMap: (next) => this.db.setSessionMap(jobId, next, this.#now()),
         ...this.#usageCallbacks(jobId),
         recordAction: (actor, title, body, metadata) => {
@@ -2164,27 +2185,42 @@ export class JobService {
         signal,
         repoFullName,
         repoPrivate,
-        approvalNote,
-        publishRules: isStage
-          ? "Este projeto é feito em etapas e a próxima começa logo depois deste envio, na mesma pasta. Faça o commit de tudo que é do projeto na branch atual e envie essa mesma branch: não crie outra branch nem Pull Request. O que não for do projeto deve entrar no .gitignore. O TunaBot confere no GitHub se o commit chegou."
-          : null,
-      });
-
+        publishRules: [stageRules, release ? appReleaseRules(release) : null].filter(Boolean).join(" ") || null,
+      } satisfies Omit<GitHubPublishStageContext, "approvalNote" | "sessionMap">;
+      const send = async (note: string | null) => {
+        if (!executor.runGitHubPublish) throw new Error("Executor atual não oferece suporte à publicação no GitHub.");
+        const sent = await executor.runGitHubPublish({
+          ...context,
+          sessionMap: this.db.getSessionMap(jobId),
+          approvalNote: note,
+        });
+        signal.throwIfAborted();
+        if (isStage && job.executionMode === "openbot_live") {
+          const destination = (await inspectRepository(projectPath)).repoFullName;
+          if (destination?.toLowerCase() !== repoFullName.toLowerCase())
+            throw new Error(`A pasta do projeto não está ligada ao repositório ${repoFullName}.`);
+          const left = await confirmPublished(
+            projectPath,
+            context.changedFiles.map((file) => file.filePath),
+          );
+          signal.throwIfAborted();
+          if (left.length > 0)
+            this.#notice(
+              jobId,
+              "user_approval",
+              "Arquivos que ficaram só no computador",
+              left.slice(0, 50).join("\n"),
+              {
+                leftOutOfPublish: left.length,
+              },
+            );
+        }
+        return sent;
+      };
+      const result = await send(approvalNote);
       if (signal.aborted || this.#disposed) return;
-      if (isStage && job.executionMode === "openbot_live") {
-        const destination = (await inspectRepository(job.projectPath)).repoFullName;
-        if (destination?.toLowerCase() !== repoFullName.toLowerCase())
-          throw new Error(`A pasta do projeto não está ligada ao repositório ${repoFullName}.`);
-        const left = await confirmPublished(
-          job.projectPath,
-          this.#requestContext(job).changedFiles.map((file) => file.filePath),
-        );
-        if (signal.aborted || this.#disposed) return;
-        if (left.length > 0)
-          this.#notice(jobId, "user_approval", "Arquivos que ficaram só no computador", left.slice(0, 50).join("\n"), {
-            leftOutOfPublish: left.length,
-          });
-      }
+      if (release) await this.#releaseApp(jobId, repoFullName, release, send, signal);
+      if (signal.aborted || this.#disposed) return;
       const doneAt = this.#now();
       this.db.transaction(() => {
         this.#roadmaps.finishStage(job.projectId, jobId, doneAt);
@@ -2234,6 +2270,82 @@ export class JobService {
         });
       });
       this.#emit({ type: "workspace-updated", jobId });
+    }
+  }
+
+  #appRelease(job: JobSummary, repoFullName: string): AppReleaseTarget | null {
+    if (!job.projectPath || job.githubRepoPrivate === true) return null;
+    const policy = job.projectId ? this.#work.getPolicy(job.projectId) : null;
+    if (policy && policy.strategy !== "current_branch") return null;
+    return findAppRelease(job.projectPath, repoFullName);
+  }
+
+  async #releaseApp(
+    jobId: string,
+    repoFullName: string,
+    target: AppReleaseTarget,
+    send: (note: string) => Promise<unknown>,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const publish = () =>
+      publishAppRelease({
+        target,
+        repoFullName,
+        gh: this.#releaseGh,
+        signal,
+        onUpload: (version) => {
+          this.#notice(
+            jobId,
+            "user_approval",
+            `Publicando a versão ${version} do aplicativo`,
+            `Enviando o instalador da versão ${version} para o GitHub.`,
+            {
+              appRelease: "uploading",
+            },
+          );
+          this.#emit({ type: "job-updated", jobId });
+        },
+      });
+    try {
+      const result = await publish().catch(async (error: unknown) => {
+        signal.throwIfAborted();
+        if (error instanceof AppReleaseNotReadyError)
+          await send(`O código já foi enviado, mas a versão do aplicativo não pôde ser publicada: ${error.message}`);
+        return publish();
+      });
+      if (this.#disposed) return;
+      if (result.outcome === "skipped")
+        this.#notice(
+          jobId,
+          "user_approval",
+          "A versão do aplicativo não foi publicada",
+          `A versão do aplicativo não foi publicada. ${result.reason ?? ""}`,
+          {
+            appRelease: "skipped",
+          },
+        );
+      else
+        this.#notice(
+          jobId,
+          "user_approval",
+          `Versão ${result.version} do aplicativo publicada`,
+          [
+            `Versão ${result.version} do aplicativo publicada. Quem já tem o aplicativo instalado recebe a atualização ao abrir.`,
+            result.url,
+          ]
+            .filter(Boolean)
+            .join("\n"),
+          { appRelease: "published", version: result.version, url: result.url },
+        );
+    } catch (error) {
+      if (signal.aborted || this.#disposed) return;
+      this.#notice(
+        jobId,
+        "user_approval",
+        "A versão do aplicativo não foi publicada",
+        `A versão do aplicativo não foi publicada: ${error instanceof Error ? error.message : String(error)}\nO código está no GitHub e a próxima etapa pode seguir. Falta só a versão para o aplicativo se atualizar.`,
+        { appRelease: "failed" },
+      );
     }
   }
 
@@ -4294,15 +4406,16 @@ export class JobService {
     const branch = this.#work.currentBranch(jobId);
     const policy = job.projectId ? this.#work.getPolicy(job.projectId) : null;
     const usesBranch = Boolean(policy && usesTaskBranch(policy.strategy));
+    const release = appReleaseFailed(this.getJob(jobId));
     if (
       job.status !== "approved" ||
-      job.githubPublishStatus !== "failed" ||
+      (job.githubPublishStatus !== "failed" && !(release && job.githubPublishStatus === "published")) ||
       (usesBranch ? !branch : !job.githubRepoFullName)
     ) {
       throw new Error("Não há publicação pendente para tentar de novo.");
     }
     if (!usesBranch && job.githubRepoFullName) {
-      const failure = job.githubPublishSummary;
+      const failure = job.githubPublishStatus === "failed" ? job.githubPublishSummary : null;
       this.db.updateJob(jobId, {
         githubPublishStatus: "publishing",
         githubPublishSummary: null,

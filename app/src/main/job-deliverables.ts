@@ -8,6 +8,7 @@ import type {
   LaunchJobDeliverableResult,
 } from "@openbot/contracts/ipc-jobs";
 import { isDynamicRecord } from "@openbot/contracts/runtime-values";
+import { findAppRelease } from "../backend/jobs/job-app-release";
 
 interface DeliverablePackageJson {
   name?: string;
@@ -284,6 +285,7 @@ export function inspectJobDeliverable(
       githubPagesUrl: null,
       canStartLocalDev: false,
       devCommandLabel: null,
+      publishesUpdates: false,
       summary: "Pasta do projeto não encontrada no computador.",
     };
   }
@@ -350,6 +352,14 @@ export function inspectJobDeliverable(
         : unpackedExecutablePath
           ? "Versão compilada pronta na pasta do projeto, ainda não instalada no Windows."
           : "Aplicativo desktop identificado, ainda sem executável gerado.";
+    const { githubRepoFullName, githubRepoPrivate } = detail.job;
+    const strategy = detail.work?.policy?.strategy ?? "current_branch";
+    const publishesUpdates = Boolean(
+      githubRepoFullName &&
+        githubRepoPrivate !== true &&
+        strategy === "current_branch" &&
+        findAppRelease(folderPath, githubRepoFullName),
+    );
     return {
       kind: "desktop_app",
       name: displayName,
@@ -361,6 +371,7 @@ export function inspectJobDeliverable(
       githubPagesUrl: null,
       canStartLocalDev: false,
       devCommandLabel: null,
+      publishesUpdates,
       summary,
     };
   }
@@ -385,6 +396,7 @@ export function inspectJobDeliverable(
       githubPagesUrl,
       canStartLocalDev,
       devCommandLabel: devScript?.label ?? (staticHtml ? "index.html" : null),
+      publishesUpdates: false,
       summary,
     };
   }
@@ -400,6 +412,7 @@ export function inspectJobDeliverable(
     githubPagesUrl: null,
     canStartLocalDev: false,
     devCommandLabel: null,
+    publishesUpdates: false,
     summary: "Tipo de entrega não identificado automaticamente como aplicativo instalado ou site.",
   };
 }

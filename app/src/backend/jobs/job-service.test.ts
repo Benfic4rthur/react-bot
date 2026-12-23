@@ -1,9 +1,20 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import {
+  appReleaseFailed,
   cloneRoleModelConfigs,
   DEFAULT_JOB_ROLE_ASSIGNMENTS,
   DEFAULT_JOB_ROLE_MODEL_CONFIGS,
@@ -32,6 +43,7 @@ import {
   startsWithNothingToDoMarker,
 } from "./job-executor";
 import { confirmPublished } from "./job-git";
+import { phoneControls } from "./job-phone-actions";
 import { QuotaExhaustedError } from "./job-quota-wait";
 import { JobService } from "./job-service";
 
@@ -832,6 +844,122 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       writeFileSync(join(folder, ".env"), "segredo");
       await expect(confirmPublished(folder, [join(folder, "esquecido.txt"), ".env"])).rejects.toThrow("esquecido.txt");
       expect(await confirmPublished(folder, [])).toEqual([".env", "esquecido.txt"]);
+    } finally {
+      await service.dispose();
+    }
+  }, 60_000);
+
+  it("publica a versão do aplicativo junto com a etapa e deixa tentar só a versão de novo", async () => {
+    const env = createTempWorkspace();
+    const folder = env.glintFolder;
+    const remote = join(env.root, "remoto.git");
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: folder, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    execFileSync("git", ["init", "--bare", "-b", "main", remote]);
+    git("init", "-b", "main");
+    git("config", "user.name", "Teste");
+    git("config", "user.email", "teste@example.com");
+    git("config", `url.${remote.replaceAll("\\", "/")}.insteadOf`, "https://github.com/dono/jogo.git");
+    git("remote", "add", "origin", "https://github.com/dono/jogo.git");
+    writeFileSync(join(folder, ".gitignore"), "dist\n");
+    writeFileSync(
+      join(folder, "package.json"),
+      JSON.stringify({ name: "jogo", version: "0.3.0", dependencies: { "electron-updater": "1.0.0" } }),
+    );
+    writeFileSync(join(folder, "electron-builder.yml"), "publish:\n  provider: github\n  owner: dono\n  repo: jogo\n");
+    const build = () => {
+      mkdirSync(join(folder, "dist"), { recursive: true });
+      writeFileSync(join(folder, "dist", "Jogo-0.3.0.exe"), "instalador");
+      const sha = createHash("sha512").update("instalador").digest("base64");
+      writeFileSync(
+        join(folder, "dist", "latest.yml"),
+        `version: 0.3.0\nfiles:\n  - url: Jogo-0.3.0.exe\n    sha512: ${sha}\n`,
+      );
+    };
+    const releases: Array<{ tag_name: string; draft: boolean; assets: Array<{ name: string; size: number }> }> = [];
+    let online = false;
+    const publishPrompts: string[] = [];
+    const liveExecutor = new OpenBotLiveStageExecutor({
+      getProviderStatuses: () =>
+        (["codex", "claude", "antigravity"] as const).map((id) => ({
+          id,
+          displayName: id,
+          state: "available",
+          version: null,
+          message: null,
+        })),
+      runIsolatedProviderTurn: async ({ role, prompt }) => {
+        if (prompt.includes("publicar as atualizações no GitHub")) {
+          publishPrompts.push(prompt);
+          if (prompt.includes("ainda não foi gerado")) build();
+          git("add", "-A");
+          git("commit", "--allow-empty", "-m", "Etapa");
+          git("push", "origin", "main");
+          return { agentId: role, replyText: "Enviado." };
+        }
+        if (role === "plan")
+          return {
+            agentId: role,
+            replyText: "Plano\nETAPAS DO PROJETO\n1. [AGORA] Base — entrega\n2. [DEPOIS] Vida — entrega",
+          };
+        return { agentId: role, replyText: "Veredicto: Aprovado. Feito." };
+      },
+    });
+    const service = new JobService({
+      dbPath: env.dbPath,
+      liveExecutor,
+      releaseGh: async (args) => {
+        const [command, action = "", tag = ""] = args;
+        if (command === "api")
+          return {
+            code: 0,
+            stderr: "",
+            stdout: JSON.stringify(
+              action.includes("/releases") ? releases : { private: false, default_branch: "main" },
+            ),
+          };
+        if (!online) return { code: 1, stdout: "", stderr: "sem internet" };
+        if (action === "create") releases.push({ tag_name: tag, draft: true, assets: [] });
+        const release = releases.find((entry) => entry.tag_name === tag);
+        if (action === "upload" && release)
+          release.assets = args
+            .slice(3, args.indexOf("--repo"))
+            .map((path) => ({ name: basename(path), size: statSync(path).size }));
+        if (args.includes("--draft=false") && release) release.draft = false;
+        return { code: 0, stdout: "", stderr: "" };
+      },
+    });
+    try {
+      const jobId = service.createJob({ executionMode: "openbot_live" }).job.id;
+      await service.setJobFolder({ jobId, folderPath: folder });
+      service.setJobGitHubRepo({ jobId, repoFullName: "dono/jogo", repoPrivate: false });
+      await service.confirmJobStart({ jobId, taskDescription: "Jogo em etapas" });
+      await service.waitForIdle(jobId);
+      service.approveJobPlan({ jobId });
+      await service.waitForIdle(jobId);
+      expect(phoneControls(service.getJob(jobId)).approval?.choices[0]?.warning).toContain("versão nova do aplicativo");
+
+      service.decideApproval({ jobId, approved: true });
+      await service.waitForIdle(jobId);
+      expect(publishPrompts).toHaveLength(2);
+      expect(publishPrompts[0]).toContain("não crie a release nem a tag");
+      expect(publishPrompts[1]).toContain("ainda não foi gerado");
+      const missed = service.getJob(jobId);
+      expect(missed.job).toMatchObject({ githubPublishStatus: "published", projectStage: { number: 2, total: 2 } });
+      expect(appReleaseFailed(missed)).toBe(true);
+      expect(missed.timeline.findLast((event) => event.metadata.appRelease === "failed")?.body).toContain(
+        "sem internet",
+      );
+
+      online = true;
+      expect(service.retryTaskPublish(jobId).job.githubPublishStatus).toBe("publishing");
+      await service.waitForIdle(jobId);
+      const done = service.getJob(jobId);
+      expect(done.job).toMatchObject({ githubPublishStatus: "published", projectStage: { number: 2, total: 2 } });
+      expect(appReleaseFailed(done)).toBe(false);
+      expect(releases).toMatchObject([{ tag_name: "v0.3.0", draft: false }]);
+      expect(releases[0]?.assets.map((asset) => asset.name)).toEqual(["latest.yml", "Jogo-0.3.0.exe"]);
+      expect(() => service.retryTaskPublish(jobId)).toThrow("Não há publicação pendente");
     } finally {
       await service.dispose();
     }

@@ -1355,6 +1355,11 @@ export const JOB_DELIVERABLE_ACTIONS = [
 ] as const;
 export type JobDeliverableAction = (typeof JOB_DELIVERABLE_ACTIONS)[number];
 
+export function appReleaseFailed(detail: Pick<JobDetail, "timeline">): boolean {
+  const last = detail.timeline.findLast((event) => typeof event.metadata.appRelease === "string");
+  return last?.metadata.appRelease === "failed";
+}
+
 export interface JobDeliverableStatus {
   kind: JobDeliverableKind;
   name: string;
@@ -1366,6 +1371,7 @@ export interface JobDeliverableStatus {
   githubPagesUrl: string | null;
   canStartLocalDev: boolean;
   devCommandLabel: string | null;
+  publishesUpdates: boolean;
   summary: string;
 }
 

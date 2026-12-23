@@ -1,4 +1,4 @@
-import type { JobDetail } from "@openbot/contracts/ipc-jobs";
+import { appReleaseFailed, type JobDetail } from "@openbot/contracts/ipc-jobs";
 import { ArrowRight, CheckCircle2, ChevronDown, Circle, ListChecks, Loader2, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import type { JobWorkRunner } from "./JobOnboardingForm";
@@ -49,6 +49,8 @@ export function RoadmapCard({ detail, busy, onRun, onOpenJob, open, onOpenChange
     Boolean(current) && !active && (job.status === "approved" || job.status === "completed") && !detail.work?.flow;
   const publishing = job.githubPublishStatus === "publishing";
   const notSent = roadmap.activeJobId === job.id && job.status === "approved" && job.githubPublishStatus === "failed";
+  const versionMissing =
+    job.status === "approved" && job.githubPublishStatus === "published" && appReleaseFailed(detail);
   const sending = roadmap.activeJobId === job.id && job.status === "approved" && publishing;
   const title = !current
     ? `As ${total} etapas do projeto foram concluídas`
@@ -76,6 +78,12 @@ export function RoadmapCard({ detail, busy, onRun, onOpenJob, open, onOpenChange
                 Ela continua salva neste computador. A próxima etapa só começa depois do envio.
               </p>
             )}
+            {versionMissing && (
+              <p className="mt-1 text-xs leading-relaxed text-amber-200">
+                O código está no GitHub, mas a versão para o aplicativo se atualizar não foi publicada. O motivo está na
+                conversa.
+              </p>
+            )}
             {canContinue && (
               <p className="mt-1 text-xs leading-relaxed text-zinc-300">
                 O projeto ainda não terminou. Ao continuar, o planejador recebe o pedido original e prepara o plano
@@ -93,6 +101,17 @@ export function RoadmapCard({ detail, busy, onRun, onOpenJob, open, onOpenChange
           >
             <RefreshCw className="h-3.5 w-3.5" />
             Enviar de novo
+          </button>
+        )}
+        {versionMissing && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onRun((api) => api.retryTaskPublish?.(job.id) ?? Promise.resolve(null))}
+            className="inline-flex items-center gap-2 rounded-xl border border-white/[0.14] bg-[#1d1f24] px-4 py-2 text-xs font-semibold text-zinc-100 transition hover:bg-[#262930] disabled:opacity-50"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Publicar a versão
           </button>
         )}
         {canContinue && (

@@ -1691,6 +1691,12 @@ export function JobWorkspacePage({
                         : "Esta etapa vai ficar só neste computador. Escolha um repositório do GitHub acima para ter uma cópia segura dela."}
                     </p>
                   )}
+                  {canPublish && deliverable?.publishesUpdates && (
+                    <p className="mt-2 text-xs leading-relaxed text-zinc-300">
+                      Ao subir, a versão nova do {deliverable.name} também é publicada em {job.githubRepoFullName}. Quem
+                      já tem o aplicativo recebe a atualização ao abrir.
+                    </p>
+                  )}
 
                   <div className="mt-3 flex flex-wrap justify-end gap-2">
                     <button
