@@ -6,6 +6,11 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.107.4",
+    date: "23/12/2026",
+    items: ["O computador e o celular mostram a mesma porcentagem da rodada, sempre a real."],
+  },
+  {
     version: "0.107.3",
     date: "23/12/2026",
     items: [

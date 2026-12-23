@@ -33,17 +33,6 @@ function setup() {
     jobs.db.updateJob(job.id, { revisionRound, updatedAt: new Date().toISOString() });
   const upload = (githubPublishStatus: "publishing" | "published" | "failed") =>
     jobs.db.updateJob(job.id, { githubPublishStatus, updatedAt: new Date().toISOString() });
-  const ask = (createdAt: string) =>
-    jobs.db.appendTimelineEvent({
-      jobId: job.id,
-      kind: "user_message",
-      actor: "user",
-      stage: "gpt_plan",
-      title: "Pedido",
-      body: "Pedido",
-      metadata: {},
-      createdAt,
-    });
   const say = (kind: "stage_interrupted" | "agent_message", title: string, metadata: Record<string, string | object>) =>
     jobs.db.appendTimelineEvent({
       jobId: job.id,
@@ -61,7 +50,7 @@ function setup() {
       roleAssignments: { ...job.roleAssignments, implement },
       updatedAt: new Date().toISOString(),
     });
-  return { source, id: job.id, move, round, upload, ask, say, live };
+  return { source, id: job.id, move, round, upload, say, live };
 }
 
 describe("phone view", () => {
@@ -113,24 +102,23 @@ describe("phone view", () => {
       return whole()?.percent ?? 0;
     });
     expect(new Set(seen).size).toBe(12);
+    done = 3;
+    expect(whole()?.percent).toBe(seen[2]);
     expect(seen).toEqual([...seen].sort((a, b) => a - b));
     move("running", "antigravity_review");
     done = 0;
     expect(whole()?.percent).toBeGreaterThanOrEqual(seen.at(-1) ?? 0);
   });
 
-  it("starts the progress again when a new request begins in the same job", () => {
-    const { source, id, move, ask } = setup();
+  it("shows the progress of the current stage, even when the work goes back", () => {
+    const { source, id, move } = setup();
     const view = new JobPhoneView(source);
     const at = (stage: "gpt_plan" | "gpt_evaluate") => {
       move("running", stage);
       return view.job(id).view.whole?.percent ?? 0;
     };
-    ask("2026-12-22T10:00:00.000Z");
     const late = at("gpt_evaluate");
     expect(late).toBeGreaterThanOrEqual(60);
-    expect(at("gpt_plan")).toBe(late);
-    ask("2026-12-22T11:00:00.000Z");
     expect(at("gpt_plan")).toBeLessThan(late);
   });
 });

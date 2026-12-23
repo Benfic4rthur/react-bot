@@ -1891,7 +1891,6 @@ export function JobWorkspacePage({
                     }
                     flow={detail.work?.flow ?? null}
                     revisionRound={job.revisionRound}
-                    requestStartedAt={stageRuns.findLast((run) => run.stage === "gpt_plan")?.startedAt ?? null}
                     stageStartedAt={
                       job.status === "running"
                         ? (stageRuns.findLast((run) => run.status === "running")?.startedAt ?? null)
@@ -2519,10 +2518,8 @@ function AgentCrewStatus({
   liveActivity,
   flow = null,
   revisionRound,
-  requestStartedAt,
 }: {
   revisionRound: number;
-  requestStartedAt: string | null;
   flow?: NonNullable<JobDetail["work"]>["flow"];
   jobId: string;
   assignments: JobDetail["job"]["roleAssignments"];
@@ -2563,20 +2560,16 @@ function AgentCrewStatus({
       hint: fromTasks !== null ? `${doneTasks} de ${tasks?.length ?? 0} tarefas concluídas nesta etapa` : raw.hint,
     };
     const { round, percent, step, steps } = roundProgress(activeStage, revisionRound, stagePercent);
-    const key = `${jobId}:${requestStartedAt ?? ""}:${round}`;
     jobEstimate = {
       label: `Trabalho inteiro da rodada ${round}`,
-      percent: keepPeak(key, percent),
+      percent,
       note: `${round > 1 ? `Rodada ${round - 1} concluída · ` : ""}Passo ${step} de ${steps}`,
     };
     if (flow && flow.phases.length > 0) {
       const done = flow.phases.filter((phase) => phase.state === "done").length;
       jobEstimate = {
         label: "Trabalho inteiro",
-        percent: keepPeak(
-          `${key}:flow`,
-          Math.min(99, Math.round(((done + stagePercent / 100) / flow.phases.length) * 100)),
-        ),
+        percent: Math.min(99, Math.round(((done + stagePercent / 100) / flow.phases.length) * 100)),
         note: `Fase ${Math.min(flow.phases.length, done + 1)} de ${flow.phases.length}`,
       };
     }

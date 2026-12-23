@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.107.4] - 2026-12-23
+
+### Fixed
+
+- **Mesma porcentagem no computador e no celular:** a barra **Trabalho inteiro da rodada** guardava o valor mais alto que já tinha mostrado e não descia quando o agente refazia a lista de tarefas. Agora as duas telas mostram o andamento real.
+
 ## [0.107.3] - 2026-12-23
 
 ### Added

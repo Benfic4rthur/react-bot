@@ -215,10 +215,7 @@ export class JobPhoneView {
     return {
       stage,
       whole: {
-        percent: this.#peak(
-          `${job.id}:${phases.length > 0 ? "flow" : ""}:${requestStart(detail) ?? ""}:${round.round}`,
-          whole,
-        ),
+        percent: whole,
         note:
           phases.length > 0 ? `Fase ${Math.min(phases.length, done + 1)} de ${phases.length}` : `Rodada ${round.round}`,
       },
