@@ -28,7 +28,7 @@ export function RoadmapCard({ detail, busy, onRun, onOpenJob, open, onOpenChange
     return (
       <section
         aria-label="Etapas do projeto"
-        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-400/30 bg-[#17181c] p-4"
+        className="flex flex-col gap-3 rounded-2xl border border-sky-400/30 bg-[#17181c] p-4"
       >
         <h2 className="text-sm font-medium text-zinc-100">
           A etapa {number} de {total} já começou: {current.title}
@@ -37,7 +37,7 @@ export function RoadmapCard({ detail, busy, onRun, onOpenJob, open, onOpenChange
           type="button"
           disabled={busy}
           onClick={() => onOpenJob?.(roadmap.lastJobId)}
-          className="inline-flex items-center gap-2 rounded-xl bg-sky-400 px-4 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-sky-300 disabled:opacity-50"
+          className="self-end inline-flex items-center gap-2 rounded-xl bg-sky-400 px-4 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-sky-300 disabled:opacity-50"
         >
           <ArrowRight className="h-3.5 w-3.5" />
           Abrir a etapa {number}
@@ -67,8 +67,8 @@ export function RoadmapCard({ detail, busy, onRun, onOpenJob, open, onOpenChange
       aria-label="Etapas do projeto"
       className={`rounded-2xl border p-4 ${canContinue || notSent ? "border-amber-400/35 bg-[#1c1913]" : "border-white/[0.1] bg-[#17181c]"}`}
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+      <div className="flex flex-col gap-3">
+        <div className="flex min-w-0 items-start gap-2.5">
           <ListChecks className={`mt-0.5 h-4 w-4 shrink-0 ${canContinue ? "text-amber-300" : "text-sky-300"}`} />
           <div className="min-w-0">
             <h2 className="text-sm font-medium text-zinc-100">{title}</h2>
@@ -97,7 +97,7 @@ export function RoadmapCard({ detail, busy, onRun, onOpenJob, open, onOpenChange
             type="button"
             disabled={busy}
             onClick={() => onRun((api) => api.retryTaskPublish?.(job.id) ?? Promise.resolve(null))}
-            className="inline-flex items-center gap-2 rounded-xl bg-amber-300 px-4 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-amber-200 disabled:opacity-50"
+            className="inline-flex items-center gap-2 self-end rounded-xl bg-amber-300 px-4 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-amber-200 disabled:opacity-50"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             Enviar de novo
@@ -108,7 +108,7 @@ export function RoadmapCard({ detail, busy, onRun, onOpenJob, open, onOpenChange
             type="button"
             disabled={busy}
             onClick={() => onRun((api) => api.retryTaskPublish?.(job.id) ?? Promise.resolve(null))}
-            className="inline-flex items-center gap-2 rounded-xl border border-white/[0.14] bg-[#1d1f24] px-4 py-2 text-xs font-semibold text-zinc-100 transition hover:bg-[#262930] disabled:opacity-50"
+            className="inline-flex items-center gap-2 self-end rounded-xl border border-white/[0.14] bg-[#1d1f24] px-4 py-2 text-xs font-semibold text-zinc-100 transition hover:bg-[#262930] disabled:opacity-50"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             Publicar a versão
@@ -119,7 +119,7 @@ export function RoadmapCard({ detail, busy, onRun, onOpenJob, open, onOpenChange
             type="button"
             disabled={busy || publishing}
             onClick={() => onRun((api) => api.continueRoadmap?.(job.id) ?? Promise.resolve(null))}
-            className="inline-flex items-center gap-2 rounded-xl bg-amber-300 px-4 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-amber-200 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex items-center gap-2 self-end rounded-xl bg-amber-300 px-4 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-amber-200 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {publishing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowRight className="h-3.5 w-3.5" />}
             {publishing ? "Aguardando o envio ao GitHub" : `Continuar para a etapa ${number}`}

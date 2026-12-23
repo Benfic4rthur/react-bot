@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.108.1] - 2026-12-23
+
+### Fixed
+
+- **Texto espremido nos avisos:** nos cartões com botões, o texto agora usa a largura toda e os botões ficam embaixo dele. Vale para o plano pronto, as etapas do projeto, o trabalho pausado, o início do trabalho, o onboarding e as configurações.
+
 ## [0.108.0] - 2026-12-23
 
 ### Added

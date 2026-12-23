@@ -599,7 +599,7 @@ export function WorkspaceHome({
 
             {recentJobs.length === 0 && archivedJobs.length === 0 ? (
               <section className="rounded-2xl border border-white/[0.08] bg-[#16171b] p-8">
-                <div className="flex flex-col items-start gap-6 md:flex-row md:items-center md:justify-between">
+                <div className="flex flex-col gap-5">
                   <div className="flex items-start gap-4">
                     <AgentAvatar agent="tunabot" size={56} className="shadow-lg" />
                     <div>
@@ -615,7 +615,7 @@ export function WorkspaceHome({
                     </div>
                   </div>
 
-                  <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+                  <div className="flex flex-wrap justify-end gap-2.5">
                     <button
                       type="button"
                       onClick={() => onCreateJob(selectedProject?.id)}

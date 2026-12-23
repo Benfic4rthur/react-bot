@@ -231,7 +231,7 @@ export function ProvidersPanel({
             />
             {onToggleAutoEscalateReviewEffort && (
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-[#121316] px-4 py-3">
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 grow basis-72">
                   <div className="text-xs font-medium text-zinc-200">Escalonamento automático de esforço</div>
                   <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-400">
                     Vale para a revisão e para a implementação. Quando pede correções, a avaliação pode subir 1 nível de
@@ -717,7 +717,7 @@ export function ProvidersPanel({
               </div>
             </div>
 
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-[#111214] px-4 py-3">
+            <div className="mt-4 flex flex-col gap-3 rounded-xl border border-white/[0.07] bg-[#111214] px-4 py-3">
               <div className="flex items-center gap-2.5">
                 {soundPref.enabled ? (
                   <Bell className="h-4 w-4 text-teal-300" />
@@ -733,7 +733,7 @@ export function ProvidersPanel({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => updateApprovalSoundPreference({ enabled: !soundPref.enabled })}
@@ -915,7 +915,7 @@ export function ProvidersPanel({
             )}
 
             {githubStatus.state === "pending" && githubStatus.userCode && (
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/[0.06] px-4 py-3">
+              <div className="mt-4 flex flex-col gap-3 rounded-xl border border-amber-500/30 bg-amber-500/[0.06] px-4 py-3">
                 <div>
                   <div className="text-xs font-medium text-amber-100">
                     Digite este código no GitHub para concluir o login:
@@ -924,7 +924,7 @@ export function ProvidersPanel({
                     {githubStatus.userCode}
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => copyUserCode(githubStatus.userCode ?? "")}
@@ -1005,7 +1005,7 @@ export function ProvidersPanel({
               )
             }
           >
-            <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-col gap-3">
               <div>
                 <p className="text-xs leading-relaxed text-zinc-400">
                   {updateState?.phase === "ready-to-install"
@@ -1036,7 +1036,7 @@ export function ProvidersPanel({
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap justify-end gap-2">
                 {(updateState?.phase === "available" || updateState?.phase === "ready-to-install") &&
                   onInstallUpdate && (
                     <button

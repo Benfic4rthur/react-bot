@@ -386,7 +386,7 @@ export function JobOnboardingForm({
 
       <div className="border-t border-white/[0.07] pt-3">{agentConfig}</div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.07] pt-4">
+      <div className="flex flex-col gap-3 border-t border-white/[0.07] pt-4">
         <p className="text-xs text-zinc-400">
           {canStart
             ? "Tudo pronto. O estudo pode ser pausado e retomado."
@@ -398,7 +398,7 @@ export function JobOnboardingForm({
           type="button"
           disabled={!canStart}
           onClick={start}
-          className="inline-flex items-center gap-2 rounded-xl bg-[#f3f4f6] px-4 py-2 text-xs font-semibold text-[#111214] transition hover:bg-white disabled:cursor-not-allowed disabled:bg-white/[0.08] disabled:text-zinc-500"
+          className="self-end inline-flex items-center gap-2 rounded-xl bg-[#f3f4f6] px-4 py-2 text-xs font-semibold text-[#111214] transition hover:bg-white disabled:cursor-not-allowed disabled:bg-white/[0.08] disabled:text-zinc-500"
         >
           <Compass className="h-3.5 w-3.5" />
           Iniciar Onboarding

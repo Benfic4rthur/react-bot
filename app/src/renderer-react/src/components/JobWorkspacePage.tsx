@@ -1358,7 +1358,7 @@ export function JobWorkspacePage({
                         <div className="border-t border-white/[0.07] pt-3">{agentConfigPanel}</div>
 
                         {!isMaintenanceDraft && unavailableRoles.length > 0 && (
-                          <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-rose-500/35 bg-rose-950/30 p-3.5 text-xs text-rose-200">
+                          <div className="flex flex-col gap-3 rounded-xl border border-rose-500/35 bg-rose-950/30 p-3.5 text-xs text-rose-200">
                             <div className="flex items-start gap-2">
                               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" />
                               <div>
@@ -1377,7 +1377,7 @@ export function JobWorkspacePage({
                             <button
                               type="button"
                               onClick={onOpenProviders}
-                              className="rounded-lg border border-rose-400/35 bg-rose-500/15 px-3 py-1.5 text-xs font-medium text-rose-100 hover:bg-rose-500/25"
+                              className="self-end rounded-lg border border-rose-400/35 bg-rose-500/15 px-3 py-1.5 text-xs font-medium text-rose-100 hover:bg-rose-500/25"
                             >
                               Resolver provedores
                             </button>
@@ -1385,7 +1385,7 @@ export function JobWorkspacePage({
                         )}
                       </div>
 
-                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.07] pt-4">
+                      <div className="mt-4 flex flex-col gap-3 border-t border-white/[0.07] pt-4">
                         <p className="text-xs text-zinc-400">
                           {!isMaintenanceDraft && unavailableRoles.length > 0
                             ? "Troque o provedor indisponível ou conecte a conta para liberar o início."
@@ -1403,7 +1403,7 @@ export function JobWorkspacePage({
                           type="button"
                           disabled={!canConfirm}
                           onClick={handleConfirmStart}
-                          className="inline-flex items-center gap-2 rounded-xl bg-[#f3f4f6] px-4 py-2 text-xs font-semibold text-[#111214] transition hover:bg-white disabled:cursor-not-allowed disabled:bg-white/[0.08] disabled:text-zinc-500"
+                          className="self-end inline-flex items-center gap-2 rounded-xl bg-[#f3f4f6] px-4 py-2 text-xs font-semibold text-[#111214] transition hover:bg-white disabled:cursor-not-allowed disabled:bg-white/[0.08] disabled:text-zinc-500"
                         >
                           <Play className="h-3.5 w-3.5" />
                           {isMaintenanceDraft ? "Abrir projeto de manutenção" : "Confirmar tarefa e pasta para iniciar"}
@@ -1549,9 +1549,9 @@ export function JobWorkspacePage({
               {isAwaitingPlanApproval && (
                 <section
                   aria-label="Aprovação do plano"
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-400/30 bg-[#121922] p-4"
+                  className="flex flex-col gap-3 rounded-2xl border border-sky-400/30 bg-[#121922] p-4"
                 >
-                  <div className="min-w-0 flex-1">
+                  <div>
                     <h2 className="text-sm font-medium text-sky-200">Plano pronto para sua revisão</h2>
                     <p className="mt-1 text-xs leading-relaxed text-zinc-300">
                       Responda no campo abaixo para conversar, ajustar ou tirar dúvidas com {coordinatorLabel}. Nenhum
@@ -1559,7 +1559,7 @@ export function JobWorkspacePage({
                       <strong className="font-medium text-zinc-100">{implementerRuntime}</strong>.
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap justify-end gap-2">
                     <button
                       type="button"
                       onClick={onDismissPlan}
@@ -1583,7 +1583,7 @@ export function JobWorkspacePage({
               )}
 
               {isInterrupted && (
-                <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-orange-400/30 bg-[#1b1612] p-4">
+                <section className="flex flex-col gap-3 rounded-2xl border border-orange-400/30 bg-[#1b1612] p-4">
                   <div className="flex items-start gap-3">
                     <PauseCircle className="mt-0.5 h-5 w-5 shrink-0 text-orange-300" />
                     <div>
@@ -1608,7 +1608,7 @@ export function JobWorkspacePage({
                       )}
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap justify-end gap-2">
                     {detail.quotaWait && onCancelQuotaWait && (
                       <button
                         type="button"
