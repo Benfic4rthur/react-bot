@@ -81,7 +81,7 @@ import {
   splitJobMessageAttachments,
   workingRole,
 } from "@openbot/contracts/ipc-jobs";
-import { pendingIssues, pendingIssuesLabel } from "@openbot/contracts/job-view";
+import { pendingIssues, pendingIssuesLabel, promptNote } from "@openbot/contracts/job-view";
 import type { PhoneAgentQuota } from "@openbot/contracts/phone-link";
 import type { DynamicRecord } from "@openbot/contracts/runtime-values";
 import {
@@ -5437,7 +5437,7 @@ export class JobService {
       });
     }
     if (handoff.updates.length > 0) {
-      lines.push(`Últimas atualizações de ${previous}:`, ...handoff.updates.map((update) => `- ${update}`));
+      lines.push(`Últimas atualizações de ${previous}:`, ...handoff.updates.map((update) => `- ${promptNote(update)}`));
     }
     lines.push(handoff.tasks.length > 0 ? SAME_TASK_LIST_RULE : FRESH_TASK_LIST_RULE);
     return lines.join("\n");
@@ -5479,7 +5479,7 @@ export class JobService {
       });
     }
     if (saved && saved.updates.length > 0) {
-      lines.push("Últimas atualizações antes de parar:", ...saved.updates.map((update) => `- ${update}`));
+      lines.push("Últimas atualizações antes de parar:", ...saved.updates.map((update) => `- ${promptNote(update)}`));
     }
     lines.push(saved && saved.tasks.length > 0 ? SAME_TASK_LIST_RULE : FRESH_TASK_LIST_RULE);
     return lines.join("\n");

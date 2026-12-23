@@ -261,8 +261,21 @@ export function splitAtSentence(text: string, limit: number): { head: string; re
   return { head: text.slice(0, cut).trimEnd(), rest: text.slice(cut).trimStart() };
 }
 
+export function promptNote(text: string): string {
+  return splitAtSentence(text.replace(/\s+/gu, " ").trim(), 2_000).head;
+}
+
 export function plainMarkdownPreview(text: string): string {
   return visibleMarkdown(text)
+    .replace(/^[ \t]*\|?[ \t]*:?-{3,}:?[ \t]*(?:\|[ \t]*:?-{3,}:?[ \t]*)*\|?[ \t]*$/gmu, "")
+    .replace(
+      /^[ \t]*\|(.*)\|[ \t]*$/gmu,
+      (_row, cells: string) =>
+        `${cells
+          .split("|")
+          .map((cell) => cell.trim())
+          .join(": ")}.`,
+    )
     .replace(/\[([^\]]+)\]\([^)]+\)/gu, "$1")
     .replaceAll("**", "")
     .replaceAll("__", "")

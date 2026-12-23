@@ -80,7 +80,7 @@ const STOP_LIMIT_MS = 10_000;
 const STOP_CHECK_MS = 200;
 const LIVE_USAGE_INTERVAL_MS = 2_000;
 const LIVE_ACTIVITY_LIMIT = 6;
-const LIVE_ACTIVITY_MAX_CHARS = 2_000;
+const LIVE_ACTIVITY_MAX_CHARS = 20_000;
 const CHECKLIST_BREAK = /(?<![-*+•]|\d[.)])\s+(?:(?:[-*+•]|\d{1,2}[.)])\s+)?(?=\[(?:\s|x|X|~|-|em andamento)\]\s)/gu;
 const CHECKLIST_LINE = /^\s*(?:(?:[-*+•]|\d{1,2}[.)])\s+)?\[(\s|x|X|~|-|em andamento)\]\s+(.+)$/u;
 
@@ -269,7 +269,7 @@ function liveActionKind(activity: string | undefined, detail: string): JobLiveAc
 }
 
 function isPromptEcho(text: string, prompt: string): boolean {
-  const head = text.replace(/…$/u, "").trim().slice(0, 80);
+  const head = text.replace(/…$/u, "").replace(/\s+/gu, " ").trim().slice(0, 80);
   return head.length > 0 && prompt.replace(/\s+/gu, " ").includes(head);
 }
 
@@ -287,6 +287,10 @@ function compactActivityText(raw: string): string {
     .replace(/\s+/gu, " ")
     .trim();
   return splitAtSentence(cleaned, LIVE_ACTIVITY_MAX_CHARS).head;
+}
+
+function formattedActivityText(raw: string): string {
+  return splitAtSentence(raw.replace(/\n{3,}/gu, "\n\n").trim(), LIVE_ACTIVITY_MAX_CHARS).head;
 }
 
 function splitChecklist(raw: string): { note: string; tasks: JobLiveTask[] } {
@@ -328,11 +332,11 @@ export function extractLiveActivity(
   for (const message of visible) {
     const { note, tasks: listed } = splitChecklist(message.text);
     if (listed.length > 0) tasks = listed;
-    const line = compactActivityText(note);
+    const line = formattedActivityText(note);
     if (!line) continue;
     if (updates.at(-1) !== line) updates.push(line);
   }
-  const trimmedFallback = compactActivityText(splitChecklist(fallbackDetail).note);
+  const trimmedFallback = formattedActivityText(splitChecklist(fallbackDetail).note);
   const recent = updates.slice(-LIVE_ACTIVITY_LIMIT);
   const summary = recent.at(-1) ?? trimmedFallback;
   if (trimmedFallback && recent.length === 0) {

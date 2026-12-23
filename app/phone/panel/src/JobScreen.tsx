@@ -1,4 +1,4 @@
-import { splitAtSentence } from "@openbot/contracts/job-view";
+import { plainMarkdownPreview, splitAtSentence } from "@openbot/contracts/job-view";
 import type { PhoneJobCard, PhoneJobView, PhoneMessage } from "@openbot/contracts/phone-link";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Gauge } from "lucide-react";
 import { useState } from "react";
@@ -165,10 +165,10 @@ function Working({
 
 function Note({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
-  const { head, rest } = splitAtSentence(text, 260);
+  const { head, rest } = splitAtSentence(plainMarkdownPreview(text), 260);
   return (
     <div className="mt-3 rounded-2xl bg-black/25 px-4 py-3 text-sm leading-relaxed text-zinc-200">
-      <p className="break-words">{open ? text : head}</p>
+      {open || (!rest && text.includes("\n")) ? <MarkdownMessage text={text} /> : <p className="break-words">{head}</p>}
       {rest && (
         <button
           type="button"

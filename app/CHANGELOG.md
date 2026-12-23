@@ -11,6 +11,7 @@ All notable changes to OpenBot will be documented here. The project follows
 ### Fixed
 
 - **Texto espremido nos avisos:** nos cartões com botões, o texto agora usa a largura toda e os botões ficam embaixo dele. Vale para o plano pronto, as etapas do projeto, o trabalho pausado, o início do trabalho, o onboarding e as configurações.
+- **Texto do agente sem formatação:** ao abrir em "Ver mais", o recado do agente mostra títulos, listas e tabelas, inteiro, no computador e no celular.
 
 ## [0.108.0] - 2026-12-23
 

@@ -1,4 +1,5 @@
 import type { JobDetail, JobLiveActivity, JobStageId, JobTimelineEvent } from "@openbot/contracts/ipc-jobs";
+import { promptNote } from "@openbot/contracts/job-view";
 
 const ANSWER_EXCERPT = 600;
 const PLAN_EXCERPT = 6_000;
@@ -61,7 +62,9 @@ function activityLines(activity: JobLiveActivity | null | undefined): string[] {
     activity.tasks?.length
       ? `Lista de tarefas dele:\n${activity.tasks.map((task) => `${mark[task.status]} ${task.text}`).join("\n")}`
       : "",
-    activity.updates.length ? `O que ele contou, do mais antigo ao mais novo:\n- ${activity.updates.join("\n- ")}` : "",
+    activity.updates.length
+      ? `O que ele contou, do mais antigo ao mais novo:\n- ${activity.updates.map(promptNote).join("\n- ")}`
+      : "",
     activity.summary ? `Última mensagem dele: ${activity.summary}` : "",
   ].filter(Boolean);
 }

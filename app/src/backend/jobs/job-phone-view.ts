@@ -18,9 +18,9 @@ import {
   PIPELINE_STAGES,
   pendingIssues,
   pendingIssuesLabel,
-  plainMarkdownPreview,
   roundProgress,
   splitAtSentence,
+  visibleMarkdown,
 } from "@openbot/contracts/job-view";
 import type {
   PhoneAgentQuota,
@@ -137,7 +137,7 @@ export class JobPhoneView {
         action: running && liveActivity?.current ? ACTIONS[liveActivity.current.kind] : null,
         summary:
           running && liveActivity?.summary
-            ? splitAtSentence(plainMarkdownPreview(liveActivity.summary), 2_000).head
+            ? splitAtSentence(visibleMarkdown(liveActivity.summary).trim(), 6_000).head
             : null,
         waitingFor: detail.quotaWait
           ? "A franquia acabou. Ele volta sozinho quando ela renovar."

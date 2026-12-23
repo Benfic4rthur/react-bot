@@ -28,6 +28,7 @@ import {
   plainMarkdownPreview,
   roundProgress,
   splitAtSentence,
+  visibleMarkdown,
 } from "@openbot/contracts/job-view";
 import {
   AlertTriangle,
@@ -2391,9 +2392,9 @@ export function JobWorkspacePage({
                               {review.verdict === "approved" ? "APROVADA" : "AJUSTES"}
                             </span>
                           </div>
-                          <p className="mt-1 break-words text-[11px] text-zinc-400">
-                            <WholeText text={plainMarkdownPreview(review.summary)} />
-                          </p>
+                          <div className="mt-1 break-words text-[11px] text-zinc-400">
+                            <FormattedText text={review.summary} />
+                          </div>
                         </li>
                       ))}
                     </ul>
@@ -2635,12 +2636,12 @@ function AgentCrewStatus({
       )}
       {working && liveActivity?.summary && (
         <div className="mt-2 border-t border-blue-400/15 pt-2">
-          <div className="flex items-start justify-between gap-2">
-            <p className="min-w-0 flex-1 break-words text-[11px] leading-relaxed text-blue-100/90">
-              <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-emerald-400 align-middle" />
-              <WholeText text={plainMarkdownPreview(liveActivity.summary)} />
-            </p>
+          <div className="flex items-center gap-1.5">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
             <LiveActivityAge updatedAt={liveActivity.updatedAt} />
+          </div>
+          <div className="mt-1 break-words text-[11px] leading-relaxed text-blue-100/90">
+            <FormattedText text={liveActivity.summary} />
           </div>
           {previousUpdates.length > 0 && (
             <div className="mt-1.5">
@@ -2657,7 +2658,7 @@ function AgentCrewStatus({
                 <ul className="mt-1.5 space-y-1 border-l border-blue-400/20 pl-2.5 text-[11px] text-zinc-300/85">
                   {previousUpdates.map((item) => (
                     <li key={item} className="break-words leading-snug">
-                      <WholeText text={plainMarkdownPreview(item)} />
+                      <FormattedText text={item} />
                     </li>
                   ))}
                 </ul>
@@ -2667,6 +2668,34 @@ function AgentCrewStatus({
         </div>
       )}
     </div>
+  );
+}
+
+function FormattedText({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const shown = visibleMarkdown(text).trim();
+  const { head, rest } = splitAtSentence(plainMarkdownPreview(text), 280);
+  const whole = open || (!rest && shown.includes("\n"));
+  return (
+    <>
+      {whole ? (
+        <div className="[&>div]:text-xs [&>div]:leading-relaxed">
+          <MarkdownMessage text={shown} />
+        </div>
+      ) : (
+        head
+      )}{" "}
+      {rest && (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className={`whitespace-nowrap font-sans font-medium text-blue-300 transition hover:text-blue-200 ${open ? "mt-2 block" : ""}`}
+        >
+          {open ? "Ver menos" : "Ver mais"}
+        </button>
+      )}
+    </>
   );
 }
 

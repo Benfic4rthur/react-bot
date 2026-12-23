@@ -8,7 +8,10 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
     version: "0.108.1",
     date: "23/12/2026",
-    items: ["Nos cartões com botões, o texto usa a largura toda e os botões ficam embaixo."],
+    items: [
+      "Nos cartões com botões, o texto usa a largura toda e os botões ficam embaixo.",
+      "O recado do agente, ao abrir em Ver mais, aparece inteiro e com títulos, listas e tabelas.",
+    ],
   },
   {
     version: "0.108.0",

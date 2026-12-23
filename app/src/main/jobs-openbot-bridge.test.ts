@@ -11,6 +11,7 @@ import {
   isAvatarSeed,
   type QueueSnapshot,
 } from "@openbot/contracts/ipc";
+import { plainMarkdownPreview } from "@openbot/contracts/job-view";
 import type { CauseCode } from "@openbot/telemetry";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
@@ -447,8 +448,11 @@ describe("extractLiveActivity", () => {
     expect(extractLiveActivity([said("1", long)], new Set(), "").summary).toBe(long);
     const mixed = `Os mares funcionam.\n\nTarefas:\n1. [x] Mares\n2. [ ] Gelo\n\nAgora vou ao gelo.`;
     expect(extractLiveActivity([said("1", mixed)], new Set(), "").summary).toBe(
-      "Os mares funcionam. Agora vou ao gelo.",
+      "Os mares funcionam.\n\nAgora vou ao gelo.",
     );
+    const formatted = "## Plano\n\n| Recurso | Ganho |\n|---|---|\n| Mapa | Busca |\n\n- Tempo\n- Mundos";
+    expect(extractLiveActivity([said("1", formatted)], new Set(), "").summary).toBe(formatted);
+    expect(plainMarkdownPreview(formatted)).toBe("Plano Recurso: Ganho. Mapa: Busca. Tempo Mundos");
   });
 });
 
