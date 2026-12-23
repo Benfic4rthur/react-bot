@@ -11,6 +11,7 @@ All notable changes to OpenBot will be documented here. The project follows
 ### Added
 
 - **O que ficou pendente:** quando as rodadas automáticas acabam e sobra problema, a tela de aprovação avisa e lista o que faltou, em vez de dizer que a revisão foi aprovada. O celular e a bandeja também avisam. **Solicitar ajustes** começa mais uma rodada e já leva essa lista para quem implementa.
+- **Tempo de cada etapa:** a resposta de cada agente mostra quanto tempo ele levou, junto dos tokens e da franquia. As pausas não contam, e as respostas antigas também mostram.
 
 ## [0.107.2] - 2026-12-23
 

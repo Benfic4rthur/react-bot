@@ -11,6 +11,7 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
     items: [
       "Quando as rodadas acabam e sobra problema, a tela de aprovação avisa e lista o que ficou pendente.",
       "Solicitar ajustes já leva essa lista para quem implementa.",
+      "Cada resposta mostra quanto tempo o agente levou, junto dos tokens.",
     ],
   },
   {

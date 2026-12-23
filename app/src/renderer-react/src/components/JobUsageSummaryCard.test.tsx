@@ -1,6 +1,7 @@
 import type { JobDetail } from "@openbot/contracts/ipc-jobs";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { usageForTimelineEvent, usageSummary } from "../lib/usage-format";
 import { JobUsageSummaryCard } from "./JobUsageSummaryCard";
 
 afterEach(() => {
@@ -193,5 +194,52 @@ describe("JobUsageSummaryCard", () => {
     expect(section).toHaveTextContent("GPT (Codex)");
     expect(section).toHaveTextContent("200 mil tokens");
     expect(section).toHaveTextContent("~7% da franquia de 5h");
+  });
+});
+
+describe("tempo de cada etapa", () => {
+  it("soma os trechos da mesma rodada sem contar a pausa", () => {
+    const detail = makeFinishedDetail();
+    const run = detail.stageRuns[0];
+    if (!run) throw new Error("Falta a etapa do teste.");
+    const part = (id: string, round: number, status: "completed" | "interrupted", from: string, to: string) => ({
+      ...run,
+      id,
+      stage: "claude_implement" as const,
+      round,
+      status,
+      startedAt: `2026-12-19T${from}:00.000Z`,
+      completedAt: `2026-12-19T${to}:00.000Z`,
+    });
+    detail.stageRuns = [
+      part("r1", 1, "completed", "10:00", "11:00"),
+      part("r2a", 2, "interrupted", "12:00", "13:00"),
+      part("r2b", 2, "completed", "15:00", "15:08"),
+    ];
+    detail.stageUsage = ["r1", "r2b"].map((stageRunId) => ({
+      stageRunId,
+      providerId: "claude",
+      newTokens: 2_000,
+      cachedTokens: 0,
+      outputTokens: 0,
+      quota: null,
+    }));
+    detail.timeline = ["r1", "r2b"].map((stageRunId, seq) => ({
+      id: stageRunId,
+      jobId: "job_1",
+      seq,
+      kind: "stage_completed",
+      actor: "claude",
+      stage: "claude_implement",
+      title: "",
+      body: "",
+      metadata: { stageRunId },
+      createdAt: "2026-12-19T16:00:00.000Z",
+    }));
+    const shown = [0, 1].map((index) => {
+      const usage = usageForTimelineEvent(detail, index);
+      return usage && usageSummary(usage);
+    });
+    expect(shown).toEqual(["Levou 1h 00min · 2 mil tokens", "Levou 1h 08min · 2 mil tokens"]);
   });
 });

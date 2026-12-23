@@ -3,6 +3,7 @@ import { addTurnUsage, type JobDetail, type JobQuotaSpend, type JobTurnUsage } f
 
 export interface ShownUsage extends JobTurnUsage {
   durationMs?: number;
+  stageMs?: number;
 }
 
 const NUMBER = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
@@ -36,6 +37,7 @@ export function formatDuration(ms: number): string {
 export function usageSummary(usage: ShownUsage): string {
   const parts = [formatTokens(usage.newTokens + usage.outputTokens)];
   if (usage.durationMs !== undefined) parts.unshift(`Pedido: ${formatDuration(usage.durationMs)}`);
+  if (usage.stageMs !== undefined) parts.unshift(`Levou ${formatDuration(usage.stageMs)}`);
   for (const spend of usage.quota ?? [])
     parts.push(`${formatPercent(spend.percent)} ${quotaWindowName(spend.windowMinutes)}`);
   return parts.join(" · ");
@@ -44,6 +46,7 @@ export function usageSummary(usage: ShownUsage): string {
 export function usageDetails(usage: ShownUsage): string {
   const lines = [
     ...(usage.durationMs !== undefined ? ["Total do pedido, somando todas as etapas."] : []),
+    ...(usage.stageMs !== undefined ? ["Tempo de trabalho desta etapa, sem contar as pausas."] : []),
     `Entrada nova: ${formatTokens(usage.newTokens)}`,
     `Resposta: ${formatTokens(usage.outputTokens)}`,
     `Lidos do cache: ${formatTokens(usage.cachedTokens)} (pesam bem menos na franquia)`,
@@ -69,7 +72,7 @@ export function usageForTimelineEvent(detail: JobDetail, index: number): ShownUs
     event.kind === "review_report" ||
     (event.kind === "decision" && event.stage === "gpt_evaluate")
   ) {
-    return typeof runId === "string" ? (byRun.get(runId) ?? null) : null;
+    return stageUsage(detail, runId, byRun);
   }
   if (event.kind === "agent_message" || event.kind === "system_notice") {
     if (detail.job.status !== "running" && isLastReplyOfRequest(timeline, index)) {
@@ -81,12 +84,32 @@ export function usageForTimelineEvent(detail: JobDetail, index: number): ShownUs
       if (!previous || previous.kind === "user_message") return null;
       if (previous.kind !== "stage_completed") continue;
       const previousRun = previous.metadata.stageRunId;
-      return typeof previousRun === "string" ? (byRun.get(previousRun) ?? null) : null;
+      return stageUsage(detail, previousRun, byRun);
     }
     return null;
   }
   if (event.kind === "approval_request") return requestTotal(detail, event.createdAt, byRun);
   return null;
+}
+
+function stageUsage(
+  { stageRuns }: JobDetail,
+  runId: JobDetail["timeline"][number]["metadata"][string],
+  byRun: ReadonlyMap<string, JobTurnUsage>,
+): ShownUsage | null {
+  const usage = typeof runId === "string" ? byRun.get(runId) : undefined;
+  if (!usage) return null;
+  const last = stageRuns.findIndex((run) => run.id === runId);
+  const run = stageRuns[last];
+  if (!run?.completedAt) return usage;
+  let stageMs = 0;
+  for (let index = last; index >= 0; index -= 1) {
+    const part = stageRuns[index];
+    if (!part?.completedAt || part.stage !== run.stage || part.round !== run.round) break;
+    if (index !== last && part.status === "completed") break;
+    stageMs += Math.max(0, Date.parse(part.completedAt) - Date.parse(part.startedAt));
+  }
+  return { ...usage, stageMs };
 }
 
 function isLastReplyOfRequest(timeline: JobDetail["timeline"], index: number): boolean {
