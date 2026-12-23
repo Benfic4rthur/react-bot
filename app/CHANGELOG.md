@@ -6,6 +6,17 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.104.0] - 2026-12-22
+
+### Added
+
+- **Esforço dos agentes no celular:** a tela do trabalho mostra o esforço de cada agente e deixa mudar com um toque.
+- **Esforço com o trabalho rodando:** no computador e no celular, dá para mudar o esforço dos agentes que não estão trabalhando. O de quem está trabalhando fica travado até ele terminar.
+
+### Changed
+
+- **Aumento automático do revisor:** mudar o esforço à mão não desliga mais o aumento automático. Ele passa a contar a partir do esforço que você escolheu.
+
 ## [0.103.5] - 2026-12-22
 
 ### Fixed

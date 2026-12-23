@@ -1,5 +1,4 @@
 import { isAgentProvider } from "@openbot/contracts/agent-providers";
-import type { AgentReasoningEffort } from "@openbot/contracts/ipc";
 import {
   DEFAULT_JOB_REASONING_EFFORT,
   JOB_PROVIDER_DISPLAY_NAMES,
@@ -12,7 +11,7 @@ import {
   type JobWorkflowRole,
   pickLatestProviderModel,
 } from "@openbot/contracts/ipc-jobs";
-import { JOB_STATUS_LABELS, PIPELINE_STAGES } from "@openbot/contracts/job-view";
+import { effortLabel, JOB_STATUS_LABELS, PIPELINE_STAGES } from "@openbot/contracts/job-view";
 
 export const ROLE_META: ReadonlyArray<{
   role: JobWorkflowRole;
@@ -176,25 +175,6 @@ export function stageLabel(stage: JobStageId | "intake" | null): string {
   if (!stage) return "Alinhamento";
   if (stage === "intake") return "Alinhamento inicial";
   return PIPELINE_STAGES.find((entry) => entry.id === stage)?.title ?? stage;
-}
-
-export const DEFAULT_EFFORT_OPTIONS: readonly AgentReasoningEffort[] = ["low", "medium", "high", "xhigh", "max"];
-
-const EFFORT_LABELS: Record<AgentReasoningEffort, string> = {
-  none: "Nenhum",
-  minimal: "Mínimo",
-  low: "Baixo",
-  medium: "Médio",
-  high: "Alto",
-  xhigh: "Extra alto",
-  max: "Máximo",
-  ultra: "Ultra",
-  persistent: "Persistente",
-};
-
-export function effortLabel(effort: AgentReasoningEffort | null | undefined): string {
-  if (!effort) return "Padrão";
-  return EFFORT_LABELS[effort] ?? effort;
 }
 
 export function formatRoleRuntimeSummary(

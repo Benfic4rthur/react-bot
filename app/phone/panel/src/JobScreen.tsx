@@ -5,6 +5,7 @@ import { MarkdownMessage } from "../../../src/renderer-react/src/components/Mark
 import { QuotaChip } from "./AgentQuota";
 import { splitAgentNote } from "./agent-note";
 import { HeatChip, HotNotice, PowerNotice } from "./Computer";
+import { Efforts } from "./Efforts";
 import { JobBar } from "./JobBar";
 import type { LinkView, PhoneLink } from "./link";
 import type { Menu } from "./Menus";
@@ -80,6 +81,7 @@ export function JobScreen({
         <HotNotice view={view} onOpen={() => onMenu({ type: "computer" })} />
         {missing && <p className="py-16 text-center text-sm text-zinc-500">Este trabalho não existe mais.</p>}
         {job && (job.tone === "work" ? <Working job={job} note={note} tasks={tasks} /> : <Stopped job={job} />)}
+        {job && <Efforts job={job} onMenu={onMenu} />}
         {job && <Details job={job} />}
         {open?.messages && <Talk messages={open.messages} />}
         {!job && !missing && (view.status === "online" || view.status === "connecting") && (

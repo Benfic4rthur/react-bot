@@ -373,6 +373,14 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       await service.waitForIdle(jobId);
       service.approveJobPlan({ jobId });
       await expect.poll(() => service.getJob(jobId).job.currentStage).toBe("claude_implement");
+      const change = (role: "implement" | "review", patch: Partial<JobRoleModelConfig>) => {
+        const configs = cloneRoleModelConfigs(service.getJob(jobId).job.roleModelConfigs);
+        configs[role] = { ...configs[role], ...patch };
+        return service.setJobRoleModelConfigs({ jobId, roleModelConfigs: configs }).job.roleModelConfigs[role];
+      };
+      expect(change("review", { reasoningEffort: "xhigh" }).reasoningEffort).toBe("xhigh");
+      expect(() => change("implement", { reasoningEffort: "max" })).toThrow("está trabalhando agora");
+      expect(() => change("review", { model: "outro" })).toThrow("alterar o modelo");
       report(["Lendo o projeto"]);
       service.requestSafePause(jobId);
       report(["Lendo o projeto"]);
@@ -1960,7 +1968,7 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
         .timeline.find((evt) => evt.kind === "system_notice" && evt.metadata.reviewEffortEscalation);
       expect(disabledLog?.metadata.reviewEffortEscalation).toMatchObject({ applied: false, reason: "disabled" });
 
-      // 2. Habilitado + alteração manual na revisão tem prioridade
+      // 2. Habilitado: o aumento parte do esforço escolhido à mão
       reviewEfforts.length = 0;
       expect(service.setAutoEscalateReviewEffort(true)).toBe(true);
       const jobManual = service.createJob();
@@ -1973,23 +1981,22 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
 
       const manualModels = cloneRoleModelConfigs(service.getJob(jobManual.job.id).job.roleModelConfigs);
       manualModels.review = { model: null, reasoningEffort: "low" };
-      const updated = service.setJobRoleModelConfigs({ jobId: jobManual.job.id, roleModelConfigs: manualModels });
-      expect(updated.job.reviewEffortManualOverride).toBe(true);
+      service.setJobRoleModelConfigs({ jobId: jobManual.job.id, roleModelConfigs: manualModels });
 
       service.approveJobPlan({ jobId: jobManual.job.id });
       await service.waitForIdle(jobManual.job.id);
       expect(reviewEfforts).toEqual([
         { round: 1, effort: "low" },
-        { round: 2, effort: "low" },
+        { round: 2, effort: "medium" },
       ]);
       const manualLog = service
         .getJob(jobManual.job.id)
         .timeline.find((evt) => evt.kind === "system_notice" && evt.metadata.reviewEffortEscalation);
       expect(manualLog?.metadata.reviewEffortEscalation).toMatchObject({
-        applied: false,
-        reason: "manual_override",
+        applied: true,
+        reason: "escalated",
         previousEffort: "low",
-        nextEffort: "low",
+        nextEffort: "medium",
       });
     } finally {
       await service.dispose();

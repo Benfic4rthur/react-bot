@@ -9,6 +9,7 @@ import { Archive, ArchiveRestore, MessageSquareText, Pencil, Plus, Trash2 } from
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { QuotaSheet } from "./AgentQuota";
 import { ComputerSheet } from "./Computer";
+import { EffortSheet } from "./Efforts";
 import type { LinkView, PhoneLink } from "./link";
 import { Sheet, SheetRow } from "./Sheet";
 
@@ -17,7 +18,8 @@ export type Menu =
   | { type: "project"; project: PhoneProject; legacyJobId: string | null }
   | { type: "new"; project: PhoneProject | null }
   | { type: "computer" }
-  | { type: "quota"; jobId: string };
+  | { type: "quota"; jobId: string }
+  | { type: "effort"; jobId: string; role: string };
 
 export interface SheetTools {
   link: PhoneLink;
@@ -68,6 +70,7 @@ export function MenuSheet({
         <CommandsOff />
       </Sheet>
     );
+  if (menu.type === "effort") return <EffortSheet jobId={menu.jobId} role={menu.role} tools={tools} />;
   if (menu.type === "job") return <JobMenu job={menu.job} tools={tools} onOpen={onOpen} onDeleted={onDeleted} />;
   if (menu.type === "project")
     return <ProjectMenu project={menu.project} legacyJobId={menu.legacyJobId} tools={tools} onNew={onNew} />;

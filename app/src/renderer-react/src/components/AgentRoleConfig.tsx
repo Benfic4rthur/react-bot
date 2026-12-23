@@ -14,8 +14,9 @@ import {
   type JobWorkflowRole,
   pickLatestProviderModel,
 } from "@openbot/contracts/ipc-jobs";
+import { effortLabel, effortOptions } from "@openbot/contracts/job-view";
 import { AlertTriangle, BookmarkCheck, ChevronDown, RotateCcw } from "lucide-react";
-import { DEFAULT_EFFORT_OPTIONS, effortLabel, providerLabel, ROLE_META } from "../lib/stage-meta";
+import { providerLabel, ROLE_META } from "../lib/stage-meta";
 import { AgentAccessNote } from "./AgentAccessNote";
 import { AgentAvatar } from "./AgentAvatar";
 
@@ -27,6 +28,7 @@ interface AgentRoleConfigProps {
   modelConfigs?: JobRoleModelConfigs;
   providers: readonly JobProviderAvailability[];
   disabled?: boolean;
+  effortLocked?: ((role: JobWorkflowRole) => boolean) | undefined;
   compact?: boolean;
   layout?: "grid" | "stack";
   idPrefix?: string;
@@ -46,6 +48,7 @@ export function AgentRoleConfig({
   modelConfigs,
   providers,
   disabled = false,
+  effortLocked = () => disabled,
   compact = false,
   layout = "grid",
   idPrefix = "role-select",
@@ -180,7 +183,7 @@ export function AgentRoleConfig({
             ? models.find((entry) => entry.id === roleModel.model)
             : latestModel;
           const displayedEffort = roleModel.reasoningEffort ?? DEFAULT_JOB_REASONING_EFFORT;
-          const effortOptions = buildEffortOptions(activeModelOption, displayedEffort);
+          const efforts = effortOptions(activeModelOption?.supportedReasoningEfforts, displayedEffort);
 
           return (
             <div
@@ -255,11 +258,11 @@ export function AgentRoleConfig({
                       id={`${idPrefix}-${item.role}-effort`}
                       aria-label={`Esforço de ${item.title}`}
                       value={displayedEffort}
-                      disabled={disabled}
+                      disabled={effortLocked(item.role)}
                       onChange={(event) => updateEffort(item.role, event.target.value)}
                       className="h-8 w-full rounded-lg border border-white/[0.08] bg-[#16181d] px-2 text-[11px] text-zinc-200 focus:border-white/25 focus:outline-none disabled:opacity-60"
                     >
-                      {effortOptions.map((effort) => (
+                      {efforts.map((effort) => (
                         <option key={effort} value={effort} className="bg-[#16171a] text-zinc-100">
                           {effortLabel(effort)}
                         </option>
@@ -277,6 +280,7 @@ export function AgentRoleConfig({
                   primaryId={selectedId}
                   providerList={providerList}
                   disabled={disabled}
+                  effortDisabled={effortLocked(item.role)}
                   onChange={(patch) => updateFallback(item.role, patch)}
                 />
               )}
@@ -308,6 +312,7 @@ function FallbackSection({
   primaryId,
   providerList,
   disabled,
+  effortDisabled,
   onChange,
 }: {
   idPrefix: string;
@@ -316,6 +321,7 @@ function FallbackSection({
   primaryId: AgentProviderId;
   providerList: readonly JobProviderAvailability[];
   disabled: boolean;
+  effortDisabled: boolean;
   onChange: (patch: FallbackPatch) => void;
 }) {
   const fallbackId =
@@ -328,7 +334,7 @@ function FallbackSection({
   const extraModels = latestModel ? models.filter((entry) => entry.id !== latestModel.id) : models;
   const activeModel = config.fallbackModel ? models.find((entry) => entry.id === config.fallbackModel) : latestModel;
   const effort = config.fallbackReasoningEffort ?? DEFAULT_JOB_REASONING_EFFORT;
-  const efforts = buildEffortOptions(activeModel, effort);
+  const efforts = effortOptions(activeModel?.supportedReasoningEfforts, effort);
   const summary = fallbackId
     ? `${providerLabel(fallbackId)} · ${activeModel?.name ?? "modelo padrão"} · ${effortLabel(effort)}`
     : "Nenhuma";
@@ -393,7 +399,7 @@ function FallbackSection({
             <select
               aria-label={`Esforço da reserva de ${roleTitle}`}
               value={effort}
-              disabled={disabled}
+              disabled={effortDisabled}
               onChange={(event) => {
                 const raw = event.target.value;
                 onChange({ fallbackReasoningEffort: isReasoningEffort(raw) ? raw : null });
@@ -425,24 +431,10 @@ function buildModelOptions(
       id: selectedModelId,
       name: `${selectedModelId} (salvo)`,
       defaultReasoningEffort: "medium",
-      supportedReasoningEfforts: [...DEFAULT_EFFORT_OPTIONS],
+      supportedReasoningEfforts: [],
     });
   }
   return list;
-}
-
-function buildEffortOptions(
-  selectedModel: JobModelOption | undefined,
-  currentEffort: AgentReasoningEffort | null,
-): AgentReasoningEffort[] {
-  const base =
-    selectedModel && selectedModel.supportedReasoningEfforts.length > 0
-      ? [...selectedModel.supportedReasoningEfforts]
-      : [...DEFAULT_EFFORT_OPTIONS];
-  if (currentEffort && !base.includes(currentEffort)) {
-    base.push(currentEffort);
-  }
-  return base;
 }
 
 const ALLOWED_PROVIDER_IDS: readonly AgentProviderId[] = ["codex", "claude", "antigravity"];

@@ -1,5 +1,21 @@
-import type { JobDetail } from "@openbot/contracts/ipc-jobs";
-import type { PhoneApproval, PhoneJobControls, PhoneWorkAction, PhoneWriteMode } from "@openbot/contracts/phone-link";
+import {
+  cloneRoleModelConfigs,
+  DEFAULT_JOB_REASONING_EFFORT,
+  JOB_WORKFLOW_ROLES,
+  type JobDetail,
+  type JobWorkflowRole,
+  jobProviderDisplayName,
+  pickLatestProviderModel,
+  workingRole,
+} from "@openbot/contracts/ipc-jobs";
+import { effortLabel, effortOptions } from "@openbot/contracts/job-view";
+import type {
+  PhoneApproval,
+  PhoneJobControls,
+  PhoneRoleEffort,
+  PhoneWorkAction,
+  PhoneWriteMode,
+} from "@openbot/contracts/phone-link";
 import type { JobService } from "./job-service";
 
 const CHANGED = "Isto mudou depois que você abriu. Confira de novo antes de confirmar.";
@@ -26,6 +42,38 @@ export function phoneControls(detail: JobDetail): PhoneJobControls {
     nextStage: canContinue ? `Continuar para a etapa ${(roadmap.current ?? 0) + 1}` : null,
     sendAgain: job.status === "approved" && job.githubPublishStatus === "failed",
   };
+}
+
+const ROLE_NAMES: Readonly<Record<JobWorkflowRole, string>> = {
+  plan: "Coordenação",
+  implement: "Implementação",
+  review: "Revisão",
+  evaluate: "Avaliação",
+};
+
+function roleEffort({ job, providerStatus }: JobDetail, role: JobWorkflowRole) {
+  const providerId = job.roleAssignments[role];
+  const { model, reasoningEffort } = job.roleModelConfigs[role];
+  const models = providerStatus.find((entry) => entry.providerId === providerId)?.models ?? [];
+  const chosen = model ? models.find((entry) => entry.id === model) : pickLatestProviderModel(providerId, models);
+  const effort = reasoningEffort ?? DEFAULT_JOB_REASONING_EFFORT;
+  return { effort, options: effortOptions(chosen?.supportedReasoningEfforts, effort) };
+}
+
+export function phoneEfforts(detail: JobDetail): PhoneRoleEffort[] {
+  const { job } = detail;
+  const working = workingRole(job);
+  return JOB_WORKFLOW_ROLES.map((role) => {
+    const { effort, options } = roleEffort(detail, role);
+    return {
+      role,
+      label: ROLE_NAMES[role],
+      agent: jobProviderDisplayName(job.roleAssignments[role]),
+      effort,
+      options: options.map((id) => ({ id, label: effortLabel(id) })),
+      working: role === working,
+    };
+  });
 }
 
 function writeMode({ job }: JobDetail): PhoneWriteMode | null {
@@ -126,6 +174,15 @@ export async function runPhoneAction(jobs: JobService, action: PhoneWorkAction):
       if (action.mode === "adjust") jobs.decideApproval({ jobId, approved: false, note: action.text });
       else jobs.sendMessage({ jobId, text: action.text });
       return;
+    case "effort": {
+      const role = JOB_WORKFLOW_ROLES.find((entry) => entry === action.role);
+      const effort = role && roleEffort(detail, role).options.find((entry) => entry === action.effort);
+      if (!role || !effort) throw new Error(CHANGED);
+      const roleModelConfigs = cloneRoleModelConfigs(job.roleModelConfigs);
+      roleModelConfigs[role] = { ...roleModelConfigs[role], reasoningEffort: effort };
+      jobs.setJobRoleModelConfigs({ jobId, roleModelConfigs });
+      return;
+    }
     case "pause":
       jobs.requestSafePause(jobId);
       return;

@@ -27,7 +27,7 @@ import type {
   PhoneProject,
   PhoneTone,
 } from "@openbot/contracts/phone-link";
-import { phoneControls } from "./job-phone-actions";
+import { phoneControls, phoneEfforts } from "./job-phone-actions";
 
 const MAX_MESSAGES = 40;
 const MAX_MESSAGE_CHARS = 8_000;
@@ -121,6 +121,7 @@ export class JobPhoneView {
         ...this.#card(job, progress),
         archived: archivedAs(job, this.#source.archive()),
         controls: phoneControls(detail),
+        efforts: phoneEfforts(detail),
         agent: agentName(faceOf(job)),
         stageLabel: PIPELINE_STAGES[stageIndex]?.shortLabel ?? null,
         whole: progress?.whole ?? null,

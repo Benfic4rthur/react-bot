@@ -6,6 +6,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.104.0",
+    date: "22/12/2026",
+    items: [
+      "O celular mostra o esforço de cada agente e deixa mudar.",
+      "Com o trabalho rodando, só o esforço de quem está trabalhando fica travado.",
+      "Mudar o esforço à mão não desliga mais o aumento automático do revisor.",
+    ],
+  },
+  {
     version: "0.103.5",
     date: "22/12/2026",
     items: ["Retomar um trabalho não refaz mais uma etapa que já tinha terminado: segue para a próxima."],

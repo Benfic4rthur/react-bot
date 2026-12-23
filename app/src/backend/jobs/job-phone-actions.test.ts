@@ -5,7 +5,7 @@ import type { PhoneWorkAction } from "@openbot/contracts/phone-link";
 import { afterEach, describe, expect, it } from "vitest";
 import { readArchive } from "./job-archive";
 import { LocalSandboxStageExecutor } from "./job-executor";
-import { phoneControls, runPhoneAction } from "./job-phone-actions";
+import { phoneControls, phoneEfforts, runPhoneAction } from "./job-phone-actions";
 import { JobPhoneView } from "./job-phone-view";
 import { JobService } from "./job-service";
 
@@ -77,6 +77,28 @@ describe("phone commands", () => {
     const roadmap = { stages, current: 0, activeJobId: jobId, lastJobId: jobId };
     const choices = phoneControls({ ...detail, work: { ...detail.work, roadmap } }).approval?.choices;
     expect(choices).toMatchObject([{ publish: true, label: "Aprovar, subir no GitHub e ir para a etapa 2" }]);
+  });
+
+  it("changes the effort of idle agents and locks the one at work", async () => {
+    const { jobs, jobId, act } = await setup();
+    const shown = (role: string) => phoneEfforts(jobs.getJob(jobId)).find((entry) => entry.role === role);
+    expect(shown("review")).toMatchObject({ label: "Revisão", effort: "medium", working: false });
+    expect(shown("review")?.options).toContainEqual({ id: "high", label: "Alto" });
+    await act({ type: "effort", jobId, role: "review", effort: "high" });
+    expect(shown("review")?.effort).toBe("high");
+    await expect(act({ type: "effort", jobId, role: "review", effort: "gigante" })).rejects.toThrow("Isto mudou");
+    await expect(act({ type: "effort", jobId, role: "chefe", effort: "high" })).rejects.toThrow("Isto mudou");
+    jobs.db.updateJob(jobId, {
+      status: "running",
+      currentStage: "antigravity_review",
+      updatedAt: new Date().toISOString(),
+    });
+    expect(shown("review")?.working).toBe(true);
+    await expect(runPhoneAction(jobs, { type: "effort", jobId, role: "review", effort: "low" })).rejects.toThrow(
+      "está trabalhando agora",
+    );
+    await runPhoneAction(jobs, { type: "effort", jobId, role: "implement", effort: "high" });
+    expect([shown("review")?.effort, shown("implement")?.effort]).toEqual(["high", "high"]);
   });
 
   it("archives and restores for the computer and the phone", async () => {

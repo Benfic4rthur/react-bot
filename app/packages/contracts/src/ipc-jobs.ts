@@ -90,12 +90,7 @@ export function nextSupportedReasoningEffort(
   return null;
 }
 
-export type ReviewEffortEscalationReason =
-  | "escalated"
-  | "kept_trivial"
-  | "disabled"
-  | "manual_override"
-  | "at_max_effort";
+export type ReviewEffortEscalationReason = "escalated" | "kept_trivial" | "disabled" | "at_max_effort";
 
 export interface ReviewEffortEscalationRecord {
   shouldEscalate: boolean;
@@ -235,6 +230,10 @@ export const JOB_PROVIDER_DISPLAY_NAMES: Readonly<Partial<Record<AgentProviderId
 
 export function jobProviderDisplayName(providerId: AgentProviderId): string {
   return JOB_PROVIDER_DISPLAY_NAMES[providerId] ?? providerId;
+}
+
+export function workingRole(job: { status: JobStatus; currentStage: JobStageId | null }): JobWorkflowRole | null {
+  return job.status === "running" && job.currentStage ? roleForStage(job.currentStage) : null;
 }
 
 export function roleForStage(stage: JobStageId): JobWorkflowRole | null {

@@ -1,3 +1,4 @@
+import type { AgentReasoningEffort } from "./ipc-agent-identity";
 import type { JobAgentRole, JobDetail, JobRoleAssignments, JobStageId, JobStatus, JobWorkflowRole } from "./ipc-jobs";
 
 export interface StageDescriptor {
@@ -58,6 +59,33 @@ export const JOB_STATUS_LABELS: Readonly<Record<JobStatus, string>> = {
   failed: "Falhou · Retomar",
   cancelled: "Cancelado",
 };
+
+const DEFAULT_EFFORT_OPTIONS: readonly AgentReasoningEffort[] = ["low", "medium", "high", "xhigh", "max"];
+
+const EFFORT_LABELS: Record<AgentReasoningEffort, string> = {
+  none: "Nenhum",
+  minimal: "Mínimo",
+  low: "Baixo",
+  medium: "Médio",
+  high: "Alto",
+  xhigh: "Extra alto",
+  max: "Máximo",
+  ultra: "Ultra",
+  persistent: "Persistente",
+};
+
+export function effortLabel(effort: AgentReasoningEffort | null | undefined): string {
+  if (!effort) return "Padrão";
+  return EFFORT_LABELS[effort] ?? effort;
+}
+
+export function effortOptions(
+  supported: readonly AgentReasoningEffort[] | undefined,
+  current: AgentReasoningEffort,
+): AgentReasoningEffort[] {
+  const options = supported && supported.length > 0 ? [...supported] : [...DEFAULT_EFFORT_OPTIONS];
+  return options.includes(current) ? options : [...options, current];
+}
 
 export function actorForStage(stage: JobStageId | null, assignments: JobRoleAssignments): JobAgentRole {
   switch (stage) {

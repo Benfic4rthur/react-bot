@@ -17,7 +17,7 @@ import type {
   LaunchJobDeliverableResult,
   TunaBotUpdateState,
 } from "@openbot/contracts/ipc-jobs";
-import { type OpenJobLinkResult, splitJobMessageAttachments } from "@openbot/contracts/ipc-jobs";
+import { type OpenJobLinkResult, splitJobMessageAttachments, workingRole } from "@openbot/contracts/ipc-jobs";
 import {
   actorForStage,
   conversationText,
@@ -2161,11 +2161,16 @@ export function JobWorkspacePage({
                       <AgentRoleConfig
                         hideTitle
                         title="Agentes, modelo e esforço"
-                        subtitle="Troque a qualquer momento enquanto nenhuma etapa estiver rodando."
+                        subtitle={
+                          job.status === "running"
+                            ? "O esforço de quem está trabalhando fica travado. O dos outros pode mudar agora."
+                            : "Troque agentes, modelo e esforço enquanto nenhuma etapa estiver rodando."
+                        }
                         assignments={job.roleAssignments}
                         modelConfigs={job.roleModelConfigs}
                         providers={providerStatus}
                         disabled={busy || job.status === "running"}
+                        effortLocked={(role) => busy || workingRole(job) === role}
                         compact
                         layout="stack"
                         idPrefix="details-role-select"

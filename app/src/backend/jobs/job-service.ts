@@ -77,6 +77,7 @@ import {
   type SetProjectAgentConfigInput,
   type SetProjectGitHubRepoInput,
   splitJobMessageAttachments,
+  workingRole,
 } from "@openbot/contracts/ipc-jobs";
 import type { PhoneAgentQuota } from "@openbot/contracts/phone-link";
 import type { DynamicRecord } from "@openbot/contracts/runtime-values";
@@ -728,14 +729,12 @@ export class JobService {
         modelsUpdated = true;
       }
     }
-    const reviewProviderChanged = job.roleAssignments.review !== normalized.review;
     const now = this.#now();
 
     this.db.transaction(() => {
       this.db.updateJob(job.id, {
         roleAssignments: normalized,
         ...(modelsUpdated ? { roleModelConfigs: nextModels } : {}),
-        ...(job.confirmedAt !== null && reviewProviderChanged ? { reviewEffortManualOverride: true } : {}),
         updatedAt: now,
       });
       if (input.saveAsProjectDefault && job.projectId) {
@@ -759,22 +758,16 @@ export class JobService {
 
   setJobRoleModelConfigs(input: SetJobRoleModelConfigsInput): JobDetail {
     const job = this.#requireJob(input.jobId);
-    if (job.status === "running") {
-      throw new Error("Não é possível alterar modelo ou esforço enquanto uma etapa está em andamento.");
-    }
     const normalized = keepChosenEfforts(
       job.roleModelConfigs,
       normalizeRoleModelConfigs(input.roleModelConfigs, job.roleModelConfigs),
     );
-    const reviewConfigChanged =
-      job.roleModelConfigs.review.model !== normalized.review.model ||
-      job.roleModelConfigs.review.reasoningEffort !== normalized.review.reasoningEffort;
+    if (job.status === "running") requireIdleEffortsOnly(job, normalized);
     const now = this.#now();
 
     this.db.transaction(() => {
       this.db.updateJob(job.id, {
         roleModelConfigs: normalized,
-        ...(job.confirmedAt !== null && reviewConfigChanged ? { reviewEffortManualOverride: true } : {}),
         updatedAt: now,
       });
       if (input.saveAsProjectDefault && job.projectId) {
@@ -2624,26 +2617,27 @@ export class JobService {
             const nextRound = job.revisionRound + 1;
             const fixNote = result.correctionPrompt ?? result.summary;
             correctionNotes.push(fixNote);
+            const latest = this.db.getJobSummary(jobId) ?? job;
             const escalation = this.#resolveReviewEffortEscalation(
-              job,
+              latest,
               executor.getProviderAvailability(),
               nextRound,
               Boolean(result.escalateReviewEffort),
               result.escalationJustification ?? null,
             );
             const implementStep = this.#implementEffortStep(
-              job,
+              latest,
               executor.getProviderAvailability(),
               result.implementEffortReason?.trim() || null,
             );
             const nextRoleModelConfigs: JobRoleModelConfigs = {
-              ...cloneRoleModelConfigs(job.roleModelConfigs),
+              ...cloneRoleModelConfigs(latest.roleModelConfigs),
               ...(escalation.applied
                 ? {
                     review: raisedEffort(
-                      job.roleModelConfigs.review,
-                      job.roleAssignments.review,
-                      job.roleAssignments.review,
+                      latest.roleModelConfigs.review,
+                      latest.roleAssignments.review,
+                      latest.roleAssignments.review,
                       escalation.previousEffort,
                       escalation.nextEffort,
                     ),
@@ -5358,9 +5352,6 @@ export class JobService {
     if (!this.db.getAutoEscalateReviewEffort()) {
       return { ...base, applied: false, reason: "disabled", nextEffort: previousEffort };
     }
-    if (job.reviewEffortManualOverride) {
-      return { ...base, applied: false, reason: "manual_override", nextEffort: previousEffort };
-    }
     if (!shouldEscalate) {
       return { ...base, applied: false, reason: "kept_trivial", nextEffort: previousEffort };
     }
@@ -5372,6 +5363,27 @@ export class JobService {
   }
 }
 
+function requireIdleEffortsOnly(job: JobSummary, next: JobRoleModelConfigs): void {
+  const working = workingRole(job);
+  for (const role of JOB_WORKFLOW_ROLES) {
+    const before = job.roleModelConfigs[role];
+    const after = next[role];
+    if (
+      before.model !== after.model ||
+      (before.fallbackProviderId ?? null) !== (after.fallbackProviderId ?? null) ||
+      (before.fallbackModel ?? null) !== (after.fallbackModel ?? null)
+    )
+      throw new Error("Não é possível alterar o modelo enquanto uma etapa está em andamento.");
+    const sameEffort =
+      before.reasoningEffort === after.reasoningEffort &&
+      (before.fallbackReasoningEffort ?? null) === (after.fallbackReasoningEffort ?? null);
+    if (role === working && !sameEffort)
+      throw new Error(
+        `${jobProviderDisplayName(job.roleAssignments[role])} está trabalhando agora. O esforço dele só muda quando ele terminar.`,
+      );
+  }
+}
+
 function formatEscalationLogBody(record: ReviewEffortEscalationRecord, reviewerLabel: string): string {
   const modelSuffix = record.reviewerModel ? ` (${record.reviewerModel})` : "";
   const reasonLine = (() => {
@@ -5380,8 +5392,6 @@ function formatEscalationLogBody(record: ReviewEffortEscalationRecord, reviewerL
         return `Aumento automático de 1 nível aplicado apenas ao agente de revisão (${reviewerLabel}${modelSuffix}) para a rodada ${record.round}: ${record.previousEffort} → ${record.nextEffort}.`;
       case "disabled":
         return `Escalonamento automático desabilitado nas configurações; esforço de ${reviewerLabel}${modelSuffix} mantido em ${record.previousEffort}.`;
-      case "manual_override":
-        return `Alteração manual do usuário tem prioridade neste trabalho; esforço de ${reviewerLabel}${modelSuffix} mantido em ${record.previousEffort}.`;
       case "at_max_effort":
         return `O modelo atual de ${reviewerLabel}${modelSuffix} já está no nível máximo de esforço suportado (${record.previousEffort}).`;
       case "kept_trivial":

@@ -198,6 +198,7 @@ export type PhoneWorkAction =
   | { type: "start"; projectId: string; text: string }
   | { type: "rename"; jobId: string; title: string }
   | { type: PhoneJobAction; jobId: string }
+  | { type: "effort"; jobId: string; role: string; effort: string }
   | { type: "write"; jobId: string; mode: PhoneWriteMode; seen: string | null; text: string }
   | { type: "approve"; jobId: string; seen: string; publish: boolean };
 
@@ -224,6 +225,10 @@ export function readPhoneAction(value: unknown): PhoneAction | null {
   if (value.type === "rename") {
     const title = readText(value.title, PHONE_TITLE_LIMIT);
     return title ? { type: "rename", jobId, title } : null;
+  }
+  if (value.type === "effort") {
+    const { role, effort } = value;
+    return isShortText(role) && isShortText(effort) ? { type: "effort", jobId, role, effort } : null;
   }
   if (value.type === "approve")
     return isShortText(seen) && typeof publish === "boolean" ? { type: "approve", jobId, seen, publish } : null;
@@ -337,6 +342,15 @@ export interface PhoneJobStep {
   state: "done" | "now" | "next";
 }
 
+export interface PhoneRoleEffort {
+  role: string;
+  label: string;
+  agent: string;
+  effort: string;
+  options: { id: string; label: string }[];
+  working: boolean;
+}
+
 export interface PhoneJobView extends PhoneJobCard {
   agent: string | null;
   stageLabel: string | null;
@@ -353,6 +367,7 @@ export interface PhoneJobView extends PhoneJobCard {
   changedFiles: number;
   tests: { passed: number; failed: number };
   controls?: PhoneJobControls;
+  efforts?: PhoneRoleEffort[];
 }
 
 export interface PhoneMessage {
