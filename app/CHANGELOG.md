@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.103.5] - 2026-12-22
+
+### Fixed
+
+- **Retomar não refaz etapa pronta:** se a pausa acontecia logo depois de a implementação ou a revisão terminar, retomar repetia a etapa inteira e gastava franquia à toa. Agora o trabalho segue para a próxima etapa. Se você mandar um pedido novo durante a pausa, a etapa roda de novo para atender.
+
 ## [0.103.4] - 2026-12-22
 
 ### Fixed

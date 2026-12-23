@@ -161,8 +161,12 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
                 "Sem franquia disponível em Antigravity no momento.",
                 Date.now() + options.reserveBackIn,
               );
-            if (providerId === "antigravity" && options.reserveWorksFor)
-              await new Promise((done) => setTimeout(done, options.reserveWorksFor));
+            if (providerId === "antigravity" && options.reserveWorksFor) {
+              for (const updates of [["Li o projeto"], ["Li o projeto", "Editei a tela"]]) {
+                onActivity?.({ summary: "Trabalhando", updates, updatedAt: new Date().toISOString(), tasks: null });
+                await new Promise((done) => setTimeout(done, options.reserveWorksFor));
+              }
+            }
           }
           return { agentId: `${role}-${providerId}`, replyText: "Veredicto: Aprovado. Feito." };
         },
@@ -377,6 +381,52 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       report(["Lendo o projeto", "Li tudo, agora edito"]);
       await service.waitForIdle(jobId);
       expect(service.getJob(jobId).job.status).toBe("paused_interrupted");
+    } finally {
+      await service.dispose();
+    }
+  });
+
+  it("ao retomar segue para a revisão quando a implementação já tinha terminado", async () => {
+    const env = createTempWorkspace();
+    const roles: string[] = [];
+    let finish = () => {};
+    const liveExecutor = new OpenBotLiveStageExecutor({
+      getProviderStatuses: () =>
+        (["codex", "claude", "antigravity"] as const).map((id) => ({
+          id,
+          displayName: id,
+          state: "available",
+          version: null,
+          message: null,
+        })),
+      runIsolatedProviderTurn: async ({ role, signal }) => {
+        roles.push(role);
+        if (role === "plan") return { agentId: role, replyText: "Plano pronto" };
+        return await new Promise((done, stop) => {
+          finish = () => done({ agentId: role, replyText: "Tudo implementado" });
+          signal.addEventListener("abort", () => stop(new Error("aborted")), { once: true });
+        });
+      },
+    });
+    const service = new JobService({ dbPath: env.dbPath, liveExecutor });
+    try {
+      const jobId = service.createJob({ executionMode: "openbot_live" }).job.id;
+      await service.setJobFolder({ jobId, folderPath: env.glintFolder });
+      await service.confirmJobStart({ jobId, taskDescription: "Criar o aplicativo" });
+      await service.waitForIdle(jobId);
+      service.approveJobPlan({ jobId });
+      await expect.poll(() => roles.at(-1)).toBe("implement");
+      service.requestSafePause(jobId);
+      finish();
+      await service.waitForIdle(jobId);
+      expect(service.getJob(jobId).job).toMatchObject({
+        status: "paused_interrupted",
+        interruptedStage: "claude_implement",
+      });
+      service.resumeJob(jobId);
+      await expect.poll(() => roles.at(-1)).toBe("review");
+      expect(roles.filter((role) => role === "implement")).toHaveLength(1);
+      expect(service.getJob(jobId).job.currentStage).toBe("antigravity_review");
     } finally {
       await service.dispose();
     }

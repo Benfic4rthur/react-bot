@@ -1491,6 +1491,20 @@ export class JobService {
     return this.#resume(jobId, false);
   }
 
+  #stageToResume(job: JobSummary): JobStageId {
+    const stage = job.interruptedStage ?? job.currentStage ?? "gpt_plan";
+    const next =
+      stage === "claude_implement" ? "antigravity_review" : stage === "antigravity_review" ? "gpt_evaluate" : null;
+    if (!next || this.#work.getFlow(job.id)) return stage;
+    const last = this.db.listStageRuns(job.id).at(-1);
+    if (last?.stage !== stage || last.status !== "completed" || last.round !== job.revisionRound) return stage;
+    const finishedAt = last.completedAt ?? "";
+    const askedSince = this.db
+      .listTimelineEvents(job.id)
+      .some((event) => event.kind === "user_message" && event.createdAt > finishedAt);
+    return askedSince ? stage : next;
+  }
+
   #resume(jobId: string, automatic: boolean): JobDetail {
     const job = this.#requireJob(jobId);
     this.#exhaustedProviders.delete(jobId);
@@ -1500,7 +1514,7 @@ export class JobService {
     if (!job.projectPath || !job.confirmedAt) {
       throw new Error("O trabalho ainda não teve tarefa e pasta confirmadas.");
     }
-    const resumeStage: JobStageId = job.interruptedStage ?? job.currentStage ?? "gpt_plan";
+    const resumeStage = this.#stageToResume(job);
     if (resumeStage === "user_approval") {
       const now = this.#now();
       this.db.updateJob(job.id, {
