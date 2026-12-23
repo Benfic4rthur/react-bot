@@ -1,17 +1,17 @@
 import type { PhoneJobCard, PhoneJobView, PhoneMessage } from "@openbot/contracts/phone-link";
-import { Check, ChevronDown, ChevronLeft, Ellipsis } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis } from "lucide-react";
 import { useState } from "react";
 import { MarkdownMessage } from "../../../src/renderer-react/src/components/MarkdownMessage";
 import { QuotaChip } from "./AgentQuota";
 import { splitAgentNote } from "./agent-note";
 import { HeatChip, HotNotice, PowerNotice } from "./Computer";
-import { Efforts } from "./Efforts";
 import { JobBar } from "./JobBar";
 import type { LinkView, PhoneLink } from "./link";
 import type { Menu } from "./Menus";
 import { AwayNotice, agentColor, clock, duration, Face, JobFace, LinkState, Ring, TONES, useNow } from "./parts";
 
 const LONG_MESSAGE = 700;
+const NEXT_TASKS = 3;
 
 type TaskStatus = PhoneJobView["tasks"][number]["status"];
 
@@ -55,13 +55,11 @@ export function JobScreen({
         <button type="button" onClick={onBack} aria-label="Voltar" className="icon-btn text-zinc-200">
           <ChevronLeft className="h-7 w-7" strokeWidth={1.8} />
         </button>
-        <div className="min-w-0 flex-1 text-center">
-          <h1 className="truncate text-base font-semibold">{card?.title ?? "Trabalho"}</h1>
-          {view.status === "online" && card?.project ? (
-            <p className="truncate text-xs text-zinc-500">{card.project}</p>
-          ) : (
-            <LinkState status={view.status} />
-          )}
+        <div className="min-w-0 flex-1 pr-1">
+          <h1 className="line-clamp-2 break-words text-[15px] font-semibold leading-tight">
+            {card?.title ?? "Trabalho"}
+          </h1>
+          {view.status !== "online" && <LinkState status={view.status} />}
         </div>
         <QuotaChip view={view} job={card ?? null} onOpen={() => card && onMenu({ type: "quota", jobId: card.id })} />
         <HeatChip view={view} onOpen={() => onMenu({ type: "computer" })} />
@@ -81,8 +79,7 @@ export function JobScreen({
         <HotNotice view={view} onOpen={() => onMenu({ type: "computer" })} />
         {missing && <p className="py-16 text-center text-sm text-zinc-500">Este trabalho não existe mais.</p>}
         {job && (job.tone === "work" ? <Working job={job} note={note} tasks={tasks} /> : <Stopped job={job} />)}
-        {job && <Efforts job={job} onMenu={onMenu} />}
-        {job && <Details job={job} />}
+        {job && <Details job={job} onEffort={() => onMenu({ type: "effort", jobId: job.id })} />}
         {open?.messages && <Talk messages={open.messages} />}
         {!job && !missing && (view.status === "online" || view.status === "connecting") && (
           <div className="card h-80 animate-pulse" role="status" aria-label="Carregando trabalho" />
@@ -207,6 +204,10 @@ function Tasks({ tasks, color }: { tasks: PhoneJobView["tasks"]; color: string }
   });
   const done = items.filter((task) => task.status === "completed").length;
   const now = items[nowIndex];
+  const [open, setOpen] = useState(false);
+  const numbered = items.map((task, index) => ({ ...task, number: index + 1 }));
+  const next = numbered.filter((task) => task.status === "pending").slice(0, NEXT_TASKS);
+  const shown = open ? numbered : next;
   return (
     <section className="mt-5 rounded-2xl bg-black/25 px-4 py-4" aria-label="Tarefas desta etapa">
       <h2 className="flex items-baseline justify-between gap-3 text-[15px] font-semibold text-zinc-100">
@@ -223,15 +224,16 @@ function Tasks({ tasks, color }: { tasks: PhoneJobView["tasks"]; color: string }
           <span className="mt-0.5 block font-semibold text-zinc-50">{now.text}</span>
         </p>
       )}
-      <ol className="mt-4 space-y-3">
-        {items.map((task, index) => (
+      {!open && next.length > 0 && <h3 className="mt-4 text-[13px] text-zinc-400">Depois</h3>}
+      <ol className={open ? "mt-4 space-y-3" : "mt-2 space-y-3"}>
+        {shown.map((task) => (
           <li
             key={task.key}
             aria-current={task.status === "inProgress" ? "step" : undefined}
             className="flex gap-2.5 text-[15px] leading-snug"
           >
             <TaskMark status={task.status} color={color} />
-            <span className="w-5 shrink-0 text-right tabular-nums text-zinc-500">{index + 1}.</span>
+            <span className="w-5 shrink-0 text-right tabular-nums text-zinc-500">{task.number}.</span>
             <span className={`min-w-0 break-words ${TASK_TEXT[task.status]}`}>
               {task.text}
               <span className="sr-only">{TASK_STATE[task.status]}</span>
@@ -239,6 +241,17 @@ function Tasks({ tasks, color }: { tasks: PhoneJobView["tasks"]; color: string }
           </li>
         ))}
       </ol>
+      {items.length > next.length + (now ? 1 : 0) && (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className="mt-2 -mb-2 flex min-h-11 w-full items-center gap-2 text-sm font-semibold text-zinc-200"
+        >
+          <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} />
+          {open ? "Mostrar menos" : `Ver as ${items.length} tarefas`}
+        </button>
+      )}
     </section>
   );
 }
@@ -264,7 +277,7 @@ function TaskMark({ status, color }: { status: TaskStatus; color: string }) {
   return <span aria-hidden="true" className="h-5 w-5 shrink-0 rounded-full border-2 border-white/20" />;
 }
 
-function Details({ job }: { job: PhoneJobView }) {
+function Details({ job, onEffort }: { job: PhoneJobView; onEffort: () => void }) {
   const { passed, failed } = job.tests;
   const rows: { label: string; value: string; bad?: boolean }[] = [];
   if (job.roadmap)
@@ -276,18 +289,36 @@ function Details({ job }: { job: PhoneJobView }) {
       value: failed > 0 ? `${failed} com falha, ${passed} certos` : passed === 1 ? "1 passou" : `${passed} passaram`,
       bad: failed > 0,
     });
-  if (rows.length === 0) return null;
+  const canSeeEffort = Boolean(job.efforts?.length);
+  if (rows.length === 0 && !canSeeEffort) return null;
   return (
     <section className="space-y-3" aria-label="Detalhes">
       <h2 className="title-2">Detalhes</h2>
-      <dl className="card divide-y divide-white/[0.06] px-4">
-        {rows.map((row) => (
-          <div key={row.label} className="flex justify-between gap-5 py-3.5 text-[15px]">
-            <dt className="shrink-0 text-zinc-400">{row.label}</dt>
-            <dd className={`text-right font-medium ${row.bad ? "text-rose-300" : "text-zinc-100"}`}>{row.value}</dd>
-          </div>
-        ))}
-      </dl>
+      <div className="card divide-y divide-white/[0.06] px-4">
+        {canSeeEffort && (
+          <button
+            type="button"
+            onClick={onEffort}
+            className="flex min-h-13 w-full items-center justify-between gap-5 text-left text-[15px]"
+          >
+            <span className="text-zinc-400">Esforço dos agentes</span>
+            <span className="flex items-center gap-1 font-medium text-zinc-100">
+              Ver e mudar
+              <ChevronRight className="h-4 w-4 text-zinc-500" aria-hidden="true" />
+            </span>
+          </button>
+        )}
+        {rows.length > 0 && (
+          <dl className="divide-y divide-white/[0.06]">
+            {rows.map((row) => (
+              <div key={row.label} className="flex justify-between gap-5 py-3.5 text-[15px]">
+                <dt className="shrink-0 text-zinc-400">{row.label}</dt>
+                <dd className={`text-right font-medium ${row.bad ? "text-rose-300" : "text-zinc-100"}`}>{row.value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </div>
     </section>
   );
 }

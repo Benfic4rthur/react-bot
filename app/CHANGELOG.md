@@ -15,6 +15,7 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ### Changed
 
+- **Tela do trabalho no celular mais enxuta:** mostra a tarefa atual e as próximas três, com um botão para ver todas, e o nome do trabalho cabe em duas linhas.
 - **Aumento automático do revisor:** mudar o esforço à mão não desliga mais o aumento automático. Ele passa a contar a partir do esforço que você escolheu.
 
 ## [0.103.5] - 2026-12-22

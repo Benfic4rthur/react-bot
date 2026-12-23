@@ -19,7 +19,7 @@ export type Menu =
   | { type: "new"; project: PhoneProject | null }
   | { type: "computer" }
   | { type: "quota"; jobId: string }
-  | { type: "effort"; jobId: string; role: string };
+  | { type: "effort"; jobId: string };
 
 export interface SheetTools {
   link: PhoneLink;
@@ -70,7 +70,7 @@ export function MenuSheet({
         <CommandsOff />
       </Sheet>
     );
-  if (menu.type === "effort") return <EffortSheet jobId={menu.jobId} role={menu.role} tools={tools} />;
+  if (menu.type === "effort") return <EffortSheet jobId={menu.jobId} tools={tools} />;
   if (menu.type === "job") return <JobMenu job={menu.job} tools={tools} onOpen={onOpen} onDeleted={onDeleted} />;
   if (menu.type === "project")
     return <ProjectMenu project={menu.project} legacyJobId={menu.legacyJobId} tools={tools} onNew={onNew} />;
