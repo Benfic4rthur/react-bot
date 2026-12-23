@@ -1373,6 +1373,7 @@ export interface JobDeliverableStatus {
   canStartLocalDev: boolean;
   devCommandLabel: string | null;
   publishesUpdates: boolean;
+  updateVersion: string | null;
   summary: string;
 }
 

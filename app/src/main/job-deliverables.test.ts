@@ -151,4 +151,22 @@ describe("job-deliverables", () => {
     expect(result.outcome).toBe("opened");
     expect(openExternal).toHaveBeenCalledWith("https://benfic4rthur.github.io/meu-site/");
   });
+
+  it("oferece atualizar só quando o instalador é mais novo que o programa instalado", () => {
+    const project = makeTempDir("tunabot-atualizar-");
+    const programs = makeTempDir("tunabot-programas-");
+    writeFileSync(join(project, "package.json"), JSON.stringify({ name: "jogo", devDependencies: { electron: "1" } }));
+    mkdirSync(join(project, "dist"));
+    writeFileSync(join(project, "dist", "Jogo-Setup-0.10.0.exe"), "x");
+    const resources = join(programs, "Jogo", "resources", "app.asar");
+    mkdirSync(resources, { recursive: true });
+    writeFileSync(join(programs, "Jogo", "Jogo.exe"), "x");
+    const offered = (installed: string) => {
+      writeFileSync(join(resources, "package.json"), JSON.stringify({ version: installed }));
+      return inspectJobDeliverable(makeDetail(project), { installSearchRoots: [programs] }).updateVersion;
+    };
+    expect(offered("0.9.0")).toBe("0.10.0");
+    expect(offered("0.10.0")).toBeNull();
+    expect(offered("0.11.0")).toBeNull();
+  });
 });

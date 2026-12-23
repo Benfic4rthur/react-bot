@@ -119,7 +119,11 @@ const publish = (target: AppReleaseTarget, gh: GhRunner) =>
 describe("versão do aplicativo no GitHub", () => {
   it("só vale para projeto preparado para se atualizar por esse repositório", () => {
     const app = project();
-    expect(findAppRelease(app.folder, REPO)).toEqual({ root: app.folder, outputDir: join(app.folder, "dist") });
+    expect(findAppRelease(app.folder, REPO)).toEqual({
+      root: app.folder,
+      outputDir: join(app.folder, "dist"),
+      feedUrl: null,
+    });
     expect(findAppRelease(app.folder, "dono/outro")).toBeNull();
     writeFileSync(join(app.folder, "electron-builder.yml"), "productName: Jogo\n");
     expect(findAppRelease(app.folder, REPO)).toBeNull();
@@ -189,6 +193,30 @@ describe("versão do aplicativo no GitHub", () => {
     const hub = github();
     expect(await publish(app.target(), hub.gh)).toMatchObject({ outcome: "skipped" });
     expect(hub.calls).toEqual([]);
+  });
+
+  it("em repositório privado publica quando o aplicativo tem um endereço próprio de atualização", async () => {
+    const feedUrl = "https://versoes.example.com/dono/jogo";
+    const app = project(CONFIG.replace(/publish:[\s\S]*/u, `publish:\n  provider: generic\n  url: ${feedUrl}/\n`));
+    app.push();
+    const target = app.target();
+    expect(target.feedUrl).toBe(feedUrl);
+    expect(findAppRelease(app.folder, "dono/outro")).toBeNull();
+    const hub = github([], true);
+    let served = "0.2.0";
+    const run = () =>
+      publishAppRelease({
+        target,
+        repoFullName: REPO,
+        gh: hub.gh,
+        signal: new AbortController().signal,
+        onUpload: () => {},
+        readFeed: async () => new Response(`version: ${served}\n`),
+      });
+    await expect(run()).rejects.toThrow("ainda não a entrega");
+    served = "0.3.0";
+    expect(await run()).toMatchObject({ outcome: "already", version: "0.3.0" });
+    expect(hub.releases[0]?.draft).toBe(false);
   });
 
   it("deixa como rascunho se o arquivo chegar estragado e termina na tentativa seguinte", async () => {

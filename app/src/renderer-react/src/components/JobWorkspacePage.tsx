@@ -428,13 +428,15 @@ export function JobWorkspacePage({
 
   const quickDeliverableAction: { action: JobDeliverableAction; label: string } | null =
     deliverable?.kind === "desktop_app"
-      ? deliverable.installed
-        ? { action: "open_installed", label: "Abrir aplicativo" }
-        : deliverable.installerPath
-          ? { action: "run_installer", label: "Instalar aplicativo (.exe)" }
-          : deliverable.unpackedExecutablePath
-            ? { action: "open_unpacked", label: "Testar aplicativo" }
-            : null
+      ? deliverable.updateVersion
+        ? { action: "run_installer", label: `Atualizar programa (${deliverable.updateVersion})` }
+        : deliverable.installed
+          ? { action: "open_installed", label: "Abrir aplicativo" }
+          : deliverable.installerPath
+            ? { action: "run_installer", label: "Instalar aplicativo (.exe)" }
+            : deliverable.unpackedExecutablePath
+              ? { action: "open_unpacked", label: "Testar aplicativo" }
+              : null
       : deliverable?.kind === "web_app"
         ? deliverable.githubPagesUrl || deliverable.webUrl
           ? { action: "open_web", label: deliverable.githubPagesUrl ? "Abrir site" : "Abrir prévia" }

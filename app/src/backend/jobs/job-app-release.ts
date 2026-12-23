@@ -14,11 +14,14 @@ export type GhRunner = (
 
 export const runGh: GhRunner = (args, options) => runProcess(githubCliPath(), args, options);
 
+export type FeedReader = (url: string, init: RequestInit) => Promise<Response>;
+
 export class AppReleaseNotReadyError extends Error {}
 
 export interface AppReleaseTarget {
   root: string;
   outputDir: string;
+  feedUrl: string | null;
 }
 
 export interface AppReleaseResult {
@@ -29,6 +32,7 @@ export interface AppReleaseResult {
 }
 
 const UPLOAD_TIMEOUT_MS = 60 * 60_000;
+const FEED_TIMEOUT_MS = 30_000;
 const NOTES_LIMIT = 20_000;
 const CONFIG_FILES = ["electron-builder.yml", "electron-builder.yaml", "electron-builder.json"];
 const OUTSIDE_THE_APP =
@@ -51,10 +55,21 @@ function records(value: unknown): DynamicRecord[] {
   return Array.isArray(value) ? value.filter(isDynamicRecord) : [];
 }
 
-function publishesTo(config: DynamicRecord, repoFullName: string): boolean {
+function publishEntry(config: DynamicRecord): DynamicRecord[string] {
   const windows = isDynamicRecord(config.win) ? config.win.publish : undefined;
   const publish = windows ?? config.publish;
-  const first = Array.isArray(publish) ? publish[0] : publish;
+  return Array.isArray(publish) ? publish[0] : publish;
+}
+
+function privateFeed(config: DynamicRecord, repoFullName: string): string | null {
+  const first = publishEntry(config);
+  if (!isDynamicRecord(first) || first.provider !== "generic") return null;
+  const url = text(first.url).replace(/\/+$/u, "");
+  return url.startsWith("https://") && url.toLowerCase().endsWith(`/${repoFullName.toLowerCase()}`) ? url : null;
+}
+
+function publishesTo(config: DynamicRecord, repoFullName: string): boolean {
+  const first = publishEntry(config);
   if (first === "github") return true;
   if (!isDynamicRecord(first) || first.provider !== "github") return false;
   const [owner = "", repo = ""] = repoFullName.toLowerCase().split("/");
@@ -71,12 +86,13 @@ export function findAppRelease(folder: string, repoFullName: string): AppRelease
     if (!isDynamicRecord(pkg.dependencies) || !("electron-updater" in pkg.dependencies)) return null;
     const file = CONFIG_FILES.map((name) => join(root, name)).find((path) => existsSync(path));
     const config = file ? readRecord(file) : isDynamicRecord(pkg.build) ? pkg.build : null;
-    if (!config || !publishesTo(config, repoFullName)) return null;
+    const feedUrl = config ? privateFeed(config, repoFullName) : null;
+    if (!config || (!feedUrl && !publishesTo(config, repoFullName))) return null;
     const directories = isDynamicRecord(config.directories) ? config.directories : {};
     const outputDir = resolve(root, text(directories.output) || "dist");
     const inside = relative(root, outputDir);
     if (!inside || inside.startsWith("..") || isAbsolute(inside)) return null;
-    return { root, outputDir };
+    return { root, outputDir, feedUrl };
   }
   return null;
 }
@@ -94,7 +110,7 @@ function versionParts(version: string): number[] | null {
   return /^\d+\.\d+\.\d+$/u.test(version) ? version.split(".").map(Number) : null;
 }
 
-function isNewer(version: string, than: string): boolean {
+export function isNewer(version: string, than: string): boolean {
   const left = versionParts(version);
   const right = versionParts(than);
   if (!left || !right) return true;
@@ -167,6 +183,17 @@ function releaseNotes(root: string, version: string): string {
   );
 }
 
+async function feedServes(feedUrl: string, version: string, read: FeedReader, signal: AbortSignal): Promise<boolean> {
+  const response = await read(`${feedUrl}/latest.yml`, {
+    cache: "no-store",
+    signal: AbortSignal.any([signal, AbortSignal.timeout(FEED_TIMEOUT_MS)]),
+  }).catch(() => null);
+  signal.throwIfAborted();
+  if (!response?.ok) return false;
+  const manifest = parseYaml(await response.text());
+  return isDynamicRecord(manifest) && text(manifest.version) === version;
+}
+
 async function matches(release: DynamicRecord, files: readonly ReleaseFile[]): Promise<boolean> {
   const assets = records(release.assets);
   for (const file of files) {
@@ -184,8 +211,15 @@ export async function publishAppRelease(input: {
   gh: GhRunner;
   signal: AbortSignal;
   onUpload: (version: string) => void;
+  readFeed?: FeedReader;
 }): Promise<AppReleaseResult> {
   const { target, repoFullName, signal } = input;
+  const confirmFeed = async (version: string) => {
+    if (target.feedUrl && !(await feedServes(target.feedUrl, version, input.readFeed ?? fetch, signal)))
+      throw new Error(
+        `A versão ${version} chegou ao GitHub, mas o endereço de atualização do aplicativo ainda não a entrega.`,
+      );
+  };
   const call = async (args: readonly string[], timeoutMs?: number) => {
     const result = await input.gh(args, { signal, ...(timeoutMs ? { timeoutMs } : {}) });
     signal.throwIfAborted();
@@ -204,7 +238,7 @@ export async function publishAppRelease(input: {
 
   const repo = parseJsonText(await call(["api", `repos/${repoFullName}`]));
   if (!isDynamicRecord(repo)) throw new Error("O GitHub não respondeu sobre o repositório.");
-  if (repo.private !== false)
+  if (repo.private !== false && !target.feedUrl)
     return done("skipped", null, "O repositório é privado, e o aplicativo instalado não consegue baixar versões dele.");
 
   const head = await headSha(target.root);
@@ -231,8 +265,10 @@ export async function publishAppRelease(input: {
   const existing = releases.find((entry) => entry.tag_name === tag);
   if (existing && existing.draft !== true) {
     const files = await builtFiles(target, version).catch(() => null);
-    if (files && !(await newerThanInstaller(target)) && (await matches(existing, files)))
+    if (files && !(await newerThanInstaller(target)) && (await matches(existing, files))) {
+      await confirmFeed(version);
       return done("already", text(existing.html_url) || null);
+    }
     throw new AppReleaseNotReadyError(`A versão ${version} já foi publicada antes. Aumente o número da versão.`);
   }
   const latest = releases
@@ -285,6 +321,7 @@ export async function publishAppRelease(input: {
     await call(["release", "edit", tag, ...repoArgs, "--draft=false", "--latest"]);
     const published = (await listReleases()).find((entry) => entry.tag_name === tag);
     if (!published || published.draft === true) throw new Error("O GitHub não confirmou a publicação da versão.");
+    await confirmFeed(version);
     return done("published", text(published.html_url) || null);
   } finally {
     await rm(temp, { recursive: true, force: true });

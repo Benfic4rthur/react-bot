@@ -151,7 +151,7 @@ export function JobDeliverableCard({
                 disabled={isBusy}
                 onClick={() => onLaunch("run_installer")}
                 className={
-                  status.installed
+                  status.installed && !status.updateVersion
                     ? "inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#202228] px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-[#2a2d35] disabled:opacity-50"
                     : "inline-flex items-center gap-1.5 rounded-lg bg-amber-300 px-2.5 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-amber-200 disabled:opacity-50"
                 }
@@ -161,7 +161,11 @@ export function JobDeliverableCard({
                 ) : (
                   <Download className="h-3.5 w-3.5" />
                 )}
-                {status.installed ? "Reinstalar (.exe)" : "Instalar (.exe)"}
+                {status.updateVersion
+                  ? `Atualizar programa (${status.updateVersion})`
+                  : status.installed
+                    ? "Reinstalar (.exe)"
+                    : "Instalar (.exe)"}
               </button>
             )}
 

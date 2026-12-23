@@ -236,6 +236,7 @@ export function decodeJobDeliverableStatus(value: unknown): JobDeliverableStatus
     typeof record.canStartLocalDev !== "boolean" ||
     !nullableString(record.devCommandLabel) ||
     typeof record.publishesUpdates !== "boolean" ||
+    !nullableString(record.updateVersion) ||
     !isString(record.summary)
   ) {
     throw new Error("Invalid JobDeliverableStatus payload.");

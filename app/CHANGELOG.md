@@ -6,6 +6,13 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.108.0] - 2026-12-23
+
+### Added
+
+- **Atualizar programa:** quando a versão que está na pasta do projeto é mais nova que a instalada no computador, o botão vira **Atualizar programa** e mostra o número da versão. Nada é instalado sem o clique.
+- **Aplicativo que se atualiza com o repositório privado:** o TunaBot publica as versões no repositório privado quando o projeto usa um endereço próprio de atualização, e confere se esse endereço já entrega a versão nova.
+
 ## [0.107.4] - 2026-12-23
 
 ### Fixed

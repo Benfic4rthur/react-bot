@@ -6,6 +6,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.108.0",
+    date: "23/12/2026",
+    items: [
+      "Botão Atualizar programa quando há uma versão do projeto mais nova que a instalada.",
+      "Aplicativos com repositório privado podem receber atualizações por um endereço próprio.",
+    ],
+  },
+  {
     version: "0.107.4",
     date: "23/12/2026",
     items: ["O computador e o celular mostram a mesma porcentagem da rodada, sempre a real."],

@@ -2321,10 +2321,11 @@ export class JobService {
   }
 
   #appRelease(job: JobSummary, repoFullName: string): AppReleaseTarget | null {
-    if (!job.projectPath || job.githubRepoPrivate === true) return null;
+    if (!job.projectPath) return null;
     const policy = job.projectId ? this.#work.getPolicy(job.projectId) : null;
     if (policy && policy.strategy !== "current_branch") return null;
-    return findAppRelease(job.projectPath, repoFullName);
+    const target = findAppRelease(job.projectPath, repoFullName);
+    return job.githubRepoPrivate === true && !target?.feedUrl ? null : target;
   }
 
   async #releaseApp(

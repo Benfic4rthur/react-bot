@@ -8,7 +8,7 @@ import type {
   LaunchJobDeliverableResult,
 } from "@openbot/contracts/ipc-jobs";
 import { isDynamicRecord } from "@openbot/contracts/runtime-values";
-import { findAppRelease } from "../backend/jobs/job-app-release";
+import { findAppRelease, isNewer } from "../backend/jobs/job-app-release";
 
 interface DeliverablePackageJson {
   name?: string;
@@ -142,6 +142,20 @@ function findNewestInstaller(roots: readonly string[]): string | null {
     }
   }
   return bestPath;
+}
+
+function newerInstallerVersion(installerPath: string | null, installedPath: string | null): string | null {
+  if (!installerPath || !installedPath) return null;
+  const offered = /(?<![\d.])\d+\.\d+\.\d+(?![\d.]*\d)/u.exec(basename(installerPath))?.[0];
+  if (!offered) return null;
+  try {
+    const pkg: { version?: string } = JSON.parse(
+      readFileSync(join(dirname(installedPath), "resources", "app.asar", "package.json"), "utf8"),
+    );
+    return typeof pkg.version === "string" && isNewer(offered, pkg.version) ? offered : null;
+  } catch {
+    return null;
+  }
 }
 
 function findUnpackedExecutable(roots: readonly string[], normalizedNames: ReadonlySet<string>): string | null {
@@ -286,6 +300,7 @@ export function inspectJobDeliverable(
       canStartLocalDev: false,
       devCommandLabel: null,
       publishesUpdates: false,
+      updateVersion: null,
       summary: "Pasta do projeto não encontrada no computador.",
     };
   }
@@ -354,11 +369,9 @@ export function inspectJobDeliverable(
           : "Aplicativo desktop identificado, ainda sem executável gerado.";
     const { githubRepoFullName, githubRepoPrivate } = detail.job;
     const strategy = detail.work?.policy?.strategy ?? "current_branch";
+    const release = githubRepoFullName ? findAppRelease(folderPath, githubRepoFullName) : null;
     const publishesUpdates = Boolean(
-      githubRepoFullName &&
-        githubRepoPrivate !== true &&
-        strategy === "current_branch" &&
-        findAppRelease(folderPath, githubRepoFullName),
+      githubRepoFullName && strategy === "current_branch" && release && (githubRepoPrivate !== true || release.feedUrl),
     );
     return {
       kind: "desktop_app",
@@ -372,6 +385,7 @@ export function inspectJobDeliverable(
       canStartLocalDev: false,
       devCommandLabel: null,
       publishesUpdates,
+      updateVersion: newerInstallerVersion(installerPath, installedExecutablePath),
       summary,
     };
   }
@@ -397,6 +411,7 @@ export function inspectJobDeliverable(
       canStartLocalDev,
       devCommandLabel: devScript?.label ?? (staticHtml ? "index.html" : null),
       publishesUpdates: false,
+      updateVersion: null,
       summary,
     };
   }
@@ -413,6 +428,7 @@ export function inspectJobDeliverable(
     canStartLocalDev: false,
     devCommandLabel: null,
     publishesUpdates: false,
+    updateVersion: null,
     summary: "Tipo de entrega não identificado automaticamente como aplicativo instalado ou site.",
   };
 }
