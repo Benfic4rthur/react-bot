@@ -6,6 +6,11 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.110.1",
+    date: "23/12/2026",
+    items: ["Os agentes são orientados a não gastar tempo e franquia com testes longos ou repetidos."],
+  },
+  {
     version: "0.110.0",
     date: "23/12/2026",
     items: [

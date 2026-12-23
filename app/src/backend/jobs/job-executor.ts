@@ -35,6 +35,9 @@ const ANSWER_RULE =
 const CLEANUP_RULE =
   "Janelas e programas: feche tudo o que você abrir para testar (janelas do aplicativo, navegadores, servidores, emuladores e processos em segundo plano) assim que cada teste terminar, e confira antes da resposta final que nada seu ficou aberto. Prefira testar sem mostrar janela quando der o mesmo resultado, e abra uma de cada vez. Encerre só o que você mesmo abriu, pelo número do processo guardado ao abrir: nunca encerre por nome, porque o usuário pode estar usando o mesmo programa. A única exceção é quando o usuário pediu para ver o resultado: aí deixe aberto só o necessário e avise o que ficou aberto.";
 
+const TEST_TIME_RULE =
+  "Tempo de teste: teste o necessário, sem gastar a franquia do usuário à toa. Durante o trabalho, rode só os testes do que você acabou de mudar. A bateria completa roda uma vez, no final; se algo falhar, corrija e repita só o que falhou. Medição de desempenho e teste que abre o programa de verdade: no máximo uma vez por rodada, em versão curta, de até 5 minutos. Se um teste do projeto passa disso, rode só uma parte dele e diga na resposta final o que ficou sem medir. Não crie testes demorados novos nem fique ajustando a medição para melhorar números que já atendem ao pedido. Antes de um teste de mais de 2 minutos, avise em uma frase o que vai testar e quanto deve levar. Só passe desses limites se o usuário pedir.";
+
 export interface JobStageContext {
   protectedWorkspace?: boolean;
   job: JobSummary;
@@ -685,7 +688,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
       ctx.handoffNote ?? "",
       ctx.workspaceNote ?? "",
       basePrompt,
-      ...(isAnswer ? [ANSWER_RULE] : [CLEANUP_RULE, PORTUGUESE_PROGRESS_RULE]),
+      ...(isAnswer ? [ANSWER_RULE] : [CLEANUP_RULE, TEST_TIME_RULE, PORTUGUESE_PROGRESS_RULE]),
     ]
       .filter(Boolean)
       .join("\n\n");

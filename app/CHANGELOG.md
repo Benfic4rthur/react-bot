@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.110.1] - 2026-12-23
+
+### Changed
+
+- **Testes sem exagero:** os agentes são orientados a testar só o que mudou, rodar a bateria completa uma vez no final e repetir só o que falhou. Medição de desempenho e teste que abre o programa: no máximo uma vez por rodada, em até 5 minutos. Assim a franquia vai para o trabalho, não para testes longos.
+
 ## [0.110.0] - 2026-12-23
 
 ### Added
