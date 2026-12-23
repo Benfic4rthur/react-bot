@@ -6,6 +6,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.107.2",
+    date: "23/12/2026",
+    items: [
+      "O cartão do agente mostra quantos arquivos mudaram de verdade na etapa, mesmo quando ele edita por comando.",
+    ],
+  },
+  {
     version: "0.107.1",
     date: "23/12/2026",
     items: [

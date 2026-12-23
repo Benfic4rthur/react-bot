@@ -2719,6 +2719,14 @@ const ACTION_META: Record<JobLiveActionKind, { label: string; tag: string; dot: 
 
 function AgentNowStrip({ action, tally }: { action: JobLiveAction; tally: JobLiveTally | null }) {
   const meta = ACTION_META[action.kind];
+  const files = tally?.changedFiles;
+  const edits = tally?.edits ?? 0;
+  const edited =
+    files !== undefined
+      ? `${files} ${files === 1 ? "arquivo alterado" : "arquivos alterados"} nesta etapa`
+      : edits > 0
+        ? `${edits} ${edits === 1 ? "edição" : "edições"}`
+        : null;
   const testsOk = tally ? Math.max(0, tally.testRuns - tally.testFailures) : 0;
   return (
     <div className="mt-2">
@@ -2736,10 +2744,16 @@ function AgentNowStrip({ action, tally }: { action: JobLiveAction; tally: JobLiv
       </div>
       {tally && (
         <div className="mt-1.5 flex flex-wrap gap-1.5 text-[10.5px]">
-          <span className="rounded-full bg-white/[0.05] px-2 py-0.5 text-zinc-300">{tally.reads} leituras</span>
-          <span className="rounded-full bg-white/[0.05] px-2 py-0.5 text-zinc-300">{tally.edits} edições</span>
+          {edited && <span className="rounded-full bg-amber-400/[0.12] px-2 py-0.5 text-amber-200">{edited}</span>}
+          {tally.reads > 0 && (
+            <span className="rounded-full bg-white/[0.05] px-2 py-0.5 text-zinc-300">
+              {tally.reads} {tally.reads === 1 ? "leitura" : "leituras"}
+            </span>
+          )}
           {tally.commands > 0 && (
-            <span className="rounded-full bg-white/[0.05] px-2 py-0.5 text-zinc-300">{tally.commands} comandos</span>
+            <span className="rounded-full bg-white/[0.05] px-2 py-0.5 text-zinc-300">
+              {tally.commands} {tally.commands === 1 ? "comando" : "comandos"}
+            </span>
           )}
           {tally.testRuns > 0 && (
             <span className="rounded-full bg-emerald-500/[0.12] px-2 py-0.5 text-emerald-300">

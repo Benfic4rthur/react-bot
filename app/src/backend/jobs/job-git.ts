@@ -220,6 +220,22 @@ export async function statusPorcelain(cwd: string): Promise<string[]> {
   return output.split(/\r?\n/u).filter(Boolean);
 }
 
+export async function countFilesChangedSince(folder: string, since: number): Promise<number | null> {
+  const root = await gitText(folder, ["rev-parse", "--show-toplevel"]);
+  const status = await git(folder, ["status", "--porcelain", "-z", "--no-renames", "-uall", "--", "."]);
+  if (!root || status.code !== 0 || status.stdout.length >= OUTPUT_LIMIT) return null;
+  const paths = status.stdout.split("\0").flatMap((entry) => entry.slice(3) || []);
+  const times = await Promise.all(
+    paths.map((path) =>
+      stat(join(root, path)).then(
+        (info) => info.mtimeMs,
+        () => 0,
+      ),
+    ),
+  );
+  return times.filter((time) => time >= since).length;
+}
+
 // Fingerprint only changed paths. Never write Git objects or the source index here.
 export async function memoryState(folder: string) {
   const entries = await git(folder, ["status", "--porcelain", "--no-renames", "-z", "-uall"]);

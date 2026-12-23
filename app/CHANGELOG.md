@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.107.2] - 2026-12-23
+
+### Fixed
+
+- **Arquivos alterados de verdade:** o cartão do agente contava só as edições feitas pela ferramenta própria de editar e mostrava "0 edições" quando ele mudava arquivos por comando. Agora ele olha a pasta do projeto e mostra quantos arquivos mudaram na etapa, seja qual for o jeito de editar.
+
 ## [0.107.1] - 2026-12-23
 
 ### Fixed

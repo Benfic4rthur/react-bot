@@ -8,6 +8,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,7 +25,7 @@ import {
   parseJobRoleModelConfigs,
   parseSetJobRoleModelConfigsInput,
 } from "@openbot/contracts/ipc-jobs";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   isTrustedGitHubDownloadUrl,
   isVersionNewer,
@@ -43,7 +44,7 @@ import {
   parseReviewEscalationDecision,
   startsWithNothingToDoMarker,
 } from "./job-executor";
-import { confirmPublished } from "./job-git";
+import { confirmPublished, countFilesChangedSince } from "./job-git";
 import { phoneControls } from "./job-phone-actions";
 import { QuotaExhaustedError } from "./job-quota-wait";
 import { JobService } from "./job-service";
@@ -845,6 +846,62 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       writeFileSync(join(folder, ".env"), "segredo");
       await expect(confirmPublished(folder, [join(folder, "esquecido.txt"), ".env"])).rejects.toThrow("esquecido.txt");
       expect(await confirmPublished(folder, [])).toEqual([".env", "esquecido.txt"]);
+    } finally {
+      await service.dispose();
+    }
+  }, 60_000);
+
+  it("conta os arquivos que mudaram na etapa, mesmo quando o agente edita por comando", async () => {
+    const env = createTempWorkspace();
+    const folder = env.glintFolder;
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: folder, stdio: "ignore" });
+    git("init", "-b", "main");
+    git("config", "user.name", "Teste");
+    git("config", "user.email", "teste@example.com");
+    writeFileSync(join(folder, ".gitignore"), "dist\n");
+    writeFileSync(join(folder, "antigo.ts"), "1");
+    git("add", "-A");
+    git("commit", "-m", "Base");
+    const past = new Date(Date.now() - 3_600_000);
+    writeFileSync(join(folder, "antigo.ts"), "mudou antes da etapa");
+    utimesSync(join(folder, "antigo.ts"), past, past);
+
+    const counts = async (service: JobService, jobId: string, wanted: number) => {
+      await vi.waitFor(() =>
+        expect(service.getJob(jobId).liveActivity?.tally).toMatchObject({ edits: 0, changedFiles: wanted }),
+      );
+    };
+    const base = new LocalSandboxStageExecutor({ stepDelayMs: 0 });
+    let service: JobService | null = null;
+    const executor: JobStageExecutor = {
+      getProviderAvailability: () => base.getProviderAvailability(),
+      runGptPlan: (ctx) => base.runGptPlan(ctx),
+      runAntigravityReview: (ctx) => base.runAntigravityReview(ctx),
+      runGptEvaluate: (ctx) => base.runGptEvaluate(ctx),
+      async runClaudeImplement(ctx) {
+        writeFileSync(join(folder, "acentuação nova.ts"), "2");
+        mkdirSync(join(folder, "dist"), { recursive: true });
+        writeFileSync(join(folder, "dist", "gerado.js"), "3");
+        ctx.reportLiveActivity?.({
+          summary: "Mudando por comando",
+          updates: [],
+          updatedAt: new Date().toISOString(),
+          tally: { reads: 0, edits: 0, commands: 1, testRuns: 0, testFailures: 0 },
+        });
+        if (service) await counts(service, ctx.job.id, 1);
+        return base.runClaudeImplement(ctx);
+      },
+    };
+    service = new JobService({ dbPath: env.dbPath, sandboxExecutor: executor });
+    try {
+      const jobId = service.createJob().job.id;
+      await service.confirmJobStart({ jobId, folderPath: folder, taskDescription: "Contar arquivos" });
+      await service.waitForIdle(jobId);
+      service.approveJobPlan({ jobId });
+      await service.waitForIdle(jobId);
+      expect(service.getJob(jobId).job.status).toBe("awaiting_approval");
+      expect(await countFilesChangedSince(folder, 0)).toBe(2);
+      expect(await countFilesChangedSince(env.natContFolder, 0)).toBeNull();
     } finally {
       await service.dispose();
     }

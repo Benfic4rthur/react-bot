@@ -51,6 +51,7 @@ import {
   type JobRoleModelConfig,
   type JobRoleModelConfigs,
   type JobStageId,
+  type JobStageRun,
   type JobStatus,
   type JobSummary,
   type JobTestResult,
@@ -116,6 +117,7 @@ import {
   commitAll,
   commitHooks,
   confirmPublished,
+  countFilesChangedSince,
   folderIsEmptyOrMissing,
   git,
   headSha,
@@ -208,6 +210,7 @@ export interface JobServiceOptions {
 
 const DEFAULT_MAX_REVISION_ROUNDS = 3;
 const HEADLINE_LIMIT = 100;
+const CHANGED_FILES_MS = 5_000;
 const WINDOWS_COMMAND_RULE =
   process.platform === "win32"
     ? "No PowerShell, chame npm.cmd, npx.cmd e pnpm.cmd: o Windows costuma bloquear as versões .ps1 desses comandos."
@@ -248,6 +251,8 @@ export class JobService {
   readonly #usage: JobUsageStore;
   readonly #liveUsage = new Map<string, JobLiveUsage>();
   readonly #liveActivity = new Map<string, JobLiveActivity>();
+  readonly #changedFiles = new Map<string, { runId: string; count: number | null; readAt: number }>();
+  readonly #fileCounts = new Map<string, Promise<void>>();
   readonly #lastActivity = new Map<string, JobLiveActivity>();
   readonly #exhaustedProviders = new Map<string, Map<AgentProviderId, QuotaRetry>>();
   readonly #quotaTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -589,7 +594,18 @@ export class JobService {
         const resumed = this.#resumedTasks.get(jobId);
         const tasks = resumed?.stage === run.stage ? continueTaskList(resumed, agentTasks) : agentTasks;
         const current = activity.current ?? null;
-        const tally = activity.tally ?? null;
+        const changed = this.#changedFiles.get(jobId);
+        const changedCount = changed?.runId === run.id ? changed.count : null;
+        const tally =
+          activity.tally && changedCount !== null
+            ? { ...activity.tally, changedFiles: changedCount }
+            : (activity.tally ?? null);
+        if (run.stage === "claude_implement" && tally && !this.#fileCounts.has(jobId)) {
+          const counting = this.#countChangedFiles(jobId, run)
+            .catch(() => undefined)
+            .finally(() => this.#fileCounts.delete(jobId));
+          this.#fileCounts.set(jobId, counting);
+        }
         if (!summary && updates.length === 0 && progressPercent === null && !current) return;
         const previous = this.#liveActivity.get(jobId);
         const unchanged =
@@ -652,6 +668,27 @@ export class JobService {
         };
       },
     };
+  }
+
+  async #countChangedFiles(jobId: string, run: JobStageRun): Promise<void> {
+    const known = this.#changedFiles.get(jobId);
+    const same = known?.runId === run.id ? known : null;
+    if (same && Date.now() - same.readAt < CHANGED_FILES_MS) return;
+    const entry = { runId: run.id, count: same?.count ?? null, readAt: Date.now() };
+    this.#changedFiles.set(jobId, entry);
+    const folder = this.#work.currentBranch(jobId)?.worktreePath ?? this.db.getJobSummary(jobId)?.projectPath;
+    if (!folder) return;
+    const runs = this.db.listStageRuns(jobId);
+    const first = runs
+      .slice(runs.map((item) => item.stage).lastIndexOf("gpt_plan") + 1)
+      .find((item) => item.stage === run.stage && item.round === run.round);
+    const count = await countFilesChangedSince(folder, Date.parse(first?.startedAt ?? run.startedAt)).catch(() => null);
+    const live = this.#liveActivity.get(jobId);
+    if (this.#disposed || this.#changedFiles.get(jobId) !== entry || count === null || count === entry.count) return;
+    entry.count = count;
+    if (!live?.tally || live.stage !== run.stage) return;
+    this.#liveActivity.set(jobId, { ...live, tally: { ...live.tally, changedFiles: count } });
+    this.#emit({ type: "job-updated", jobId });
   }
 
   #saveUsage(jobId: string, stageRunId: string, usage: JobTurnUsage): void {
@@ -1987,12 +2024,14 @@ export class JobService {
       const entry = this.#activeRuns.get(jobId);
       if (entry) await entry.promise.catch(() => {});
       await this.#answers.get(jobId)?.promise;
+      await this.#fileCounts.get(jobId);
       return;
     }
     const promises = [...this.#activeRuns.values(), ...this.#answers.values()].map((entry) =>
       entry.promise.catch(() => {}),
     );
     await Promise.all(promises);
+    await Promise.all(this.#fileCounts.values());
   }
 
   async dispose(): Promise<void> {
@@ -4836,6 +4875,7 @@ export class JobService {
       return;
     }
     try {
+      await this.#fileCounts.get(branch.jobId);
       await removeWorktree(repo, branch.worktreePath);
     } catch {
       return;

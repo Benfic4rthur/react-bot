@@ -1238,6 +1238,7 @@ export interface JobLiveAction {
 export interface JobLiveTally {
   reads: number;
   edits: number;
+  changedFiles?: number;
   commands: number;
   testRuns: number;
   testFailures: number;
