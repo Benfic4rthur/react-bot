@@ -90,6 +90,7 @@ import { JobOnboardingForm, type JobWorkRunner } from "./JobOnboardingForm";
 import { JobUsageSummaryCard, usageTaskScopes } from "./JobUsageSummaryCard";
 import { AuditMenu, JobWorkPanel } from "./JobWorkPanel";
 import { MarkdownMessage } from "./MarkdownMessage";
+import { NoteReceipt } from "./NoteReceipt";
 import { PreviewPanel } from "./PreviewPanel";
 import { PrivateUpdatesDialog } from "./PrivateUpdatesDialog";
 import { RenameJobDialog } from "./RenameJobDialog";
@@ -1491,6 +1492,7 @@ export function JobWorkspacePage({
                                     {splitJobMessageAttachments(message).text}
                                   </p>
                                 </div>
+                                <NoteReceipt timeline={timeline} index={index} />
                                 {canResend && (
                                   <button
                                     type="button"

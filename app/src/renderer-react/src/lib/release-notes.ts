@@ -6,6 +6,11 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.111.1",
+    date: "23/12/2026",
+    items: ["A confirmação do seu recado aparece embaixo da mensagem, com a hora em que o agente recebeu."],
+  },
+  {
     version: "0.111.0",
     date: "23/12/2026",
     items: [

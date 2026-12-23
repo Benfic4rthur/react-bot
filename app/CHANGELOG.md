@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.111.1] - 2026-12-23
+
+### Changed
+
+- **Recado anotado à vista:** quando você manda uma observação com o trabalho pausado, a confirmação aparece logo embaixo da sua mensagem. Depois que o trabalho é retomado, ela mostra a hora em que o recado foi entregue ao agente.
+
 ## [0.111.0] - 2026-12-23
 
 ### Added
