@@ -173,6 +173,8 @@ export interface JobWorkNotice {
 export interface JobServiceOptions {
   quotaMarginMs?: number;
   quotaPollMs?: number;
+  networkPollMs?: number;
+  checkNetwork?: () => Promise<unknown>;
   githubApi?: JobGitHubApi;
   cloneRepository?: (fullName: string, destination: string) => Promise<void>;
   worktreeRoot?: string;
@@ -232,10 +234,12 @@ export class JobService {
   readonly #quotaTimers = new Map<string, ReturnType<typeof setTimeout>>();
   readonly #quotaMarginMs: number;
   readonly #quotaPollMs: number;
+  readonly #networkPollMs: number;
+  readonly #checkNetwork: () => Promise<unknown>;
   readonly #announcedTasks = new Map<string, Set<string>>();
   readonly #safePause = new Map<string, number>();
   readonly #progress: JobProgressStore;
-  readonly #networkWaits = new Map<string, ReturnType<typeof setTimeout>>();
+  readonly #networkWaits = new Map<string, { timer: ReturnType<typeof setTimeout> | null }>();
   readonly #work: JobWorkStore;
   readonly #roadmaps: ProjectRoadmapStore;
   readonly #worktreeRoot: string;
@@ -257,6 +261,8 @@ export class JobService {
     this.db = new JobKindDatabase(options.dbPath);
     this.#quotaMarginMs = options.quotaMarginMs ?? 60_000;
     this.#quotaPollMs = options.quotaPollMs ?? QUOTA_WAIT_POLL_MS;
+    this.#networkPollMs = options.networkPollMs ?? 30_000;
+    this.#checkNetwork = options.checkNetwork ?? (() => lookup("github.com"));
     this.#work = new JobWorkStore(this.db.db);
     this.#roadmaps = new ProjectRoadmapStore(this.db.db);
     this.#worktreeRoot =
@@ -381,6 +387,11 @@ export class JobService {
       projects: [...projects].filter((id) => knownProjects.has(id)),
     };
     saveArchive(this.db.db, saved, this.#now());
+    if (input.archived)
+      for (const id of saved.jobs) {
+        this.#clearNetworkWait(id);
+        this.cancelQuotaWait(id);
+      }
     this.#emit({ type: "workspace-updated" });
     return saved;
   }
@@ -1528,6 +1539,8 @@ export class JobService {
       throw new Error(`Não é possível retomar porque há provedor(es) indisponível(is): ${details}.`);
     }
 
+    this.#clearNetworkWait(job.id);
+    this.#clearQuotaTimer(job.id);
     const now = this.#now();
     this.db.transaction(() => {
       this.db.updateJob(job.id, {
@@ -1744,6 +1757,8 @@ export class JobService {
     this.#liveUsage.delete(jobId);
     this.#liveActivity.delete(jobId);
     this.#safePause.delete(jobId);
+    this.#clearNetworkWait(jobId);
+    this.#clearQuotaTimer(jobId);
     this.#progress.remove(jobId);
     const job = this.db.getJobSummary(jobId);
     const flow = this.#work.getFlow(jobId);
@@ -1978,8 +1993,7 @@ export class JobService {
     if (this.#disposed) return;
     this.#disposed = true;
     if (this.#prTimer) clearTimeout(this.#prTimer);
-    for (const timer of this.#networkWaits.values()) clearTimeout(timer);
-    this.#networkWaits.clear();
+    for (const jobId of [...this.#networkWaits.keys()]) this.#clearNetworkWait(jobId);
     for (const timer of this.#quotaTimers.values()) clearTimeout(timer);
     this.#quotaTimers.clear();
     for (const entry of [...this.#activeRuns.values(), ...this.#answers.values()]) {
@@ -2074,7 +2088,9 @@ export class JobService {
       : this.#runPipeline(jobId, startStage, initialCorrections, abort.signal);
     const promise = runner.finally(() => {
       const current = this.#activeRuns.get(jobId);
-      if (current?.abort === abort) this.#activeRuns.delete(jobId);
+      if (current?.abort !== abort) return;
+      this.#activeRuns.delete(jobId);
+      if (this.#safePause.delete(jobId) && !this.#disposed) this.#emit({ type: "job-updated", jobId });
     });
     this.#activeRuns.set(jobId, { abort, promise });
   }
@@ -2768,11 +2784,19 @@ export class JobService {
       if (signal.aborted || this.#disposed) return;
       const message = error instanceof Error ? error.message : String(error);
       const now = this.#now();
+      const isQuotaExhausted = message.startsWith("Sem franquia disponível em ");
+      if (this.#safePause.has(jobId) && (isQuotaExhausted || isNetworkFailure(message))) {
+        this.#pauseNow(
+          jobId,
+          "Pausado com segurança",
+          `Você pediu a pausa e o agente parou antes de terminar o passo. O progresso ficou salvo: clique em Retomar trabalho para continuar de onde parou.\n\nMotivo: ${message.slice(0, 300)}`,
+        );
+        return;
+      }
       if (isNetworkFailure(message)) {
         this.#waitForNetwork(jobId, message);
         return;
       }
-      const isQuotaExhausted = message.startsWith("Sem franquia disponível em ");
       const handoff = isQuotaExhausted ? this.#quotaHandoff(jobId, stage) : null;
       if (handoff && this.#switchToFallback(jobId, stage, handoff, error, now)) return;
       const quotaWait = handoff ? this.#nextQuotaRetry(jobId, stage) : null;
@@ -4106,11 +4130,19 @@ export class JobService {
       if (signal.aborted || this.#disposed) return;
       const message = error instanceof Error ? error.message : String(error);
       const now = this.#now();
+      const isQuotaExhausted = message.startsWith("Sem franquia disponível em ");
+      if (this.#safePause.has(jobId) && (isQuotaExhausted || isNetworkFailure(message))) {
+        this.#pauseNow(
+          jobId,
+          "Pausado com segurança",
+          `Você pediu a pausa e o agente parou antes de terminar o passo. O progresso ficou salvo: clique em Retomar trabalho para continuar de onde parou.\n\nMotivo: ${message.slice(0, 300)}`,
+        );
+        return;
+      }
       if (isNetworkFailure(message)) {
         this.#waitForNetwork(jobId, message);
         return;
       }
-      const isQuotaExhausted = message.startsWith("Sem franquia disponível em ");
       const handoff = isQuotaExhausted ? this.#quotaHandoff(jobId, stage) : null;
       if (handoff && this.#switchToFallback(jobId, stage, handoff, error, now)) return;
       const quotaWait = handoff ? this.#nextQuotaRetry(jobId, stage) : null;
@@ -4866,14 +4898,14 @@ export class JobService {
     this.#liveActivity.delete(jobId);
     this.#emit({ type: "job-updated", jobId });
     const startedAt = Date.now();
+    const wait: { timer: ReturnType<typeof setTimeout> | null } = { timer: null };
+    const isWaiting = () => !this.#disposed && this.#networkWaits.get(jobId) === wait;
     const check = () => {
-      this.#networkWaits.delete(jobId);
-      if (this.#disposed) return;
-      const current = this.db.getJobSummary(jobId);
+      const current = isWaiting() ? this.db.getJobSummary(jobId) : null;
       if (current?.status !== "paused_interrupted") return;
-      void lookup("github.com").then(
+      void this.#checkNetwork().then(
         () => {
-          if (this.#disposed || this.db.getJobSummary(jobId)?.status !== "paused_interrupted") return;
+          if (!isWaiting() || this.db.getJobSummary(jobId)?.status !== "paused_interrupted") return;
           try {
             this.resumeJob(jobId);
             this.db.appendTimelineEvent({
@@ -4902,15 +4934,21 @@ export class JobService {
           }
         },
         () => {
-          if (Date.now() - startedAt < 2 * 60 * 60 * 1000) {
-            this.#networkWaits.set(jobId, setTimeout(check, 30_000));
-          }
+          if (!isWaiting()) return;
+          if (Date.now() - startedAt < 2 * 60 * 60 * 1000) wait.timer = setTimeout(check, this.#networkPollMs);
+          else this.#networkWaits.delete(jobId);
         },
       );
     };
-    const previous = this.#networkWaits.get(jobId);
-    if (previous) clearTimeout(previous);
-    this.#networkWaits.set(jobId, setTimeout(check, 30_000));
+    this.#clearNetworkWait(jobId);
+    this.#networkWaits.set(jobId, wait);
+    wait.timer = setTimeout(check, this.#networkPollMs);
+  }
+
+  #clearNetworkWait(jobId: string): void {
+    const timer = this.#networkWaits.get(jobId)?.timer;
+    if (timer) clearTimeout(timer);
+    this.#networkWaits.delete(jobId);
   }
 
   async readQuotaLeft(providerId: AgentProviderId, model: string | null): Promise<PhoneAgentQuota | null> {

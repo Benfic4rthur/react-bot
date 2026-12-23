@@ -1110,6 +1110,42 @@ describe("createOpenBotLiveBridge", () => {
     expect(second.agentId).toBe("agent_2");
   });
 
+  it("stops the agent of another stage of the same job, but not a side answer", async () => {
+    const { service, folders, interruptedTurns, callOrder } = createFakeEnvironment({ keepsWorking: true });
+    const bridge = createOpenBotLiveBridge(service, folders);
+    const first = bridge.runIsolatedProviderTurn({ ...work, signal: new AbortController().signal });
+    first.catch(() => undefined);
+    await expect.poll(() => callOrder.includes("sendMessage")).toBe(true);
+    await bridge.runIsolatedProviderTurn({ ...work, role: "review", signal: new AbortController().signal });
+    expect(interruptedTurns).toEqual([{ agentId: "agent_1", turnId: "turn_1" }]);
+
+    const answering = createFakeEnvironment({ keepsWorking: true });
+    const other = createOpenBotLiveBridge(answering.service, answering.folders);
+    const controller = new AbortController();
+    const answer = other.runIsolatedProviderTurn({ ...work, disposable: true, signal: controller.signal });
+    answer.catch(() => undefined);
+    await expect.poll(() => answering.callOrder.includes("sendMessage")).toBe(true);
+    await other.runIsolatedProviderTurn({ ...work, signal: new AbortController().signal });
+    expect(answering.interruptedTurns).toEqual([]);
+    controller.abort();
+    await answer.catch(() => undefined);
+  });
+
+  it("does not send the work when the pause arrives while the agent is being prepared", async () => {
+    const { service, folders, sentPrompts, deletedAgents } = createFakeEnvironment({ keepsWorking: true });
+    const controller = new AbortController();
+    const bridge = createOpenBotLiveBridge(service, {
+      ...folders,
+      add: async (...input) => {
+        controller.abort();
+        return await folders.add(...input);
+      },
+    });
+    await expect(bridge.runIsolatedProviderTurn({ ...work, signal: controller.signal })).rejects.toThrow("aborted");
+    expect(sentPrompts).toEqual([]);
+    expect(deletedAgents).toEqual(["agent_1"]);
+  });
+
   it("lets the agent work while another one answers a question", async () => {
     const { service, folders, interruptedTurns, callOrder } = createFakeEnvironment({ keepsWorking: true });
     const bridge = createOpenBotLiveBridge(service, folders);

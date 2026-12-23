@@ -631,6 +631,8 @@ export function isJobAgent(agent: Pick<AgentSummary, "description">): boolean {
   return /^Agente isolado \(.+, papel .+\) do trabalho /u.test(agent.description);
 }
 
+const ANSWER_ROLE = "resposta";
+
 function agentLabel(label: string, role: string, jobId: string): string {
   return `Agente isolado (${label}, papel ${role}) do trabalho ${jobId} no projeto `;
 }
@@ -660,15 +662,12 @@ async function stopAgentWork(service: LiveBridgeAgentService, agentId: string): 
   return true;
 }
 
-async function stopEarlierAgents(
-  service: LiveBridgeAgentService,
-  jobId: string,
-  role: string,
-  label: string,
-): Promise<void> {
-  const owner = `, papel ${role}) do trabalho ${jobId} no projeto `;
+async function stopEarlierAgents(service: LiveBridgeAgentService, jobId: string, label: string): Promise<void> {
+  const owner = `) do trabalho ${jobId} no projeto `;
+  const answering = `, papel ${ANSWER_ROLE}${owner}`;
   for (const agent of service.listAgents()) {
-    if (!isJobAgent(agent) || !agent.description.includes(owner) || !isWorking(service, agent.id)) continue;
+    if (!isJobAgent(agent) || !agent.description.includes(owner) || agent.description.includes(answering)) continue;
+    if (!isWorking(service, agent.id)) continue;
     if (!(await stopAgentWork(service, agent.id)))
       throw new Error(
         `Um agente deste trabalho ainda está trabalhando e não parou. Para dois agentes não mexerem nos mesmos arquivos, ${label} não começou. Espere um pouco e clique em Retomar trabalho.`,
@@ -781,7 +780,7 @@ export function createOpenBotLiveBridge(
             ? `O agente ${label} (${input.providerId}) exige o isolador nativo do Windows (TunaBotConfine.exe), que não foi encontrado. Recompile ou reinstale o TunaBot para executar etapas protegidas com segurança.`
             : `O agente ${label} (${input.providerId}) exige isolamento de processo (sandbox-exec), que não está disponível neste sistema.`,
         );
-      if (!input.disposable) await stopEarlierAgents(service, input.jobId, input.role, label);
+      if (!input.disposable) await stopEarlierAgents(service, input.jobId, label);
       if (input.signal.aborted) throw new Error("aborted");
       const existingAgent = input.existingAgentId
         ? service.listAgents().find((agent) => agent.id === input.existingAgentId)
@@ -825,7 +824,7 @@ export function createOpenBotLiveBridge(
         const agentName =
           `${label} · ${input.role} · ${input.projectName} · ${shortJob}`.slice(0, 48).trim() || "TunaBot";
         const agentDescription =
-          `${agentLabel(label, input.role, input.jobId)}${input.projectName} (${input.projectPath}).`.slice(
+          `${agentLabel(label, input.disposable ? ANSWER_ROLE : input.role, input.jobId)}${input.projectName} (${input.projectPath}).`.slice(
             0,
             INPUT_LIMITS.agentDescription,
           );
@@ -1106,8 +1105,10 @@ export function createOpenBotLiveBridge(
         service.on("failure", onFailure);
       });
 
+      turnPromise.catch(() => undefined);
       let sentDeliveryIds: string[] = [];
       try {
+        if (input.signal.aborted) throw new Error("aborted");
         const receipt = await runCauseEffect(
           service.sendMessage({
             agentId,
@@ -1118,7 +1119,6 @@ export function createOpenBotLiveBridge(
         markSentAndCheckHeld();
       } catch (error) {
         cleanupWait();
-        void turnPromise.catch(() => {});
         await cleanupFailedTurn(service, agentId, sentDeliveryIds, createdInThisCall);
         throw error;
       }

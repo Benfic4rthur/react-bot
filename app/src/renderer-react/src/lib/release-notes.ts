@@ -6,6 +6,17 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.104.1",
+    date: "22/12/2026",
+    items: [
+      "Pausa pedida vale mesmo se a franquia acabar ou a internet cair antes.",
+      "Trabalho arquivado não volta a rodar sozinho.",
+      "Nunca há dois agentes do mesmo trabalho mexendo nos arquivos.",
+      "Se o computador dormir durante a contagem, ele não desliga ao acordar.",
+      "Mudar o esforço não zera mais o tempo de trabalho.",
+    ],
+  },
+  {
     version: "0.104.0",
     date: "22/12/2026",
     items: [

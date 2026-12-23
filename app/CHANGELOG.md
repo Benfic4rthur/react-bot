@@ -6,10 +6,18 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
-## [Unreleased]
+## [0.104.1] - 2026-12-22
 
 ### Fixed
 
+- **Pausa pedida vale sempre:** se a franquia acabar ou a internet cair antes de a pausa acontecer, o trabalho fica pausado e não volta sozinho.
+- **Pedido de pausa esquecido:** quando o trabalho termina ou falha antes da pausa, o pedido some e não pausa a próxima etapa.
+- **Volta da internet:** não desfaz mais uma pausa que você pediu depois de retomar à mão.
+- **Arquivar:** um trabalho arquivado não volta mais a rodar sozinho quando a franquia ou a internet volta.
+- **Um agente por vez:** o TunaBot para qualquer agente anterior do mesmo trabalho antes de começar outro, mesmo que seja de outra etapa.
+- **Pausa na hora de começar:** o agente que ainda está sendo preparado não recebe mais a tarefa.
+- **Desligamento pelo celular ou por temperatura:** se o computador dormir durante a contagem, o desligamento é cancelado.
+- **Progresso no celular:** um pedido novo no mesmo trabalho começa do zero, e cancelar a espera pela franquia não manda mais um aviso de interrupção.
 - **Tempo de trabalho:** mudar o esforço com o trabalho rodando não zera mais o relógio "trabalhando há".
 
 ## [0.104.0] - 2026-12-22

@@ -145,6 +145,7 @@ export interface LinkView {
 
 interface WaitingAction {
   action: PhoneAction;
+  askedAt: number;
   finish: (problem: string | null) => void;
 }
 
@@ -235,7 +236,7 @@ export class PhoneLink {
         () => finish("O computador não confirmou. Veja como o trabalho ficou antes de tentar de novo."),
         ACTION_TIMEOUT_MS,
       );
-      this.#actions.set(id, { action, finish });
+      this.#actions.set(id, { action, askedAt: Date.now(), finish });
       this.#ask({ k: "act", id, action });
     });
   }
@@ -389,7 +390,8 @@ export class PhoneLink {
     if (frame.type === "hello") {
       this.#session = await PhoneSession.open("phone", this.#saved.key, this.#nonce, frame.nonce);
       this.#ask({ k: "watch", jobId: this.#watching });
-      for (const [id, { action }] of this.#actions) this.#ask({ k: "act", id, action });
+      for (const [id, { action, askedAt }] of this.#actions)
+        if (Date.now() - askedAt < ACTION_TIMEOUT_MS) this.#ask({ k: "act", id, action });
       return;
     }
     if (!this.#session) return;

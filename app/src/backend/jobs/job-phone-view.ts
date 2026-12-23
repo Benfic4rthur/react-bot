@@ -208,7 +208,7 @@ export class JobPhoneView {
     return {
       stage,
       whole: {
-        percent: this.#peak(phases.length > 0 ? `${job.id}:flow` : job.id, whole),
+        percent: this.#peak(`${job.id}:${phases.length > 0 ? "flow" : ""}:${requestStart(detail) ?? ""}`, whole),
         note: `${phases.length > 0 ? "Fase" : "Etapa"} ${Math.min(total, done + 1)} de ${total}`,
       },
     };
@@ -325,7 +325,7 @@ export class JobPhoneNotices {
     if (state === "awaiting_approval") return "A entrega está pronta para sua aprovação.";
     if (state === "completed") return "Trabalho concluído.";
     if (state === "failed") return "O trabalho parou com um erro.";
-    if (state !== "paused_interrupted") return null;
+    if (state !== "paused_interrupted" || before === "waiting_quota") return null;
     const pause = this.#source.getJob(job.id).timeline.findLast((event) => event.kind === "stage_interrupted");
     return pause?.title.startsWith("Pausado") ? null : "O trabalho foi interrompido.";
   }

@@ -568,6 +568,17 @@ describe("turning the computer off", () => {
     expect(target.power).toEqual([]);
   });
 
+  it("does not turn off when the computer slept during the countdown", async () => {
+    const { target, phone, titles } = await connected();
+    await phone.ask({ k: "act", id: "off", action: { type: "shut-down" } });
+    await expect.poll(() => vi.getTimerCount()).toBeGreaterThan(0);
+    await vi.advanceTimersByTimeAsync(5_000);
+    vi.setSystemTime(Date.now() + 3 * 60 * 60_000);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(target.power).toEqual([]);
+    expect(titles()).toEqual(["O computador continua ligado"]);
+  });
+
   it("turns off by itself when the processor stays too hot and not when it cools in time", async () => {
     const { target, titles } = await connected();
     target.reading = { celsius: 99, max: 105 };

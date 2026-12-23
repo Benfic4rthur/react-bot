@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentProviderId } from "@openbot/contracts/agent-providers";
-import type { JobStatus } from "@openbot/contracts/ipc-jobs";
+import type { JobStageId, JobStatus } from "@openbot/contracts/ipc-jobs";
 import { afterEach, describe, expect, it } from "vitest";
 import { readArchive } from "./job-archive";
 import { JobPhoneNotices, JobPhoneView } from "./job-phone-view";
@@ -27,8 +27,19 @@ function setup() {
     summary: (id: string) => jobs.db.getJobSummary(id),
     archive: () => readArchive(jobs.db.db),
   };
-  const move = (status: JobStatus) =>
-    jobs.db.updateJob(job.id, { status, currentStage: "claude_implement", updatedAt: new Date().toISOString() });
+  const move = (status: JobStatus, currentStage: JobStageId = "claude_implement") =>
+    jobs.db.updateJob(job.id, { status, currentStage, updatedAt: new Date().toISOString() });
+  const ask = (createdAt: string) =>
+    jobs.db.appendTimelineEvent({
+      jobId: job.id,
+      kind: "user_message",
+      actor: "user",
+      stage: "gpt_plan",
+      title: "Pedido",
+      body: "Pedido",
+      metadata: {},
+      createdAt,
+    });
   const say = (kind: "stage_interrupted" | "agent_message", title: string, metadata: Record<string, string | object>) =>
     jobs.db.appendTimelineEvent({
       jobId: job.id,
@@ -46,7 +57,7 @@ function setup() {
       roleAssignments: { ...job.roleAssignments, implement },
       updatedAt: new Date().toISOString(),
     });
-  return { source, id: job.id, move, say, live };
+  return { source, id: job.id, move, ask, say, live };
 }
 
 describe("phone view", () => {
@@ -64,6 +75,21 @@ describe("phone view", () => {
     const { messages } = view.job(id);
     expect(messages.at(-1)?.text.startsWith("59 ")).toBe(true);
     expect(JSON.stringify(messages).length).toBeLessThan(120_000);
+  });
+
+  it("starts the progress again when a new request begins in the same job", () => {
+    const { source, id, move, ask } = setup();
+    const view = new JobPhoneView(source);
+    const at = (stage: "gpt_plan" | "gpt_evaluate") => {
+      move("running", stage);
+      return view.job(id).view.whole?.percent ?? 0;
+    };
+    ask("2026-12-22T10:00:00.000Z");
+    const late = at("gpt_evaluate");
+    expect(late).toBeGreaterThanOrEqual(60);
+    expect(at("gpt_plan")).toBe(late);
+    ask("2026-12-22T11:00:00.000Z");
+    expect(at("gpt_plan")).toBeLessThan(late);
   });
 });
 
@@ -117,5 +143,9 @@ describe("phone notices", () => {
     expect(notices.changed(id)?.body).toMatch(/^A franquia acabou\. Ele tenta de novo às \d\d:\d\d\.$/u);
     move("running");
     expect(notices.changed(id)?.body).toBe("A franquia renovou e o trabalho continuou.");
+    move("paused_interrupted");
+    notices.changed(id);
+    say("agent_message", "Espera cancelada", { quotaWaitCancelled: "sim" });
+    expect(notices.changed(id)).toBeNull();
   });
 });

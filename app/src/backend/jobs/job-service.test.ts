@@ -394,6 +394,159 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
     }
   });
 
+  describe("depois de uma pausa pedida", () => {
+    const setup = async (options: { checkNetwork?: () => Promise<unknown> } = {}) => {
+      const env = createTempWorkspace();
+      const roles: string[] = [];
+      let settle = { done: () => {}, fail: (_error: Error) => {} };
+      const liveExecutor = new OpenBotLiveStageExecutor({
+        getProviderStatuses: () =>
+          (["codex", "claude", "antigravity"] as const).map((id) => ({
+            id,
+            displayName: id,
+            state: "available",
+            version: null,
+            message: null,
+          })),
+        runIsolatedProviderTurn: async ({ role, signal }) => {
+          roles.push(role);
+          if (role === "plan") return { agentId: role, replyText: "Plano pronto" };
+          return await new Promise((resolve, reject) => {
+            settle = {
+              done: () => resolve({ agentId: role, replyText: "Veredicto: Aprovado. Feito." }),
+              fail: reject,
+            };
+            signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+          });
+        },
+      });
+      const service = new JobService({
+        dbPath: env.dbPath,
+        liveExecutor,
+        quotaMarginMs: 0,
+        quotaPollMs: 20,
+        networkPollMs: 20,
+        checkNetwork: options.checkNetwork ?? (async () => undefined),
+      });
+      const jobId = service.createJob({ executionMode: "openbot_live" }).job.id;
+      await service.setJobFolder({ jobId, folderPath: env.glintFolder });
+      await service.confirmJobStart({ jobId, taskDescription: "Criar o aplicativo" });
+      await service.waitForIdle(jobId);
+      service.approveJobPlan({ jobId });
+      await expect.poll(() => roles.at(-1)).toBe("implement");
+      const later = () => new Promise((done) => setTimeout(done, 150));
+      return { service, jobId, roles, later, done: () => settle.done(), fail: (error: Error) => settle.fail(error) };
+    };
+    const quotaEnded = () => new QuotaExhaustedError("Sem franquia disponível em Claude no momento.", Date.now() + 40);
+
+    it("não continua sozinho quando a franquia acaba antes de a pausa acontecer", async () => {
+      const { service, jobId, roles, later, fail } = await setup();
+      try {
+        service.requestSafePause(jobId);
+        fail(quotaEnded());
+        await service.waitForIdle(jobId);
+        await later();
+        expect(service.getJob(jobId)).toMatchObject({
+          job: { status: "paused_interrupted", interruptedStage: "claude_implement" },
+          quotaWait: null,
+          safePauseRequested: false,
+        });
+        expect(roles).toEqual(["plan", "implement"]);
+      } finally {
+        await service.dispose();
+      }
+    });
+
+    it("não continua sozinho quando a internet cai antes de a pausa acontecer", async () => {
+      const { service, jobId, roles, later, fail } = await setup();
+      try {
+        service.requestSafePause(jobId);
+        fail(new Error("fetch failed"));
+        await service.waitForIdle(jobId);
+        await later();
+        expect(service.getJob(jobId).job.status).toBe("paused_interrupted");
+        expect(roles).toEqual(["plan", "implement"]);
+      } finally {
+        await service.dispose();
+      }
+    });
+
+    it("esquece o pedido de pausa quando o trabalho termina ou falha antes", async () => {
+      const { service, jobId, fail } = await setup();
+      try {
+        service.requestSafePause(jobId);
+        fail(new Error("quebrou"));
+        await service.waitForIdle(jobId);
+        expect(service.getJob(jobId)).toMatchObject({ job: { status: "failed" }, safePauseRequested: false });
+      } finally {
+        await service.dispose();
+      }
+    });
+
+    it("a volta da internet não desfaz uma pausa pedida depois de retomar à mão", async () => {
+      let answer = () => {};
+      let asked = 0;
+      const { service, jobId, roles, later, done, fail } = await setup({
+        checkNetwork: () =>
+          new Promise<void>((resolve) => {
+            asked += 1;
+            answer = resolve;
+          }),
+      });
+      try {
+        fail(new Error("fetch failed"));
+        await service.waitForIdle(jobId);
+        await expect.poll(() => asked).toBe(1);
+        service.resumeJob(jobId);
+        await expect.poll(() => roles.length).toBe(3);
+        service.requestSafePause(jobId);
+        done();
+        await service.waitForIdle(jobId);
+        expect(service.getJob(jobId).job.status).toBe("paused_interrupted");
+        answer();
+        await later();
+        expect(service.getJob(jobId).job.status).toBe("paused_interrupted");
+        expect(roles).toHaveLength(3);
+      } finally {
+        await service.dispose();
+      }
+    });
+
+    it("volta sozinho quando a internet cai e volta sem ninguém pedir pausa", async () => {
+      const { service, jobId, roles, fail } = await setup();
+      try {
+        fail(new Error("fetch failed"));
+        await expect.poll(() => roles).toEqual(["plan", "implement", "implement"]);
+        expect(service.getJob(jobId).job.status).toBe("running");
+      } finally {
+        await service.dispose();
+      }
+    });
+
+    it("arquivar cancela a espera pela franquia e pela internet", async () => {
+      for (const error of [quotaEnded(), new Error("fetch failed")]) {
+        const { service, jobId, roles, later, fail } = await setup();
+        try {
+          const paused = new Promise<void>((done) => {
+            const stop = service.subscribe(() => {
+              if (service.getJob(jobId).job.status !== "paused_interrupted") return;
+              stop();
+              done();
+            });
+          });
+          fail(error);
+          await paused;
+          service.setArchived({ kind: "job", ids: [jobId], archived: true });
+          await later();
+          expect(service.getJob(jobId).job.status).toBe("paused_interrupted");
+          expect(roles).toEqual(["plan", "implement"]);
+        } finally {
+          await service.dispose();
+        }
+      }
+    });
+  });
+
   it("ao retomar segue para a revisão quando a implementação já tinha terminado", async () => {
     const env = createTempWorkspace();
     const roles: string[] = [];
