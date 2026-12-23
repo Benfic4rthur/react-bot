@@ -25,4 +25,17 @@ if (process.platform === "win32") {
     ],
     { stdio: "inherit", windowsHide: true },
   );
+  execFileSync(
+    compiler,
+    [
+      "/nologo",
+      "/target:winexe",
+      "/platform:x64",
+      "/optimize+",
+      "/codepage:65001",
+      `/out:${join("out-react", "TunaBotWindows.exe")}`,
+      join("build-tunabot", "TunaBotWindows.cs"),
+    ],
+    { stdio: "inherit", windowsHide: true },
+  );
 }

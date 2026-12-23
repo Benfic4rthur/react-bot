@@ -6,11 +6,16 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
-## [0.110.1] - 2026-12-23
+## [0.111.0] - 2026-12-23
+
+### Added
+
+- **Ver o teste:** quando um agente abre o programa para testar, uma faixa no trabalho mostra os botões Mostrar janela e Tirar o som. A janela vem para a tela sem pausar o teste, e com ela escondida o som fica desligado.
 
 ### Changed
 
-- **Testes sem exagero:** os agentes são orientados a testar só o que mudou, rodar a bateria completa uma vez no final e repetir só o que falhou. Medição de desempenho e teste que abre o programa: no máximo uma vez por rodada, em até 5 minutos. Assim a franquia vai para o trabalho, não para testes longos.
+- **Quem implementa testa o mínimo:** confere por script só o que mudou, corrige o que falhar e deixa anotado o que falta testar.
+- **Quem revisa faz o teste mais completo:** a bateria inteira uma vez e o programa aberto por até 10 minutos. Cada teste roda no máximo duas vezes, e o que falhar volta para correção.
 
 ## [0.110.0] - 2026-12-23
 

@@ -33,6 +33,7 @@ import {
   parseOpenJobLinkInput,
   parseReaderVoice,
   parseSynthesizeReaderInput,
+  parseTestWindowAction,
   parseUpdateFeedCheckInput,
 } from "@openbot/contracts/ipc-jobs";
 import { readRemoteHeat } from "@openbot/contracts/phone-link";
@@ -45,6 +46,7 @@ import { openJobFileExternally, previewJobFile, releaseJobFilePreview } from "..
 import { openJobLink, readJobImage } from "../job-link-opener";
 import type { ReaderSpeechService } from "../reader-speech-service";
 import type { RemoteControl } from "../remote-control/remote-control-service";
+import type { TestWindows } from "../test-windows";
 import type { TrayPanel } from "../tunabot-tray-panel";
 import type { TunaBotUpdater } from "../tunabot-updater";
 import { checkUpdateFeed } from "../update-feed-check";
@@ -57,6 +59,7 @@ export interface JobIpcDependencies {
   updater?: TunaBotUpdater;
   readerSpeech?: ReaderSpeechService;
   remoteControl: RemoteControl;
+  testWindows?: TestWindows;
   getMainWindow: () => BrowserWindow | null;
 }
 
@@ -67,6 +70,7 @@ export function jobIpcHandlers({
   updater,
   readerSpeech,
   remoteControl,
+  testWindows,
   getMainWindow,
 }: JobIpcDependencies): Pick<IpcGroupHandlers, "jobs"> {
   const jobFolder = (jobId: string): string | null => {
@@ -218,6 +222,8 @@ export function jobIpcHandlers({
           openPath: (targetPath) => shell.openPath(targetPath),
         }),
       ),
+      getTestWindow: handler(() => testWindows?.state() ?? null),
+      controlTestWindow: payloadHandler(parseTestWindowAction, (action) => testWindows?.control(action) ?? null),
       checkUpdateFeed: payloadHandler(parseUpdateFeedCheckInput, (input) => checkUpdateFeed(input)),
       openGitHubRepo: payloadHandler(parseGitHubRepoFullName, (fullName) =>
         shell.openExternal(`https://github.com/${fullName}`),

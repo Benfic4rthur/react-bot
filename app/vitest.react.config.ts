@@ -31,6 +31,7 @@ export default defineConfig({
             "src/main/job-deliverables.test.ts",
             "src/main/jobs-openbot-bridge.test.ts",
             "src/main/tunabot-tray.test.ts",
+            "src/main/test-windows.test.ts",
             "src/main/remote-control/**/*.test.ts",
           ],
         },

@@ -46,6 +46,8 @@ import type {
   SetProjectGitHubRepoInput,
   SynthesizedReaderSpeech,
   SynthesizeReaderInput,
+  TestWindowAction,
+  TestWindowState,
   TunaBotUpdateState,
   UpdateFeedCheck,
   UpdateFeedCheckInput,
@@ -91,6 +93,8 @@ export interface JobsApi {
   deleteProject(projectId: string): Promise<void>;
   inspectDeliverable?(jobId: string): Promise<JobDeliverableStatus>;
   launchDeliverable?(input: LaunchJobDeliverableInput): Promise<LaunchJobDeliverableResult>;
+  getTestWindow?(): Promise<TestWindowState | null>;
+  controlTestWindow?(action: TestWindowAction): Promise<TestWindowState | null>;
   checkUpdateFeed?(input: UpdateFeedCheckInput): Promise<UpdateFeedCheck>;
   openGitHubRepo?(fullName: string): Promise<void>;
   openJobLink?(input: OpenJobLinkInput): Promise<OpenJobLinkResult>;

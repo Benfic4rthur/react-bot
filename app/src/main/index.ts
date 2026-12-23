@@ -225,6 +225,7 @@ import {
 import { trustSystemCertificates } from "./system-certificates";
 import { systemHourCycle } from "./system-hour-cycle";
 import { TeardownRegistry } from "./teardown-registry";
+import { createTestWindows } from "./test-windows";
 import type { TraceFile } from "./trace-file";
 import { setIpcCallObserver } from "./trusted-ipc";
 import {
@@ -1410,6 +1411,11 @@ function registerIpcHandlers({
           sendToRenderer(window, IPC_ENDPOINTS.jobs.remoteControlEvent, state);
         }
       });
+      const testWindows = createTestWindows({
+        working: () => jobs.listJobs().some((job) => job.status === "running"),
+        onError: (error) => logger.error("TunaBot test windows:", toLogValue(error)),
+      });
+      app.once("will-quit", testWindows.dispose);
       return jobIpcHandlers({
         jobs,
         markJobViewed: (id) => {
@@ -1420,6 +1426,7 @@ function registerIpcHandlers({
         updater: tunaBotUpdater,
         readerSpeech,
         remoteControl,
+        testWindows,
         getMainWindow: getDialogParent,
       });
     })(),

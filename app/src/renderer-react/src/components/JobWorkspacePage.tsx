@@ -95,6 +95,7 @@ import { PrivateUpdatesDialog } from "./PrivateUpdatesDialog";
 import { RenameJobDialog } from "./RenameJobDialog";
 import { ReplyActions } from "./ReplyActions";
 import { RoadmapCard } from "./RoadmapCard";
+import { TestWindowStrip } from "./TestWindowStrip";
 import { TimelineItem } from "./TimelineItem";
 import { UpdateHeaderControl } from "./UpdateHeaderControl";
 
@@ -2671,6 +2672,7 @@ function AgentCrewStatus({
       {working && liveActivity?.current && (
         <AgentNowStrip action={liveActivity.current} tally={liveActivity.tally ?? null} />
       )}
+      {working && <TestWindowStrip />}
       {working && stageEstimate && jobEstimate && (
         <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <ProgressMeter

@@ -20,8 +20,10 @@ import {
   type PickJobFolderResult,
   parseJobRoleAssignments,
   parseJobRoleModelConfigs,
+  parseTestWindowState,
   type ReaderSpeechState,
   type SynthesizedReaderSpeech,
+  type TestWindowState,
   type TunaBotUpdateState,
   UPDATE_FEED_RESULTS,
   type UpdateFeedCheck,
@@ -191,6 +193,10 @@ export function decodeOpenJobLinkResult(value: unknown): OpenJobLinkResult {
   const result = OPEN_LINK_RESULTS.find((candidate) => candidate === value);
   if (!result) throw new Error("Invalid OpenJobLinkResult payload.");
   return result;
+}
+
+export function decodeTestWindow(value: unknown): TestWindowState | null {
+  return value === null ? null : parseTestWindowState(value);
 }
 
 export function decodeUpdateFeedCheck(value: unknown): UpdateFeedCheck {

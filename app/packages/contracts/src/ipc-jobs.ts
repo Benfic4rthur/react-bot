@@ -1198,6 +1198,37 @@ export function parseUpdateFeedCheckInput(value: unknown): UpdateFeedCheckInput 
   return { address, code, repoFullName };
 }
 
+export const TEST_WINDOW_ACTIONS = ["show", "hide", "mute", "sound"] as const;
+export type TestWindowAction = (typeof TEST_WINDOW_ACTIONS)[number];
+
+export interface TestWindowState {
+  windows: number;
+  title: string;
+  visible: boolean;
+  audio: boolean;
+  muted: boolean;
+}
+
+export function parseTestWindowAction(value: unknown): TestWindowAction {
+  const action = TEST_WINDOW_ACTIONS.find((candidate) => candidate === value);
+  if (!action) throw new Error("Invalid test window action.");
+  return action;
+}
+
+export function parseTestWindowState(value: unknown): TestWindowState {
+  const { windows, title, visible, audio, muted } = requireRecord(value, "TestWindowState");
+  if (
+    typeof windows !== "number" ||
+    typeof title !== "string" ||
+    typeof visible !== "boolean" ||
+    typeof audio !== "boolean" ||
+    typeof muted !== "boolean"
+  ) {
+    throw new Error("Invalid TestWindowState payload.");
+  }
+  return { windows, title, visible, audio, muted };
+}
+
 export interface OpenJobLinkInput {
   jobId: string;
   target: string;

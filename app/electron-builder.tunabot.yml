@@ -45,6 +45,8 @@ extraResources:
     to: TunaBotUpdate.exe
   - from: out-react/TunaBotConfine.exe
     to: TunaBotConfine.exe
+  - from: out-react/TunaBotWindows.exe
+    to: TunaBotWindows.exe
   - from: resources/managed-skills
     to: managed-skills
   - from: resources/plugin-catalog

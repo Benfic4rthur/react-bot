@@ -224,13 +224,14 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
         start,
         quotaIsBack,
         claude,
+        calls,
         implementers: () => calls.filter((call) => call.role === "implement"),
       };
     };
     const status = (service: JobService, jobId: string) => service.getJob(jobId).job.status;
 
     it("espera a primeira franquia que voltar e continua sozinho com o agente principal", async () => {
-      const { open, start, implementers } = quotaSetup({ claudeBackIn: 700, reserveBackIn: 60_000 });
+      const { open, start, implementers, calls } = quotaSetup({ claudeBackIn: 700, reserveBackIn: 60_000 });
       const service = open();
       try {
         const jobId = await start(service);
@@ -245,6 +246,11 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
         expect(done.quotaWait).toBeNull();
         expect(done.job.roleAssignments.implement).toBe("claude");
         expect(implementers()[2]?.prompt).toContain("Lista de tarefas ao retomar:");
+        expect(implementers()[2]?.prompt).toContain('lista "Para o revisor testar"');
+        expect(implementers()[2]?.prompt).not.toContain("O teste mais completo é seu");
+        const reviewer = calls.find((call) => call.role === "review");
+        expect(reviewer?.prompt).toContain("O teste mais completo é seu");
+        expect(reviewer?.prompt).toContain("Resposta de quem implementou:");
         expect(implementers()[2]?.prompt).toContain("1. [x] Montar o motor");
         expect(implementers()[2]?.prompt).toContain("exatamente a lista acima");
         expect(implementers()[2]?.prompt).not.toContain("crie uma nova");

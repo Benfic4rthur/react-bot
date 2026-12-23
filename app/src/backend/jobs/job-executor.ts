@@ -36,7 +36,19 @@ const CLEANUP_RULE =
   "Janelas e programas: feche tudo o que você abrir para testar (janelas do aplicativo, navegadores, servidores, emuladores e processos em segundo plano) assim que cada teste terminar, e confira antes da resposta final que nada seu ficou aberto. Prefira testar sem mostrar janela quando der o mesmo resultado, e abra uma de cada vez. Encerre só o que você mesmo abriu, pelo número do processo guardado ao abrir: nunca encerre por nome, porque o usuário pode estar usando o mesmo programa. A única exceção é quando o usuário pediu para ver o resultado: aí deixe aberto só o necessário e avise o que ficou aberto.";
 
 const TEST_TIME_RULE =
-  "Tempo de teste: teste o necessário, sem gastar a franquia do usuário à toa. Durante o trabalho, rode só os testes do que você acabou de mudar. A bateria completa roda uma vez, no final; se algo falhar, corrija e repita só o que falhou. Medição de desempenho e teste que abre o programa de verdade: no máximo uma vez por rodada, em versão curta, de até 5 minutos. Se um teste do projeto passa disso, rode só uma parte dele e diga na resposta final o que ficou sem medir. Não crie testes demorados novos nem fique ajustando a medição para melhorar números que já atendem ao pedido. Antes de um teste de mais de 2 minutos, avise em uma frase o que vai testar e quanto deve levar. Só passe desses limites se o usuário pedir.";
+  "Tempo de teste: a franquia do usuário é para o trabalho, não para ficar testando. Quem testa é um script; você só lê o resultado. Rode os testes num único comando, com uma saída curta que diga se passou ou qual foi o erro, parando no primeiro erro (por exemplo --bail=1 no vitest). Deu erro, já no começo que seja: pare o teste e trate o erro. Enquanto o script roda, espere o comando terminar sem comentar e sem ficar consultando o andamento. Não crie testes demorados nem repita medição para melhorar números que já atendem ao pedido. Só passe dos limites abaixo se o usuário pedir.";
+
+const IMPLEMENT_TEST_RULE =
+  'Seu teste é o mínimo: confira por script só se o que você alterou funciona, corrija o que falhar e rode de novo só o que falhou. Não abra o programa, não navegue por ele, não rode a bateria completa e não meça desempenho: isso é do revisor, na etapa seguinte. A exceção é o que só dá para conferir abrindo o programa e sem isso você não consegue seguir. Termine a resposta final com a lista "Para o revisor testar": o que mudou para o usuário, o que você não testou e onde tem mais risco de ter quebrado algo.';
+
+const REVIEW_TEST_RULE =
+  'O teste mais completo é seu: quem implementou testou só o mínimo. Comece pela lista "Para o revisor testar", rode a bateria completa do projeto uma vez e confira no programa aberto, por script, o que mudou para o usuário e o que já funcionava perto disso, procurando o que os testes prontos não veem. Achou erro: repita só aquele teste mais uma vez para ter certeza e pare aí; cada teste roda no máximo duas vezes. Teste que abre o programa, inclusive usando ou jogando: até 10 minutos no total. Medição de desempenho só se a mudança afeta o desempenho ou o pedido fala disso, uma vez, em até 5 minutos. Diga no veredicto o que falhou, com os passos para repetir, e o que ficou sem testar. Não corrija você mesmo.';
+
+function testRules(role: JobWorkflowRole): string[] {
+  if (role === "implement") return [TEST_TIME_RULE, IMPLEMENT_TEST_RULE];
+  if (role === "review") return [TEST_TIME_RULE, REVIEW_TEST_RULE];
+  return [TEST_TIME_RULE];
+}
 
 export interface JobStageContext {
   protectedWorkspace?: boolean;
@@ -688,7 +700,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
       ctx.handoffNote ?? "",
       ctx.workspaceNote ?? "",
       basePrompt,
-      ...(isAnswer ? [ANSWER_RULE] : [CLEANUP_RULE, TEST_TIME_RULE, PORTUGUESE_PROGRESS_RULE]),
+      ...(isAnswer ? [ANSWER_RULE] : [CLEANUP_RULE, ...testRules(ctx.stageRole), PORTUGUESE_PROGRESS_RULE]),
     ]
       .filter(Boolean)
       .join("\n\n");
@@ -791,7 +803,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         `Tarefa: ${ctx.job.taskDescription}`,
         `Plano aprovado:\n${ctx.planSummary}`,
         correctionBlock,
-        `Implemente as mudanças na pasta do projeto, execute os testes pertinentes e resuma arquivos alterados e resultados dos testes. Sempre que concluir um módulo, bloco importante ou bateria de testes, envie uma atualização curta em português informando o que já foi feito e qual o próximo passo. Na resposta final, comece com uma frase curta explicando o que fez e o resultado.`,
+        `Implemente as mudanças na pasta do projeto, confira por script o que mudou e resuma arquivos alterados e resultados dos testes. Sempre que concluir um módulo, bloco importante ou bateria de testes, envie uma atualização curta em português informando o que já foi feito e qual o próximo passo. Na resposta final, comece com uma frase curta explicando o que fez e o resultado.`,
         PREVIEW_HINT,
       ]
         .filter(Boolean)
@@ -832,6 +844,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
       { providerId: ctx.providerId, round: ctx.round },
     );
     const changedSummary = ctx.changedFiles.map((file) => `- ${file.changeType}: ${file.filePath}`).join("\n");
+    const implementation = ctx.testResults.at(-1)?.output?.trim().slice(-6_000);
     const reply = await this.#invoke(
       ctx,
       [
@@ -839,6 +852,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         `Pasta local: ${ctx.projectPath}`,
         `Tarefa: ${ctx.job.taskDescription}`,
         `Arquivos alterados:\n${changedSummary || "(verificar git diff na pasta)"}`,
+        implementation ? `Resposta de quem implementou:\n${implementation}` : "",
         `Revise o código e procure regressões. Envie breves atualizações de progresso em português conforme concluir cada parte relevante da revisão. Responda claramente com "Veredicto: Aprovado" ou "Veredicto: Correções necessárias" seguido dos achados.`,
       ].join("\n"),
     );
