@@ -6,6 +6,10 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Painel do celular sempre atual:** o painel percebe quando saiu uma versão nova dele e se atualiza sozinho quando você volta para ele, sem apagar o que estiver escrevendo.
+
 ## [0.111.1] - 2026-12-23
 
 ### Changed

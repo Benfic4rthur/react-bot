@@ -1,5 +1,6 @@
 import { type PairingCode, readPairingLink } from "@openbot/contracts/phone-link";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { refreshPage } from "./fresh-page";
 import { Home, type Tab, TabBar } from "./Home";
 import { JobScreen } from "./JobScreen";
 import { forgetLink, PhoneLink, readSavedLink, type SavedLink } from "./link";
@@ -69,6 +70,14 @@ function Connected({ saved, onForget }: { saved: SavedLink; onForget: () => void
     document.addEventListener("visibilitychange", seen);
     return () => document.removeEventListener("visibilitychange", seen);
   }, []);
+
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === "visible") void refreshPage(jobId).catch(() => undefined);
+    };
+    document.addEventListener("visibilitychange", refresh);
+    return () => document.removeEventListener("visibilitychange", refresh);
+  }, [jobId]);
 
   useEffect(() => {
     if (!note) return;
