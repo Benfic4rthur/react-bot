@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.103.4] - 2026-12-22
+
+### Fixed
+
+- **Pausar com segurança sem lista de tarefas:** a pausa esperava o agente marcar uma tarefa como pronta e podia demorar a etapa inteira. Agora, se não há lista ou se nenhuma tarefa termina em 3 minutos, ela acontece no fim do passo atual.
+
 ## [0.103.3] - 2026-12-22
 
 ### Fixed

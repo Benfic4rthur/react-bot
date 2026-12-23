@@ -6,6 +6,11 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.103.4",
+    date: "22/12/2026",
+    items: ["Pausar com segurança não espera mais uma lista de tarefas parada: pausa no fim do passo atual."],
+  },
+  {
     version: "0.103.3",
     date: "22/12/2026",
     items: ["Ao retomar um trabalho, o agente refaz a lista de tarefas com o que já está pronto marcado."],

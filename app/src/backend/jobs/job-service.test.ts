@@ -340,6 +340,48 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
     });
   });
 
+  it("pausa no fim do passo atual quando o agente não fez a lista de tarefas", async () => {
+    const env = createTempWorkspace();
+    let report = (_updates: string[]) => {};
+    const liveExecutor = new OpenBotLiveStageExecutor({
+      getProviderStatuses: () =>
+        (["codex", "claude", "antigravity"] as const).map((id) => ({
+          id,
+          displayName: id,
+          state: "available",
+          version: null,
+          message: null,
+        })),
+      runIsolatedProviderTurn: async ({ role, signal, onActivity }) => {
+        if (role !== "implement") return { agentId: role, replyText: "Plano pronto" };
+        report = (updates) =>
+          onActivity?.({ summary: updates.at(-1) ?? "", updates, updatedAt: new Date().toISOString(), tasks: null });
+        return await new Promise((_done, stop) => {
+          signal.addEventListener("abort", () => stop(new Error("aborted")), { once: true });
+        });
+      },
+    });
+    const service = new JobService({ dbPath: env.dbPath, liveExecutor });
+    try {
+      const jobId = service.createJob({ executionMode: "openbot_live" }).job.id;
+      await service.setJobFolder({ jobId, folderPath: env.glintFolder });
+      await service.confirmJobStart({ jobId, taskDescription: "Criar o aplicativo" });
+      await service.waitForIdle(jobId);
+      service.approveJobPlan({ jobId });
+      await expect.poll(() => service.getJob(jobId).job.currentStage).toBe("claude_implement");
+      report(["Lendo o projeto"]);
+      service.requestSafePause(jobId);
+      report(["Lendo o projeto"]);
+      await Promise.resolve();
+      expect(service.getJob(jobId).job.status).toBe("running");
+      report(["Lendo o projeto", "Li tudo, agora edito"]);
+      await service.waitForIdle(jobId);
+      expect(service.getJob(jobId).job.status).toBe("paused_interrupted");
+    } finally {
+      await service.dispose();
+    }
+  });
+
   it("responde uma pergunta sem parar quem trabalha e entrega a mensagem a quem vem depois", async () => {
     const env = createTempWorkspace();
     const prompts: Record<string, string[]> = { implement: [], review: [], evaluate: [], answer: [] };

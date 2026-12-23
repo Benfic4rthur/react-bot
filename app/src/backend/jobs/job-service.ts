@@ -205,6 +205,8 @@ export const WORKFLOW_ROLE_LABELS: Record<JobWorkflowRole, string> = {
 const SIDE_ANSWER_ROLES = ["plan", "evaluate", "review", "implement"] as const;
 const SIDE_ANSWER_TIMEOUT_MS = 5 * 60_000;
 
+const STUCK_LIST_MS = 3 * 60_000;
+
 const FRESH_TASK_LIST_RULE =
   "Lista de tarefas ao retomar: a lista antiga não aparece mais para o usuário, então crie uma nova agora, mesmo que você já tivesse uma nesta conversa. Coloque todos os passos da etapa, com os prontos já marcados como concluídos e o atual em andamento. Depois atualize a lista a cada passo que começar ou terminar: sem isso, o usuário acha que o trabalho parou.";
 
@@ -230,7 +232,7 @@ export class JobService {
   readonly #quotaMarginMs: number;
   readonly #quotaPollMs: number;
   readonly #announcedTasks = new Map<string, Set<string>>();
-  readonly #safePause = new Set<string>();
+  readonly #safePause = new Map<string, number>();
   readonly #progress: JobProgressStore;
   readonly #networkWaits = new Map<string, ReturnType<typeof setTimeout>>();
   readonly #work: JobWorkStore;
@@ -588,7 +590,12 @@ export class JobService {
           typeof previous.milestone === "number" &&
           milestone > previous.milestone;
         this.#saveProgress(jobId, run.stage, next);
-        if ((finishedTasks > 0 || milestoneAdvanced) && this.#safePause.has(jobId)) {
+        const askedAt = this.#safePause.get(jobId);
+        const lastUpdate = updates.at(-1);
+        const stepFinished =
+          previous?.stage === run.stage && lastUpdate !== undefined && lastUpdate !== previous.updates.at(-1);
+        const listIsStuck = askedAt !== undefined && (!tasks || Date.now() - askedAt >= STUCK_LIST_MS);
+        if (askedAt !== undefined && (finishedTasks > 0 || milestoneAdvanced || (stepFinished && listIsStuck))) {
           queueMicrotask(() => this.#pauseNow(jobId));
         }
         this.#emit({ type: "job-updated", jobId });
@@ -4802,7 +4809,7 @@ export class JobService {
       throw new Error("Este trabalho não está rodando agora.");
     }
     if (!this.#safePause.has(jobId)) {
-      this.#safePause.add(jobId);
+      this.#safePause.set(jobId, Date.now());
       const role = job.currentStage ? roleForStage(job.currentStage) : null;
       const label = role ? jobProviderDisplayName(job.roleAssignments[role]) : "o agente";
       this.db.appendTimelineEvent({
