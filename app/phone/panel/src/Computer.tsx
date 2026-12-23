@@ -39,9 +39,9 @@ export function HeatChip({ view, onOpen }: { view: LinkView; onOpen: () => void 
       type="button"
       onClick={onOpen}
       aria-label={`Temperatura do computador: ${heat.celsius} graus`}
-      className={`flex h-11 shrink-0 items-center gap-1 rounded-full px-3 text-[15px] font-semibold tabular-nums transition active:scale-95 ${level.chip}`}
+      className={`flex h-11 shrink-0 items-center gap-1 rounded-full px-3 max-[374px]:px-2.5 text-[15px] font-semibold tabular-nums transition active:scale-95 ${level.chip}`}
     >
-      <Thermometer className="h-4 w-4" strokeWidth={2.2} />
+      <Thermometer className="h-4 w-4 max-[374px]:hidden" strokeWidth={2.2} />
       {heat.celsius}°
     </button>
   );

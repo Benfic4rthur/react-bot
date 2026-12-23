@@ -25,7 +25,7 @@ export function QuotaChip({ view, job, onOpen }: { view: LinkView; job: PhoneJob
       type="button"
       onClick={onOpen}
       aria-label={`Franquia de ${job?.agent ?? "agente"}: ${spoken(quota)}`}
-      className="flex h-11 shrink-0 flex-col justify-center rounded-full bg-white/[0.07] px-3 text-[11px] leading-[15px] transition active:scale-95"
+      className="flex h-11 shrink-0 flex-col justify-center rounded-full bg-white/[0.07] px-3 max-[374px]:px-2 text-[11px] leading-[15px] transition active:scale-95"
     >
       {quota.fiveHours && <Line name="5h" left={quota.fiveHours.left} />}
       {quota.week && <Line name="Sem" left={quota.week.left} />}

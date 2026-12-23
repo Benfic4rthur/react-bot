@@ -1,5 +1,5 @@
 import type { PhoneJobCard, PhoneJobView, PhoneMessage } from "@openbot/contracts/phone-link";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Gauge } from "lucide-react";
 import { useState } from "react";
 import { MarkdownMessage } from "../../../src/renderer-react/src/components/MarkdownMessage";
 import { QuotaChip } from "./AgentQuota";
@@ -48,6 +48,7 @@ export function JobScreen({
   const job = open?.view ?? null;
   const card: PhoneJobCard | undefined = job ?? view.jobs?.find((entry) => entry.id === jobId);
   const { note, tasks } = splitAgentNote(job?.summary ?? null, job?.tasks ?? []);
+  const openEffort = () => onMenu({ type: "effort", jobId });
   const missing = view.status === "online" && view.jobs !== null && !card;
   return (
     <main className="room-for-bar mx-auto min-h-dvh max-w-xl px-4">
@@ -78,8 +79,13 @@ export function JobScreen({
         <PowerNotice link={link} view={view} />
         <HotNotice view={view} onOpen={() => onMenu({ type: "computer" })} />
         {missing && <p className="py-16 text-center text-sm text-zinc-500">Este trabalho não existe mais.</p>}
-        {job && (job.tone === "work" ? <Working job={job} note={note} tasks={tasks} /> : <Stopped job={job} />)}
-        {job && <Details job={job} onEffort={() => onMenu({ type: "effort", jobId: job.id })} />}
+        {job &&
+          (job.tone === "work" ? (
+            <Working job={job} note={note} tasks={tasks} onEffort={openEffort} />
+          ) : (
+            <Stopped job={job} onEffort={openEffort} />
+          ))}
+        {job && <Details job={job} />}
         {open?.messages && <Talk messages={open.messages} />}
         {!job && !missing && (view.status === "online" || view.status === "connecting") && (
           <div className="card h-80 animate-pulse" role="status" aria-label="Carregando trabalho" />
@@ -90,7 +96,32 @@ export function JobScreen({
   );
 }
 
-function Working({ job, note, tasks }: { job: PhoneJobView; note: string; tasks: PhoneJobView["tasks"] }) {
+function EffortButton({ job, onOpen }: { job: PhoneJobView; onOpen: () => void }) {
+  if (!job.efforts?.length) return null;
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="mt-4 flex min-h-11 items-center gap-2 rounded-full bg-white/[0.1] pr-3 pl-4 text-[15px] font-semibold text-zinc-100 transition active:scale-[0.98] active:bg-white/[0.16]"
+    >
+      <Gauge className="h-[18px] w-[18px] text-zinc-300" strokeWidth={2} aria-hidden="true" />
+      Esforço dos agentes
+      <ChevronRight className="h-4 w-4 text-zinc-400" aria-hidden="true" />
+    </button>
+  );
+}
+
+function Working({
+  job,
+  note,
+  tasks,
+  onEffort,
+}: {
+  job: PhoneJobView;
+  note: string;
+  tasks: PhoneJobView["tasks"];
+  onEffort: () => void;
+}) {
   const now = useNow(15_000);
   const color = agentColor(job.agent);
   const percent = job.whole?.percent ?? job.percent ?? 0;
@@ -121,6 +152,7 @@ function Working({ job, note, tasks }: { job: PhoneJobView; note: string; tasks:
         {job.startedAt && (
           <p className="mt-1 text-sm text-zinc-400">Trabalhando há {duration(Date.parse(job.startedAt), now)}</p>
         )}
+        <EffortButton job={job} onOpen={onEffort} />
       </div>
       <Steps job={job} color={color} />
       {tasks.length > 0 && <Tasks tasks={tasks} color={color} />}
@@ -173,7 +205,7 @@ function Steps({ job, color }: { job: PhoneJobView; color: string }) {
   );
 }
 
-function Stopped({ job }: { job: PhoneJobView }) {
+function Stopped({ job, onEffort }: { job: PhoneJobView; onEffort: () => void }) {
   return (
     <section className="card p-5" aria-label="Andamento">
       <div className="flex items-center gap-4">
@@ -188,6 +220,7 @@ function Stopped({ job }: { job: PhoneJobView }) {
           )}
         </div>
       </div>
+      <EffortButton job={job} onOpen={onEffort} />
     </section>
   );
 }
@@ -277,7 +310,7 @@ function TaskMark({ status, color }: { status: TaskStatus; color: string }) {
   return <span aria-hidden="true" className="h-5 w-5 shrink-0 rounded-full border-2 border-white/20" />;
 }
 
-function Details({ job, onEffort }: { job: PhoneJobView; onEffort: () => void }) {
+function Details({ job }: { job: PhoneJobView }) {
   const { passed, failed } = job.tests;
   const rows: { label: string; value: string; bad?: boolean }[] = [];
   if (job.roadmap)
@@ -289,36 +322,18 @@ function Details({ job, onEffort }: { job: PhoneJobView; onEffort: () => void })
       value: failed > 0 ? `${failed} com falha, ${passed} certos` : passed === 1 ? "1 passou" : `${passed} passaram`,
       bad: failed > 0,
     });
-  const canSeeEffort = Boolean(job.efforts?.length);
-  if (rows.length === 0 && !canSeeEffort) return null;
+  if (rows.length === 0) return null;
   return (
     <section className="space-y-3" aria-label="Detalhes">
       <h2 className="title-2">Detalhes</h2>
-      <div className="card divide-y divide-white/[0.06] px-4">
-        {canSeeEffort && (
-          <button
-            type="button"
-            onClick={onEffort}
-            className="flex min-h-13 w-full items-center justify-between gap-5 text-left text-[15px]"
-          >
-            <span className="text-zinc-400">Esforço dos agentes</span>
-            <span className="flex items-center gap-1 font-medium text-zinc-100">
-              Ver e mudar
-              <ChevronRight className="h-4 w-4 text-zinc-500" aria-hidden="true" />
-            </span>
-          </button>
-        )}
-        {rows.length > 0 && (
-          <dl className="divide-y divide-white/[0.06]">
-            {rows.map((row) => (
-              <div key={row.label} className="flex justify-between gap-5 py-3.5 text-[15px]">
-                <dt className="shrink-0 text-zinc-400">{row.label}</dt>
-                <dd className={`text-right font-medium ${row.bad ? "text-rose-300" : "text-zinc-100"}`}>{row.value}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-      </div>
+      <dl className="card divide-y divide-white/[0.06] px-4">
+        {rows.map((row) => (
+          <div key={row.label} className="flex justify-between gap-5 py-3.5 text-[15px]">
+            <dt className="shrink-0 text-zinc-400">{row.label}</dt>
+            <dd className={`text-right font-medium ${row.bad ? "text-rose-300" : "text-zinc-100"}`}>{row.value}</dd>
+          </div>
+        ))}
+      </dl>
     </section>
   );
 }
