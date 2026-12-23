@@ -780,7 +780,14 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       expect(service.getJob(jobId).timeline.filter((event) => event.metadata.githubPublish)).toHaveLength(1);
       expect(git("ls-remote", "origin", "refs/heads/main")).toContain(git("rev-parse", "HEAD"));
 
-      const next = service.getJob(jobId).job;
+      expect(service.getJob(jobId).job).toMatchObject({
+        status: "approved",
+        githubPublishStatus: "published",
+        projectStage: { number: 2, total: 2 },
+      });
+      expect(plans).toHaveLength(1);
+
+      const next = (await service.continueRoadmap(jobId)).job;
       expect(service.listJobs()).toHaveLength(1);
       expect(next.taskDescription).toContain("Etapa 2 de 2: Motor 3D");
       await service.waitForIdle(next.id);

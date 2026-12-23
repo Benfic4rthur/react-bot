@@ -1945,25 +1945,6 @@ export class JobService {
     return job?.status === "approved" && job.githubPublishStatus === "failed";
   }
 
-  async #startNextStage(jobId: string): Promise<void> {
-    if (this.#disposed) return;
-    try {
-      await this.continueRoadmap(jobId);
-      this.#emit({ type: "workspace-updated", jobId });
-    } catch (error) {
-      if (this.#disposed) return;
-      const message = error instanceof Error ? error.message : String(error);
-      this.#notice(
-        jobId,
-        "user_approval",
-        "A próxima etapa não começou sozinha",
-        `${message}\n\nA etapa aprovada já está no GitHub. Quando resolver, clique em Continuar.`,
-        { nextStageError: message },
-      );
-      this.#emit({ type: "workspace-updated", jobId });
-    }
-  }
-
   #previousPlan(job: JobSummary): string | null {
     const last = this.db.listStageRuns(job.id).at(-1);
     const refining =
@@ -2125,7 +2106,6 @@ export class JobService {
     const publisherId = job.roleAssignments.evaluate;
     const publisherLabel = jobProviderDisplayName(publisherId);
     const isStage = this.#roadmaps.get(job.projectId)?.activeJobId === jobId;
-    let nextStage = false;
 
     try {
       const lastApproval = this.db.listApprovals(jobId)[0];
@@ -2201,7 +2181,7 @@ export class JobService {
       }
       const doneAt = this.#now();
       this.db.transaction(() => {
-        nextStage = this.#roadmaps.finishStage(job.projectId, jobId, doneAt);
+        this.#roadmaps.finishStage(job.projectId, jobId, doneAt);
         this.db.updateJob(jobId, {
           githubPublishStatus: "published",
           githubPublishSummary: result.summary,
@@ -2249,7 +2229,6 @@ export class JobService {
       });
       this.#emit({ type: "workspace-updated", jobId });
     }
-    if (nextStage) await this.#startNextStage(jobId);
   }
 
   #requestContext(job: JobSummary, planning = false) {

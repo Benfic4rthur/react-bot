@@ -517,9 +517,7 @@ export function JobWorkspacePage({
     job.githubRepoFullName && (job.jobKind !== "maintenance" || policy) && policy?.strategy !== "local_only",
   );
   const stageNumber = roadmap?.activeJobId === job.id && roadmap.current !== null ? roadmap.current + 1 : 0;
-  const stageTotal = roadmap?.stages.length ?? 0;
   const stageGoesToGitHub = stageNumber > 0 && canPublish;
-  const stageUsesBranch = policy?.strategy === "branch_push" || policy?.strategy === "branch_pr";
   const isLockedApprovedCreation = job.jobKind === "task" && job.status === "approved" && !publishing;
   const currentRuns = stageRuns.slice(stageRuns.map((run) => run.stage).lastIndexOf("gpt_plan"));
   const isInterrupted = job.status === "paused_interrupted" || job.status === "failed";
@@ -1660,7 +1658,7 @@ export function JobWorkspacePage({
                   {stageNumber > 0 && (
                     <p className="mt-3 text-xs leading-relaxed text-zinc-300">
                       {stageGoesToGitHub
-                        ? "Esta etapa sobe para o GitHub assim que você aprovar. A próxima só começa depois que o envio for conferido."
+                        ? "Esta etapa sobe para o GitHub assim que você aprovar. A próxima só começa quando você clicar em Continuar."
                         : "Esta etapa vai ficar só neste computador. Escolha um repositório do GitHub acima para ter uma cópia segura dela."}
                     </p>
                   )}
@@ -1716,9 +1714,7 @@ export function JobWorkspacePage({
                         className="inline-flex items-center gap-1.5 rounded-xl bg-[#f3f4f6] px-4 py-2 text-xs font-semibold text-[#111214] hover:bg-white disabled:opacity-50"
                       >
                         <Upload className="h-4 w-4" />
-                        {stageGoesToGitHub && !stageUsesBranch && stageNumber < stageTotal
-                          ? `Aprovar, subir no GitHub e ir para a etapa ${stageNumber + 1}`
-                          : "Aprovar e subir no GitHub"}
+                        Aprovar e subir no GitHub
                       </button>
                     )}
                   </div>

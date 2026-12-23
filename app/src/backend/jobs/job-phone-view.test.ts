@@ -29,6 +29,8 @@ function setup() {
   };
   const move = (status: JobStatus, currentStage: JobStageId = "claude_implement") =>
     jobs.db.updateJob(job.id, { status, currentStage, updatedAt: new Date().toISOString() });
+  const upload = (githubPublishStatus: "publishing" | "published" | "failed") =>
+    jobs.db.updateJob(job.id, { githubPublishStatus, updatedAt: new Date().toISOString() });
   const ask = (createdAt: string) =>
     jobs.db.appendTimelineEvent({
       jobId: job.id,
@@ -57,7 +59,7 @@ function setup() {
       roleAssignments: { ...job.roleAssignments, implement },
       updatedAt: new Date().toISOString(),
     });
-  return { source, id: job.id, move, ask, say, live };
+  return { source, id: job.id, move, upload, ask, say, live };
 }
 
 describe("phone view", () => {
@@ -124,6 +126,21 @@ describe("phone notices", () => {
     expect(notices.changed(id)).toBeNull();
     move("awaiting_plan_approval");
     expect(notices.changed(id)).toMatchObject({ jobId: id, body: "O plano está pronto para sua aprovação." });
+    expect(notices.changed(id)).toBeNull();
+  });
+
+  it("tells when the approved result reached GitHub or not", () => {
+    const { source, id, move, upload } = setup();
+    const notices = new JobPhoneNotices(source);
+    move("approved", "user_approval");
+    upload("publishing");
+    expect(notices.changed(id)).toBeNull();
+    upload("failed");
+    expect(notices.changed(id)?.body).toContain("não subiu para o GitHub");
+    upload("publishing");
+    expect(notices.changed(id)).toBeNull();
+    upload("published");
+    expect(notices.changed(id)?.body).toBe("O resultado aprovado subiu para o GitHub.");
     expect(notices.changed(id)).toBeNull();
   });
 

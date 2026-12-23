@@ -192,13 +192,12 @@ export class ProjectRoadmapStore {
     this.save({ ...roadmap, activeJobId: null, current: nextStage(roadmap.stages) }, now);
   }
 
-  finishStage(projectId: string | null, jobId: string, now: string): boolean {
+  finishStage(projectId: string | null, jobId: string, now: string): void {
     const roadmap = this.get(projectId);
-    if (roadmap?.activeJobId !== jobId) return false;
+    if (roadmap?.activeJobId !== jobId) return;
     const stages = roadmap.stages.map((stage, index) => (index === roadmap.current ? { ...stage, done: true } : stage));
     const current = nextStage(stages);
     this.save({ ...roadmap, stages, activeJobId: null, current }, now);
-    return current !== null;
   }
 
   info(projectId: string | null): ProjectRoadmapInfo | null {

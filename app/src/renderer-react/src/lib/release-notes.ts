@@ -6,6 +6,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.105.0",
+    date: "22/12/2026",
+    items: [
+      "Aprovar uma etapa sobe para o GitHub e para. A próxima só começa quando você clicar em Continuar.",
+      "O celular avisa quando o envio ao GitHub terminou ou falhou.",
+    ],
+  },
+  {
     version: "0.104.1",
     date: "22/12/2026",
     items: [

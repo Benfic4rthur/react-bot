@@ -6,6 +6,16 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.105.0] - 2026-12-22
+
+### Changed
+
+- **A próxima etapa espera você:** aprovar uma etapa sobe o trabalho para o GitHub e para. A seguinte só começa quando você clica em **Continuar para a etapa N**, no computador ou no celular. Antes ela começava sozinha depois do envio.
+
+### Added
+
+- **Aviso do envio no celular:** ele avisa quando o resultado aprovado chegou ao GitHub ou quando o envio falhou.
+
 ## [0.104.1] - 2026-12-22
 
 ### Fixed

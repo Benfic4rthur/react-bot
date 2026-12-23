@@ -358,10 +358,11 @@ describe("TunaBot UI — projetos, configuração dos agentes, bloqueio de indis
     }
   });
 
-  it("sobe a etapa aprovada, avisa se o envio falhou e abre a próxima já começada", async () => {
+  it("sobe a etapa aprovada, avisa se o envio falhou e só começa a próxima quando o usuário manda", async () => {
     const sample = createSampleFolder("sample-envio");
     const { api, providersApi, githubApi, service } = createTestApi([]);
     api.retryTaskPublish = async (jobId) => service.retryTaskPublish(jobId);
+    api.continueRoadmap = (jobId) => service.continueRoadmap(jobId);
     try {
       const jobId = service.createJob({}).job.id;
       await service.setJobFolder({ jobId, folderPath: sample });
@@ -378,7 +379,7 @@ describe("TunaBot UI — projetos, configuração dos agentes, bloqueio de indis
       const [entry] = await screen.findAllByText("Envio");
       if (!entry) throw new Error("Trabalho não encontrado");
       fireEvent.click(entry);
-      const approve = await screen.findByRole("button", { name: "Aprovar, subir no GitHub e ir para a etapa 2" });
+      const approve = await screen.findByRole("button", { name: "Aprovar e subir no GitHub" });
       expect(screen.queryByRole("button", { name: "Aprovar apenas localmente" })).toBeNull();
       vi.spyOn(LocalSandboxStageExecutor.prototype, "runGitHubPublish").mockRejectedValueOnce(
         new Error("Sem internet."),
@@ -388,6 +389,11 @@ describe("TunaBot UI — projetos, configuração dos agentes, bloqueio de indis
       expect(card).toBeInTheDocument();
       expect(screen.getAllByText("Não subiu para o GitHub").length).toBeGreaterThan(0);
       fireEvent.click(screen.getByRole("button", { name: "Enviar de novo" }));
+      await act(() => service.waitForIdle(jobId));
+      expect(service.getJob(jobId).job.status).toBe("approved");
+      const next = await screen.findByRole("button", { name: "Continuar para a etapa 2" });
+      await waitFor(() => expect(next).toBeEnabled());
+      fireEvent.click(next);
       await waitFor(() =>
         expect(screen.getByRole("region", { name: "Etapas do projeto" })).toHaveTextContent("Etapa 2 de 2: Motor 3D"),
       );

@@ -76,7 +76,8 @@ describe("phone commands", () => {
     const stages = ["Base", "Vendas"].map((title) => ({ title, goal: "", done: false }));
     const roadmap = { stages, current: 0, activeJobId: jobId, lastJobId: jobId };
     const choices = phoneControls({ ...detail, work: { ...detail.work, roadmap } }).approval?.choices;
-    expect(choices).toMatchObject([{ publish: true, label: "Aprovar, subir no GitHub e ir para a etapa 2" }]);
+    expect(choices).toMatchObject([{ publish: true, label: "Aprovar e subir no GitHub" }]);
+    expect(choices?.[0]?.warning).toContain("A etapa 2 só começa quando você mandar.");
   });
 
   it("changes the effort of idle agents and locks the one at work", async () => {

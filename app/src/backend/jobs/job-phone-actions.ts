@@ -116,8 +116,8 @@ function approval(detail: JobDetail): PhoneApproval | null {
   const choices: PhoneApproval["choices"] = [];
   if (canPublish)
     choices.push({
-      label: callsNext ? `Aprovar, subir no GitHub e ir para a etapa ${stage + 1}` : "Aprovar e subir no GitHub",
-      warning: `O resultado será enviado para ${job.githubRepoFullName}.${callsNext ? " A próxima etapa começa sozinha depois do envio." : ""}`,
+      label: "Aprovar e subir no GitHub",
+      warning: `O resultado será enviado para ${job.githubRepoFullName}.${callsNext ? ` A etapa ${stage + 1} só começa quando você mandar.` : ""}`,
       publish: true,
     });
   if (!canPublish || stage === 0)

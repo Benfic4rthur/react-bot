@@ -298,7 +298,7 @@ export class JobPhoneNotices {
 
   constructor(source: PhoneJobSource) {
     this.#source = source;
-    for (const job of source.listJobs()) this.#last.set(job.id, job.status);
+    for (const job of source.listJobs()) this.#last.set(job.id, uploadState(job) ?? job.status);
   }
 
   changed(jobId: string): PhoneNotice | null {
@@ -308,7 +308,7 @@ export class JobPhoneNotices {
       return null;
     }
     const waiting = job.status === "paused_interrupted" ? (this.#source.getJob(jobId).quotaWait ?? null) : null;
-    const state = waiting ? "waiting_quota" : job.status;
+    const state = waiting ? "waiting_quota" : (uploadState(job) ?? job.status);
     const before = this.#last.get(jobId);
     if (before === state) return null;
     this.#last.set(jobId, state);
@@ -320,6 +320,12 @@ export class JobPhoneNotices {
     if (state === "running") return before === "waiting_quota" ? "A franquia renovou e o trabalho continuou." : null;
     if (state === "waiting_quota")
       return `A franquia acabou.${retryAt ? ` Ele tenta de novo às ${clock(retryAt)}.` : ""}`;
+    if (before === "publishing" && state === "failed_upload")
+      return "O resultado não subiu para o GitHub. Abra para enviar de novo.";
+    if (before === "publishing" && state === "published")
+      return job.projectStage
+        ? `A etapa aprovada subiu para o GitHub. Quando quiser, comece a etapa ${job.projectStage.number} de ${job.projectStage.total}.`
+        : "O resultado aprovado subiu para o GitHub.";
     if (before !== "running" && before !== "waiting_quota") return null;
     if (state === "awaiting_plan_approval") return "O plano está pronto para sua aprovação.";
     if (state === "awaiting_approval") return "A entrega está pronta para sua aprovação.";
@@ -329,6 +335,11 @@ export class JobPhoneNotices {
     const pause = this.#source.getJob(job.id).timeline.findLast((event) => event.kind === "stage_interrupted");
     return pause?.title.startsWith("Pausado") ? null : "O trabalho foi interrompido.";
   }
+}
+
+function uploadState(job: JobSummary): string | null {
+  if (job.status !== "approved" || !job.githubPublishStatus) return null;
+  return job.githubPublishStatus === "failed" ? "failed_upload" : job.githubPublishStatus;
 }
 
 function faceOf(job: JobSummary): JobAgentRole {
