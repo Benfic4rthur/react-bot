@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.109.1] - 2026-12-23
+
+### Fixed
+
+- **Marca esquecida em pastas:** quando dois agentes isolados trabalhavam ao mesmo tempo com pastas pessoais diferentes, uma pasta podia continuar fechada para os agentes depois que os dois terminavam. Agora ela é reaberta. Arquivos e programas do usuário nunca foram afetados.
+
 ## [0.109.0] - 2026-12-23
 
 ### Added

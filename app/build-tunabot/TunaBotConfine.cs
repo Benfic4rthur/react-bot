@@ -1408,7 +1408,12 @@ namespace TunaBotConfine
                 if (Paths.IsDirectory(dir)) Labels.MakeLowContainer(dir);
             OldContainers.Release(record.open);
             var known = new List<string>();
-            foreach (SessionRecord other in sessions.Load().Values) Paths.Union(known, other.lowRoots);
+            foreach (SessionRecord other in sessions.Load().Values)
+            {
+                Paths.Union(known, other.lowRoots);
+                Paths.Union(record.chain, Gates.Chain(record.privateRoots, other.open));
+                Paths.Union(record.chain, Gates.Chain(other.privateRoots, record.open));
+            }
             foreach (string root in writable)
             {
                 string parent = Paths.Parent(root);

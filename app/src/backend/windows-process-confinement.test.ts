@@ -323,6 +323,38 @@ describe.runIf(process.platform === "win32")("Windows isolation of agents (TunaB
     });
   }, 60_000);
 
+  it("restores a folder that only two agents running together had closed", async () => {
+    const { base, home, task, project } = computerWithProject();
+    const elsewhere = temporaryFolder();
+    const before = permissions(project);
+    const startAgent = async (userHome: string, folder: string) => {
+      vi.stubEnv("USERPROFILE", userHome);
+      const target = isolated(folder, "console.log('pronto'); process.stdin.resume()");
+      const agent = spawn(target.command, target.args, { cwd: folder, stdio: ["pipe", "pipe", "ignore"] });
+      await new Promise((ready) => agent.stdout.once("data", ready));
+      return async () => {
+        const ended = new Promise((done) => agent.once("exit", done));
+        agent.stdin.end();
+        await ended;
+        target.cleanup?.();
+      };
+    };
+    const inside = () => startAgent(home, task);
+    const outside = () => startAgent(base, elsewhere);
+    for (const { first, second } of [
+      { first: inside, second: outside },
+      { first: outside, second: inside },
+    ]) {
+      const stopFirst = await first();
+      const stopSecond = await second();
+      const closed = permissions(project);
+      await stopFirst();
+      await stopSecond();
+      expect(closed).not.toBe(before);
+      expect(permissions(project)).toBe(before);
+    }
+  }, 60_000);
+
   it("ends every child process when the launcher is killed", async () => {
     const { task } = computerWithProject();
     const script = `
