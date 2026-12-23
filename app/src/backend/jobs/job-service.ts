@@ -205,6 +205,9 @@ export const WORKFLOW_ROLE_LABELS: Record<JobWorkflowRole, string> = {
 const SIDE_ANSWER_ROLES = ["plan", "evaluate", "review", "implement"] as const;
 const SIDE_ANSWER_TIMEOUT_MS = 5 * 60_000;
 
+const FRESH_TASK_LIST_RULE =
+  "Lista de tarefas ao retomar: a lista antiga não aparece mais para o usuário, então crie uma nova agora, mesmo que você já tivesse uma nesta conversa. Coloque todos os passos da etapa, com os prontos já marcados como concluídos e o atual em andamento. Depois atualize a lista a cada passo que começar ou terminar: sem isso, o usuário acha que o trabalho parou.";
+
 export class JobService {
   readonly db: JobDatabase;
   readonly #protectedRoots: string[];
@@ -4774,10 +4777,16 @@ export class JobService {
       stage,
       round: job.revisionRound,
       providerId: job.roleAssignments[role],
-      tasks: activity.tasks ?? [],
+      tasks: this.#knownTasks(jobId, stage, activity.tasks),
       updates: activity.updates.slice(-8),
     };
     this.#progress.write(jobId, progress);
+  }
+
+  #knownTasks(jobId: string, stage: JobStageId, tasks: JobLiveActivity["tasks"]): JobLiveTask[] {
+    if (tasks && tasks.length > 0) return tasks;
+    const job = this.db.getJobSummary(jobId);
+    return (job && this.#savedProgress(jobId, stage, job.revisionRound)?.tasks) ?? [];
   }
 
   #savedProgress(jobId: string, stage: JobStageId, round: number): JobQuotaHandoff | null {
@@ -4978,7 +4987,7 @@ export class JobService {
     const activity = last?.stage === stage ? last : null;
     return {
       providerId: job.roleAssignments[role],
-      tasks: activity?.tasks ?? [],
+      tasks: this.#knownTasks(jobId, stage, activity?.tasks),
       updates: activity?.updates.slice(-8) ?? [],
     };
   }
@@ -5211,6 +5220,7 @@ export class JobService {
     if (handoff.updates.length > 0) {
       lines.push(`Últimas atualizações de ${previous}:`, ...handoff.updates.map((update) => `- ${update}`));
     }
+    lines.push(FRESH_TASK_LIST_RULE);
     return lines.join("\n");
   }
 
@@ -5251,6 +5261,7 @@ export class JobService {
     if (saved && saved.updates.length > 0) {
       lines.push("Últimas atualizações antes de parar:", ...saved.updates.map((update) => `- ${update}`));
     }
+    lines.push(FRESH_TASK_LIST_RULE);
     return lines.join("\n");
   }
 

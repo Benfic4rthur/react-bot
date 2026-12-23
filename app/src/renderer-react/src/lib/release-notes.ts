@@ -6,6 +6,11 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.103.3",
+    date: "22/12/2026",
+    items: ["Ao retomar um trabalho, o agente refaz a lista de tarefas com o que já está pronto marcado."],
+  },
+  {
     version: "0.103.2",
     date: "22/12/2026",
     items: [

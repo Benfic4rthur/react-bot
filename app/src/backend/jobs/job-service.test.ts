@@ -138,9 +138,21 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
           return true;
         },
         hasQuota: (providerId) => providerId !== "claude" || Date.now() >= claudeBackAt,
-        runIsolatedProviderTurn: async ({ role, providerId, prompt }) => {
+        runIsolatedProviderTurn: async ({ role, providerId, prompt, onActivity }) => {
           calls.push({ role, providerId, prompt });
           if (role === "implement") {
+            onActivity?.({
+              summary: "Trabalhando",
+              updates: [],
+              updatedAt: new Date().toISOString(),
+              tasks:
+                providerId === "claude"
+                  ? [
+                      { text: "Montar o motor", status: "completed" },
+                      { text: "Desenhar os planetas", status: "inProgress" },
+                    ]
+                  : null,
+            });
             if (claudeBackAt === 0) claudeBackAt = Date.now() + options.claudeBackIn;
             if (providerId === "claude" && Date.now() < claudeBackAt)
               throw new QuotaExhaustedError("Sem franquia disponível em Claude no momento.", claudeBackAt);
@@ -194,6 +206,8 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
         await expect.poll(() => status(service, jobId), { timeout: 5_000 }).toBe("awaiting_approval");
         expect(implementers().map((call) => call.providerId)).toEqual(["claude", "antigravity", "claude"]);
         expect(implementers()[2]?.prompt).toContain("Continuação: Antigravity começou esta etapa");
+        expect(implementers()[2]?.prompt).toContain("Lista de tarefas ao retomar:");
+        expect(implementers()[2]?.prompt).toContain("1. [x] Montar o motor");
         const done = service.getJob(jobId);
         expect(done.quotaWait).toBeNull();
         expect(done.job.roleAssignments.implement).toBe("claude");

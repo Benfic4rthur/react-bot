@@ -6,6 +6,13 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.103.3] - 2026-12-22
+
+### Fixed
+
+- **Lista de tarefas ao retomar:** o agente podia continuar o trabalho sem refazer a lista, e o progresso parecia parado. Agora o TunaBot pede uma lista nova a cada retomada, com o que já está pronto marcado, e pede que ela seja atualizada a cada passo.
+- **Lista antiga não se perde:** se o trabalho parar antes de o agente refazer a lista, a anterior continua guardada para a próxima retomada.
+
 ## [0.103.2] - 2026-12-22
 
 ### Fixed
