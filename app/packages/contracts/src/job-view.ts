@@ -267,7 +267,7 @@ export function promptNote(text: string): string {
 
 export function plainMarkdownPreview(text: string): string {
   return visibleMarkdown(text)
-    .replace(/^[ \t]*\|?[ \t]*:?-{3,}:?[ \t]*(?:\|[ \t]*:?-{3,}:?[ \t]*)*\|?[ \t]*$/gmu, "")
+    .replace(/(?:^[ \t]*\|.*\|[ \t]*\n)?^[ \t]*\|?[ \t]*:?-{3,}:?[ \t]*(?:\|[ \t]*:?-{3,}:?[ \t]*)*\|?[ \t]*$/gmu, "")
     .replace(
       /^[ \t]*\|(.*)\|[ \t]*$/gmu,
       (_row, cells: string) =>
@@ -280,6 +280,7 @@ export function plainMarkdownPreview(text: string): string {
     .replaceAll("**", "")
     .replaceAll("__", "")
     .replaceAll("`", "")
+    .replace(/^([ \t]*(?:#{1,6}|[-*+]|\d+[.)])[ \t]+.*[^\s.!?:;,…])[ \t]*$/gmu, "$1.")
     .replace(/^[#>*\s-]+/gmu, "")
     .replace(/\s+/gu, " ")
     .trim();

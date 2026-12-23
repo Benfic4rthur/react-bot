@@ -452,7 +452,7 @@ describe("extractLiveActivity", () => {
     );
     const formatted = "## Plano\n\n| Recurso | Ganho |\n|---|---|\n| Mapa | Busca |\n\n- Tempo\n- Mundos";
     expect(extractLiveActivity([said("1", formatted)], new Set(), "").summary).toBe(formatted);
-    expect(plainMarkdownPreview(formatted)).toBe("Plano Recurso: Ganho. Mapa: Busca. Tempo Mundos");
+    expect(plainMarkdownPreview(formatted)).toBe("Plano. Mapa: Busca. Tempo. Mundos.");
   });
 });
 
