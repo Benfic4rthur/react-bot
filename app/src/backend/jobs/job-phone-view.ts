@@ -235,7 +235,9 @@ function statusLabel(job: JobSummary): string {
 }
 
 function requestStart(detail: JobDetail): string | null {
-  const request = detail.timeline.findLast((event) => event.actor === "user" && !event.metadata.note);
+  const request = detail.timeline.findLast(
+    (event) => event.actor === "user" && event.kind !== "system_notice" && !event.metadata.note,
+  );
   return request?.createdAt ?? detail.stageRuns[0]?.startedAt ?? null;
 }
 

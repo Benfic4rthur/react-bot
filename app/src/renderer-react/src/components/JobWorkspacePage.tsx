@@ -2800,7 +2800,9 @@ interface RequestProgress {
 }
 
 function requestProgress(detail: JobDetail): RequestProgress | null {
-  const lastRequest = detail.timeline.findLast((event) => event.actor === "user" && !event.metadata.note);
+  const lastRequest = detail.timeline.findLast(
+    (event) => event.actor === "user" && event.kind !== "system_notice" && !event.metadata.note,
+  );
   const startedAt = lastRequest?.createdAt ?? detail.stageRuns[0]?.startedAt;
   if (!startedAt) return null;
   const running = new Set(detail.stageRuns.filter((run) => run.status === "running").map((run) => run.id));

@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [Unreleased]
+
+### Fixed
+
+- **Tempo de trabalho:** mudar o esforço com o trabalho rodando não zera mais o relógio "trabalhando há".
+
 ## [0.104.0] - 2026-12-22
 
 ### Added

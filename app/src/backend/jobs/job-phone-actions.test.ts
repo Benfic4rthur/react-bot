@@ -97,7 +97,16 @@ describe("phone commands", () => {
     await expect(runPhoneAction(jobs, { type: "effort", jobId, role: "review", effort: "low" })).rejects.toThrow(
       "está trabalhando agora",
     );
+    const view = new JobPhoneView({
+      listJobs: () => jobs.listJobs(),
+      listProjects: () => jobs.listProjects(),
+      getJob: (id) => jobs.getJob(id),
+      summary: (id) => jobs.db.getJobSummary(id),
+      archive: () => readArchive(jobs.db.db),
+    });
+    const { startedAt } = view.job(jobId).view;
     await runPhoneAction(jobs, { type: "effort", jobId, role: "implement", effort: "high" });
+    expect(view.job(jobId).view.startedAt).toBe(startedAt);
     expect([shown("review")?.effort, shown("implement")?.effort]).toEqual(["high", "high"]);
   });
 
