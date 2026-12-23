@@ -24,6 +24,7 @@ import { type DynamicRecord, isDynamicRecord } from "@openbot/contracts/runtime-
 import type { JobSessionMap } from "./job-database";
 import { git } from "./job-git";
 import { deliverPrompt } from "./job-long-prompt";
+import { QuotaExhaustedError } from "./job-quota-wait";
 
 const PORTUGUESE_PROGRESS_RULE =
   "Idioma: escreva em português do Brasil todas as mensagens de andamento, comentários intermediários, itens da sua lista de tarefas e a resposta final. Nomes de arquivos, comandos, código e termos técnicos ficam como estão.\n\nLista de tarefas: antes de ler ou editar qualquer arquivo, crie sua lista de tarefas (todo list) com todos os passos desta etapa, cada um curto e concreto, e mantenha a lista atualizada: marque cada tarefa como em andamento ao começar e como concluída ao terminar. Se descobrir um passo novo, acrescente à lista. O TunaBot usa essa lista para mostrar o progresso real ao usuário.";
@@ -585,7 +586,15 @@ export interface OpenBotLiveBridge {
     signal: AbortSignal;
     onUsage?: (usage: JobTurnUsage) => void;
     onActivity?: (activity: Omit<JobLiveActivity, "stage">) => void;
+    onQuotaNotice?: (notice: JobQuotaNotice) => void;
   }): Promise<OpenBotTurnResult>;
+}
+
+export interface JobQuotaNotice {
+  stopping: boolean;
+  left: number;
+  week: boolean;
+  delivered: boolean;
 }
 
 export interface OpenBotTurnResult {
@@ -593,6 +602,21 @@ export interface OpenBotTurnResult {
   replyText: string;
   usage?: JobTurnUsage | null;
   quota?: Promise<JobQuotaSpend[] | null>;
+}
+
+function recordQuotaNotice(ctx: JobStageContext, { stopping, left, week, delivered }: JobQuotaNotice): void {
+  const amount = `${left < 1 ? "menos de 1%" : `${Math.floor(left)}%`} da franquia ${week ? "da semana" : "de 5 horas"}`;
+  if (!delivered && !stopping) return;
+  ctx.recordAction(
+    ctx.providerId,
+    stopping
+      ? `Franquia quase no fim: ${ctx.providerLabel} está salvando o trabalho para pausar`
+      : `Franquia baixa: ${ctx.providerLabel} vai escolher tarefas que caibam no que resta`,
+    stopping
+      ? `Resta ${amount}. Ele termina o que está aberto, grava onde parou e o trabalho pausa para não perder nada.`
+      : `Resta ${amount}. Ele não começa nada grande que possa ficar pela metade.`,
+    { quotaNotice: true },
+  );
 }
 
 export class OpenBotLiveStageExecutor implements JobStageExecutor {
@@ -682,6 +706,12 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         signal: ctx.signal,
         onUsage: (usage) => ctx.reportLiveUsage?.(usage),
         onActivity: (activity) => ctx.reportLiveActivity?.(activity),
+        onQuotaNotice: (notice) => recordQuotaNotice(ctx, notice),
+      })
+      .catch((error: unknown) => {
+        if (!isAnswer && error instanceof QuotaExhaustedError && error.agentId)
+          ctx.saveSessionMap({ ...ctx.sessionMap, [mapKey]: error.agentId });
+        throw error;
       })
       .finally(delivered.remove);
     const applyQuota = ctx.recordTurnUsage?.(result.usage ?? null);

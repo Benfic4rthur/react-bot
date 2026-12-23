@@ -6,6 +6,17 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.110.0] - 2026-12-23
+
+### Added
+
+- **Pausa antes de a franquia acabar:** o agente é avisado quando restam 6% da franquia de 5 horas (3% da semanal) e passa a escolher só o que cabe. Com 3% (1% na semanal) ele termina o que está aberto, grava onde parou e o trabalho pausa. Se ele não parar, o TunaBot pausa por ele. Com agente reserva configurado, o trabalho passa para a reserva em vez de pausar.
+- **Aviso do motivo:** a conversa, a bandeja e o celular dizem que o trabalho foi pausado para não perder nada, mostram onde o agente parou e quando ele continua sozinho.
+
+### Fixed
+
+- **Conversa perdida:** quando a franquia acabava logo na primeira resposta de um agente, a conversa dele era apagada. Agora ela é guardada e continua do mesmo ponto.
+
 ## [0.109.1] - 2026-12-23
 
 ### Fixed

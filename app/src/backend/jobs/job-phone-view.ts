@@ -5,6 +5,7 @@ import {
   type JobDetail,
   type JobLiveActionKind,
   type JobProjectSummary,
+  type JobQuotaWait,
   type JobStatus,
   type JobSummary,
   jobProviderDisplayName,
@@ -140,7 +141,7 @@ export class JobPhoneView {
             ? splitAtSentence(visibleMarkdown(liveActivity.summary).trim(), 6_000).head
             : null,
         waitingFor: detail.quotaWait
-          ? "A franquia acabou. Ele volta sozinho quando ela renovar."
+          ? `${detail.quotaWait.early ? "Pausado antes de a franquia acabar." : "A franquia acabou."} Ele volta sozinho quando ela renovar.`
           : issues > 0
             ? pendingNotice(issues)
             : (WAITING[job.status] ?? null),
@@ -320,14 +321,14 @@ export class JobPhoneNotices {
     const before = this.#last.get(jobId);
     if (before === state) return null;
     this.#last.set(jobId, state);
-    const body = this.#body(job, state, before, waiting?.retryAt ?? null);
+    const body = this.#body(job, state, before, waiting);
     return body ? { jobId, title: job.projectName || job.title, body } : null;
   }
 
-  #body(job: JobSummary, state: string, before: string | undefined, retryAt: string | null): string | null {
+  #body(job: JobSummary, state: string, before: string | undefined, waiting: JobQuotaWait | null): string | null {
     if (state === "running") return before === "waiting_quota" ? "A franquia renovou e o trabalho continuou." : null;
     if (state === "waiting_quota")
-      return `A franquia acabou.${retryAt ? ` Ele tenta de novo às ${clock(retryAt)}.` : ""}`;
+      return `${waiting?.early ? "A franquia está quase acabando e o trabalho foi pausado para não perder nada." : "A franquia acabou."}${waiting ? ` Ele ${waiting.early ? "volta" : "tenta de novo"} às ${clock(waiting.retryAt)}.` : ""}`;
     if (before === "publishing" && state === "failed_upload")
       return "O resultado não subiu para o GitHub. Abra para enviar de novo.";
     if (before === "publishing" && state === "published")

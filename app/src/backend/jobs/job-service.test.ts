@@ -136,10 +136,15 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
   });
 
   describe("franquia esgotada", () => {
-    const quotaSetup = (options: { claudeBackIn: number; reserveBackIn: number | null; reserveWorksFor?: number }) => {
+    const quotaSetup = (options: {
+      claudeBackIn: number;
+      reserveBackIn: number | null;
+      reserveWorksFor?: number;
+      early?: boolean;
+    }) => {
       const claude = { reset: false };
       const env = createTempWorkspace();
-      const calls: Array<{ role: string; providerId: string; prompt: string }> = [];
+      const calls: Array<{ role: string; providerId: string; prompt: string; existingAgentId?: string }> = [];
       let claudeBackAt = 0;
       const liveExecutor = new OpenBotLiveStageExecutor({
         getProviderStatuses: () =>
@@ -156,8 +161,8 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
           return true;
         },
         hasQuota: (providerId) => providerId !== "claude" || Date.now() >= claudeBackAt,
-        runIsolatedProviderTurn: async ({ role, providerId, prompt, onActivity }) => {
-          calls.push({ role, providerId, prompt });
+        runIsolatedProviderTurn: async ({ role, providerId, prompt, existingAgentId, onActivity }) => {
+          calls.push({ role, providerId, prompt, existingAgentId });
           if (role === "implement") {
             onActivity?.({
               summary: "Trabalhando",
@@ -173,7 +178,15 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
             });
             if (claudeBackAt === 0) claudeBackAt = Date.now() + options.claudeBackIn;
             if (providerId === "claude" && Date.now() < claudeBackAt)
-              throw new QuotaExhaustedError("Sem franquia disponível em Claude no momento.", claudeBackAt);
+              throw options.early
+                ? Object.assign(
+                    new QuotaExhaustedError("Claude está com 3% da franquia de 5 horas.", claudeBackAt, {
+                      early: true,
+                      note: "Motor pronto. Falta desenhar os planetas.",
+                    }),
+                    { agentId: "conversa-do-claude" },
+                  )
+                : new QuotaExhaustedError("Sem franquia disponível em Claude no momento.", claudeBackAt);
             if (providerId === "antigravity" && options.reserveBackIn !== null)
               throw new QuotaExhaustedError(
                 "Sem franquia disponível em Antigravity no momento.",
@@ -191,12 +204,12 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       });
       const open = (quotaPollMs?: number) =>
         new JobService({ dbPath: env.dbPath, liveExecutor, quotaMarginMs: 0, ...(quotaPollMs ? { quotaPollMs } : {}) });
-      const start = async (service: JobService) => {
+      const start = async (service: JobService, fallbackProviderId: "antigravity" | null = "antigravity") => {
         const jobId = service.createJob({ executionMode: "openbot_live" }).job.id;
         const configs = service.getJob(jobId).job.roleModelConfigs;
         service.setJobRoleModelConfigs({
           jobId,
-          roleModelConfigs: { ...configs, implement: { ...configs.implement, fallbackProviderId: "antigravity" } },
+          roleModelConfigs: { ...configs, implement: { ...configs.implement, fallbackProviderId } },
         });
         await service.setJobFolder({ jobId, folderPath: env.glintFolder });
         await service.confirmJobStart({ jobId, taskDescription: "Criar o aplicativo" });
@@ -239,6 +252,44 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
         expect(done.timeline.some((event) => event.metadata.quotaResumed === true && event.actor === "system")).toBe(
           true,
         );
+      } finally {
+        await service.dispose();
+      }
+    });
+
+    it("pausa antes de a franquia acabar e continua com a mesma conversa e o recado de onde parou", async () => {
+      const { open, start, implementers } = quotaSetup({ claudeBackIn: 700, reserveBackIn: 60_000, early: true });
+      const service = open();
+      try {
+        const jobId = await start(service);
+        expect(implementers()[1]?.prompt).toContain("Motor pronto. Falta desenhar os planetas.");
+        await expect.poll(() => status(service, jobId), { timeout: 5_000 }).toBe("awaiting_approval");
+        expect(implementers().map((call) => [call.providerId, call.existingAgentId])).toEqual([
+          ["claude", undefined],
+          ["antigravity", undefined],
+          ["claude", "conversa-do-claude"],
+        ]);
+      } finally {
+        await service.dispose();
+      }
+    });
+
+    it("mostra que a pausa foi para não perder nada quando não há agente reserva", async () => {
+      const { open, start, implementers } = quotaSetup({ claudeBackIn: 700, reserveBackIn: null, early: true });
+      const service = open();
+      try {
+        const jobId = await start(service, null);
+        const waiting = service.getJob(jobId);
+        expect(waiting).toMatchObject({
+          job: { status: "paused_interrupted" },
+          quotaWait: { resetKnown: true, early: true },
+        });
+        const notice = waiting.timeline.findLast((event) => event.metadata.quotaEarly === true);
+        expect(notice?.title).toContain("Pausado antes de a franquia acabar");
+        expect(notice?.body).toContain("Falta desenhar os planetas.");
+        await expect.poll(() => status(service, jobId), { timeout: 5_000 }).toBe("awaiting_approval");
+        expect(implementers()[1]?.prompt).toContain("Falta desenhar os planetas.");
+        expect(implementers()[1]?.prompt).toContain("a sua franquia estava no fim. Ela renovou.");
       } finally {
         await service.dispose();
       }

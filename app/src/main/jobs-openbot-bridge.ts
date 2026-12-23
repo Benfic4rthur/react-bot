@@ -41,6 +41,7 @@ import type { OpenBotLiveBridge, OpenBotTurnResult } from "../backend/jobs/job-e
 import { QuotaExhaustedError } from "../backend/jobs/job-quota-wait";
 import { canConfineProcesses } from "../backend/process-confinement";
 import type { AgentFolders } from "./agent-folders";
+import { QuotaWatch, quotaLowError, quotaNotice, quotaState, readPauseNote } from "./job-quota-watch";
 
 export interface LiveBridgeAgentService
   extends Pick<
@@ -50,6 +51,7 @@ export interface LiveBridgeAgentService
     | "getTurnUsage"
     | "listQueue"
     | "cancelQueuedMessage"
+    | "sendQueuedMessage"
     | "interrupt"
     | "quotaReturned"
     | "deleteAgent"
@@ -60,6 +62,9 @@ export interface LiveBridgeAgentService
     | "sendMessage"
   > {
   getStatus(): { providers?: AgentProviderStatus[] | undefined };
+  steerQueuedMessage(
+    input: Parameters<AgentService["steerQueuedMessage"]>[0],
+  ): Effect.Effect<void, { readonly cause: unknown }>;
   createAgentProfile(
     input: Parameters<AgentService["createAgentProfile"]>[0],
   ): Effect.Effect<AgentSummary, { readonly cause: unknown }>;
@@ -100,7 +105,14 @@ async function readQuotaWindows(
   model: string | null,
 ): Promise<Map<number, QuotaReading> | null> {
   const usage = await withTimeout(runCauseEffect(service.getUsage()), QUOTA_LOOKUP_TIMEOUT_MS).catch(() => null);
-  if (!usage) return null;
+  return usage ? usageWindows(usage, providerId, model) : null;
+}
+
+function usageWindows(
+  usage: AccountUsage,
+  providerId: AgentProviderId,
+  model: string | null,
+): Map<number, QuotaReading> | null {
   const limit = pickLimitForProvider(usage.limits, providerId);
   if (!limit || limit.readFailed) return null;
   const windows = new Map<number, QuotaReading>();
@@ -703,6 +715,21 @@ async function stopEarlierAgents(service: LiveBridgeAgentService, jobId: string,
   }
 }
 
+async function steerIntoTurn(service: LiveBridgeAgentService, agentId: string, text: string): Promise<boolean> {
+  const turnId = service.getRuntimeSnapshot().activeTurns.find((turn) => turn.agentId === agentId)?.turnId;
+  if (!turnId) return false;
+  const receipt = await runCauseEffect(service.sendQueuedMessage({ agentId, text }));
+  const deliveryId = receipt.deliveries[0]?.id;
+  if (!deliveryId) return false;
+  try {
+    await runCauseEffect(service.steerQueuedMessage({ agentId, deliveryId, expectedTurnId: turnId }));
+    return true;
+  } catch {
+    await runCauseEffect(service.cancelQueuedMessage(agentId, deliveryId)).catch(() => undefined);
+    return false;
+  }
+}
+
 async function cleanupFailedTurn(
   service: LiveBridgeAgentService,
   agentId: string,
@@ -843,6 +870,13 @@ export function createOpenBotLiveBridge(
         );
       }
 
+      const quotaBeforeAt = Date.now();
+      const quotaBefore = await readQuotaWindows(service, input.providerId, effectiveModel);
+      const quotaAtStart = input.disposable ? null : quotaState(quotaBefore);
+      if (quotaAtStart?.level === "stop" && quotaAtStart.left > 0)
+        throw quotaLowError(input.providerId, quotaAtStart, null);
+      const prompt = quotaAtStart?.level === "low" ? `${input.prompt}\n\n${quotaNotice(quotaAtStart)}` : input.prompt;
+
       let agentId = existingAgent?.id;
       let agentAccountId = existingAccountId;
       let createdInThisCall = false;
@@ -925,8 +959,6 @@ export function createOpenBotLiveBridge(
       const seenMessageIds = new Set(previousSnapshot.messages.map((message) => message.id));
       const usageSince = new Date(Date.now() - 5_000).toISOString();
       const turnIds = new Set<string>();
-      const quotaBeforeAt = Date.now();
-      const quotaBefore = await readQuotaWindows(service, input.providerId, effectiveModel);
 
       let cleanupWait = () => {};
       let markSentAndCheckHeld = () => {};
@@ -959,6 +991,21 @@ export function createOpenBotLiveBridge(
         liveAction = { kind, detail: compactActivityText(detail), at };
       };
       const activeAgentId = agentId;
+      const pauseForQuota = (error: QuotaExhaustedError) => {
+        error.agentId = activeAgentId;
+        return error;
+      };
+      let stopForQuota = (_error: QuotaExhaustedError) => {};
+      const quotaWatch = input.disposable
+        ? null
+        : new QuotaWatch({
+            startLevel: quotaAtStart?.level ?? "fine",
+            read: () => readQuotaWindows(service, input.providerId, effectiveModel),
+            deliver: (text) => steerIntoTurn(service, activeAgentId, text),
+            onNotice: ({ level, left, week }, delivered) =>
+              input.onQuotaNotice?.({ stopping: level === "stop", left, week, delivered }),
+            stop: (state) => stopForQuota(quotaLowError(input.providerId, state, null)),
+          });
 
       const updateRuntimeMetrics = (snapshot: AgentRuntimeSnapshot | null) => {
         const tokens = readRuntimeContextTokens(snapshot, activeAgentId);
@@ -1013,6 +1060,7 @@ export function createOpenBotLiveBridge(
           timer = setTimeout(() => fail(idleError()), LIVE_TURN_IDLE_TIMEOUT_MS);
         };
         markObservedActivity = markActivity;
+        stopForQuota = (error) => fail(pauseForQuota(error));
 
         const onAbort = () => {
           fail(new Error("aborted"));
@@ -1032,6 +1080,7 @@ export function createOpenBotLiveBridge(
           }
           if (event.type === "usage-changed") {
             latestUsage = event.usage;
+            quotaWatch?.note(usageWindows(event.usage, input.providerId, effectiveModel));
             return;
           }
           if (event.type === "turn-started" && event.agentId === activeAgentId) {
@@ -1098,6 +1147,7 @@ export function createOpenBotLiveBridge(
         };
 
         const cleanup = () => {
+          quotaWatch?.end();
           clearTimeout(timer);
           if (settleDelayTimer !== null) {
             clearTimeout(settleDelayTimer);
@@ -1140,7 +1190,7 @@ export function createOpenBotLiveBridge(
         const receipt = await runCauseEffect(
           service.sendMessage({
             agentId,
-            text: input.prompt,
+            text: prompt,
           }),
         );
         sentDeliveryIds = receipt.deliveries.map((delivery) => delivery.id);
@@ -1187,7 +1237,7 @@ export function createOpenBotLiveBridge(
             const extracted = extractLiveActivity(
               snapshot.messages,
               seenMessageIds,
-              isPromptEcho(latestProgressText, input.prompt) ? "" : latestProgressText,
+              isPromptEcho(latestProgressText, prompt) ? "" : latestProgressText,
             );
             if (extracted.footprint > lastFootprint) {
               lastFootprint = extracted.footprint;
@@ -1229,7 +1279,8 @@ export function createOpenBotLiveBridge(
       try {
         outcome = await turnPromise;
       } catch (error) {
-        await cleanupFailedTurn(service, agentId, sentDeliveryIds, createdInThisCall);
+        const keepsAgent = error instanceof QuotaExhaustedError;
+        await cleanupFailedTurn(service, agentId, sentDeliveryIds, createdInThisCall && !keepsAgent);
         throw error;
       } finally {
         clearInterval(liveTimer);
@@ -1253,11 +1304,12 @@ export function createOpenBotLiveBridge(
           isUsageLimit = true;
         }
 
-        await cleanupFailedTurn(service, agentId, sentDeliveryIds, createdInThisCall);
+        const keepsAgent = isUsageLimit && !input.disposable;
+        await cleanupFailedTurn(service, agentId, sentDeliveryIds, createdInThisCall && !keepsAgent);
 
         if (isUsageLimit) {
           const resetsAt = outcome.usageLimitReached?.resetsAt ?? runtimeLimit.resetsAt ?? exhausted?.resetsAt ?? null;
-          throw quotaExhausted(input.providerId, label, exhausted?.windowLabel ?? null, resetsAt);
+          throw pauseForQuota(quotaExhausted(input.providerId, label, exhausted?.windowLabel ?? null, resetsAt));
         }
 
         if (outcome.lastFailureCause === "rate_limit") {
@@ -1284,6 +1336,12 @@ export function createOpenBotLiveBridge(
 
       const updatedSnapshot = await runCauseEffect(service.readConversation(agentId));
       const replyText = extractAssistantReply(updatedSnapshot.messages, seenMessageIds);
+      const lowQuota = quotaWatch?.state ?? (quotaAtStart?.level === "low" ? quotaAtStart : null);
+      const pauseNote = lowQuota ? readPauseNote(replyText) : null;
+      if (lowQuota && pauseNote !== null) {
+        await cleanupFailedTurn(service, agentId, [], false);
+        throw pauseForQuota(quotaLowError(input.providerId, lowQuota, pauseNote));
+      }
 
       const quota = (async (): Promise<JobQuotaSpend[] | null> => {
         if (!quotaBefore) return null;

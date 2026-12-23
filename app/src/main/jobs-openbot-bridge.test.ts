@@ -14,7 +14,7 @@ import {
 import { plainMarkdownPreview } from "@openbot/contracts/job-view";
 import type { CauseCode } from "@openbot/telemetry";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { FailureSignal } from "../backend/agent/failure-signal";
 import {
   createOpenBotLiveBridge,
@@ -41,6 +41,7 @@ function createFakeEnvironment(options?: {
   emitUsageChanged?: AccountUsage;
   holdOnSend?: boolean;
   keepsWorking?: boolean;
+  refusesNotices?: boolean;
   failOnlyOnSendIndex?: number;
   assistantReplies?: Array<{ text: string; itemType?: string }>;
 }) {
@@ -53,6 +54,7 @@ function createFakeEnvironment(options?: {
   const deletedAgents: string[] = [];
   const returnedQuotas: string[] = [];
   const interruptedTurns: Array<{ agentId: string; turnId: string }> = [];
+  const notices: string[] = [];
   const sentPrompts: Array<{ agentId: string; text: string }> = [];
   let sendCount = 0;
   let currentRuntime: AgentRuntimeSnapshot = {
@@ -177,6 +179,23 @@ function createFakeEnvironment(options?: {
       queuedByAgent.set(
         agentId,
         current.filter((id) => id !== deliveryId),
+      );
+      return Effect.void;
+    },
+    sendQueuedMessage: (input: { agentId: string; text: string }) => {
+      const id = `notice_${notices.length + 1}`;
+      notices.push(input.text);
+      queuedByAgent.set(input.agentId, [...(queuedByAgent.get(input.agentId) ?? []), id]);
+      return Effect.succeed({
+        messageId: id,
+        deliveries: [{ id, recipientAgentId: input.agentId, status: "queued" as const, position: 1 }],
+      });
+    },
+    steerQueuedMessage: ({ agentId, deliveryId }: { agentId: string; deliveryId: string }) => {
+      if (options?.refusesNotices) return Effect.fail(lifecycleFailure("This agent cannot take a message now."));
+      queuedByAgent.set(
+        agentId,
+        (queuedByAgent.get(agentId) ?? []).filter((id) => id !== deliveryId),
       );
       return Effect.void;
     },
@@ -416,6 +435,16 @@ function createFakeEnvironment(options?: {
     folders,
     callOrder,
     sentPrompts,
+    notices,
+    say: (agentId: string, text: string) =>
+      messagesByAgent.get(agentId)?.push({
+        id: `said_${text.length}`,
+        author: "assistant",
+        text,
+        itemType: "final_answer",
+        createdAt: new Date().toISOString(),
+        status: "completed",
+      }),
     createdInputs,
     updatedInputs,
     cancelledDeliveries,
@@ -684,7 +713,7 @@ describe("createOpenBotLiveBridge", () => {
     ).rejects.toThrow(/Sem franquia disponível em GPT \(Codex\) no momento.*Claude Code ou Antigravity/u);
   });
 
-  it("explains interrupted requeued usage-limit turns, includes reset window, cancels queued delivery, and deletes newly created agent", async () => {
+  it("explains interrupted requeued usage-limit turns, includes reset window, cancels queued delivery, and keeps the agent to continue later", async () => {
     const resetsAt = Math.floor(Date.now() / 1_000) + 90 * 60;
     const { service, folders, cancelledDeliveries, deletedAgents } = createFakeEnvironment({
       turnStatus: "interrupted",
@@ -723,7 +752,8 @@ describe("createOpenBotLiveBridge", () => {
     expect(caught?.message).toMatch(/renova em 1h (?:29|30)m/u);
     expect(caught?.message).not.toContain("status interrupted");
     expect(cancelledDeliveries).toEqual([{ agentId: "agent_1", deliveryId: "del_1" }]);
-    expect(deletedAgents).toEqual(["agent_1"]);
+    expect(deletedAgents).toEqual([]);
+    expect(caught).toMatchObject({ agentId: "agent_1", early: false });
   });
 
   it("captures usage-limit-reached emitted shortly after turn-completed interrupted", async () => {
@@ -928,7 +958,7 @@ describe("createOpenBotLiveBridge", () => {
       }),
     ).rejects.toThrow(/Sem franquia disponível em GPT \(Codex\) no momento \(renova em (?:1h 59m|2h)\)/u);
     expect(cancelledDeliveries).toEqual([{ agentId: "agent_1", deliveryId: "del_1" }]);
-    expect(deletedAgents).toEqual(["agent_1"]);
+    expect(deletedAgents).toEqual([]);
   });
 
   it("exposes available models, applies requested model/effort on creation, clamps unsupported effort, and updates reused agents", async () => {
@@ -1128,6 +1158,145 @@ describe("createOpenBotLiveBridge", () => {
     await stopped;
     expect(interruptedTurns).toEqual([{ agentId: "agent_1", turnId: "turn_1" }]);
     expect(deletedAgents).toEqual(["agent_1"]);
+  });
+
+  describe("when the quota is about to end", () => {
+    const RESET = Math.floor(Date.now() / 1_000) + 3_600;
+    const used = (fiveHours: number, week = 10): AccountUsage => ({
+      limits: [
+        {
+          id: "claude",
+          primary: { usedPercent: fiveHours, windowDurationMins: 300, resetsAt: RESET },
+          secondary: { usedPercent: week, windowDurationMins: 10_080, resetsAt: RESET + 86_400 },
+        },
+      ],
+    });
+    const startWork = async (options: Parameters<typeof createFakeEnvironment>[0] = {}) => {
+      const env = createFakeEnvironment({ keepsWorking: true, ...options });
+      const told: unknown[] = [];
+      const turn = createOpenBotLiveBridge(env.service, env.folders).runIsolatedProviderTurn({
+        ...work,
+        signal: new AbortController().signal,
+        onQuotaNotice: (notice) => told.push(notice),
+      });
+      const ended = turn.then(
+        (value) => ({ value, error: null }),
+        (error: unknown) => ({ value: null, error }),
+      );
+      await vi.waitFor(() => expect(env.sentPrompts).toHaveLength(1));
+      const finish = (text: string) => {
+        env.say("agent_1", text);
+        const base = { agentId: "agent_1", threadId: "thread_1", turnId: "turn_1" };
+        env.emitter.emit("event", { type: "turn-completed", ...base, status: "completed" });
+      };
+      const usage = (value: AccountUsage) => env.emitter.emit("event", { type: "usage-changed", usage: value });
+      return { ...env, told, ended, finish, usage };
+    };
+
+    it("warns the agent once at 6% and again at 3%, and pauses with its note", async () => {
+      const { usage, notices, told, ended, finish, deletedAgents } = await startWork();
+      usage(used(93));
+      expect(notices).toHaveLength(0);
+      usage(used(94));
+      usage(used(95));
+      await vi.waitFor(() => expect(told).toHaveLength(1));
+      usage(used(97));
+      await vi.waitFor(() => expect(told).toHaveLength(2));
+      expect(told).toEqual([
+        { stopping: false, left: 6, week: false, delivered: true },
+        { stopping: true, left: 3, week: false, delivered: true },
+      ]);
+      expect(notices).toHaveLength(2);
+      finish(
+        "PAUSA POR FRANQUIA\n\nMotor pronto. Falta a tela.\n\n**PAUSA POR FRANQUIA**\nMotor pronto. Falta a tela.",
+      );
+      expect((await ended).error).toMatchObject({
+        early: true,
+        note: "Motor pronto. Falta a tela.",
+        agentId: "agent_1",
+        resetsAt: RESET * 1_000,
+      });
+      expect(deletedAgents).toEqual([]);
+    });
+
+    it("accepts the finished work when the agent ends everything in time", async () => {
+      const { usage, ended, finish } = await startWork();
+      usage(used(97));
+      finish("Tudo pronto e testado.");
+      expect((await ended).value).toMatchObject({ replyText: "Tudo pronto e testado." });
+    });
+
+    it("pauses for the agent that cannot be warned", async () => {
+      const { usage, ended, interruptedTurns, cancelledDeliveries, deletedAgents } = await startWork({
+        refusesNotices: true,
+      });
+      usage(used(98));
+      expect((await ended).error).toMatchObject({ early: true, agentId: "agent_1" });
+      expect(cancelledDeliveries).toContainEqual({ agentId: "agent_1", deliveryId: "notice_1" });
+      expect(interruptedTurns).toEqual([{ agentId: "agent_1", turnId: "turn_1" }]);
+      expect(deletedAgents).toEqual([]);
+    });
+
+    it.each([
+      [97, 5 * 60_000],
+      [99, 60_000],
+    ])("pauses for the agent that does not stop at %i%% used", async (percent, grace) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+      try {
+        const { usage, ended, interruptedTurns } = await startWork();
+        usage(used(percent));
+        await vi.advanceTimersByTimeAsync(grace - 1_000);
+        expect(interruptedTurns).toHaveLength(0);
+        await vi.advanceTimersByTimeAsync(2_000);
+        expect((await ended).error).toMatchObject({ early: true });
+        expect(interruptedTurns).toHaveLength(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("uses smaller limits for the week", async () => {
+      const { usage, told, finish, ended } = await startWork();
+      usage(used(10, 96));
+      usage(used(10, 97));
+      await vi.waitFor(() => expect(told).toHaveLength(1));
+      usage(used(10, 99));
+      await vi.waitFor(() => expect(told).toHaveLength(2));
+      expect(told).toEqual([
+        { stopping: false, left: 3, week: true, delivered: true },
+        { stopping: true, left: 1, week: true, delivered: true },
+      ]);
+      finish("Pronto.");
+      await ended;
+    });
+
+    it("does not start with less than the minimum, but still answers a question", async () => {
+      const env = createFakeEnvironment({ usage: used(98) });
+      const bridge = createOpenBotLiveBridge(env.service, env.folders);
+      const signal = new AbortController().signal;
+      await expect(bridge.runIsolatedProviderTurn({ ...work, signal })).rejects.toMatchObject({ early: true });
+      expect(env.sentPrompts).toHaveLength(0);
+      await expect(bridge.runIsolatedProviderTurn({ ...work, disposable: true, signal })).resolves.toBeTruthy();
+    });
+
+    it("tells the agent from the start when little is left, and ignores a window that already renewed", async () => {
+      const low = await startWork({ usage: used(95) });
+      expect(low.sentPrompts[0]?.text).toContain("você tem 5% da franquia de 5 horas");
+      low.finish("Pronto.");
+      await low.ended;
+      const old = used(99);
+      const renewed = await startWork({
+        usage: {
+          limits: old.limits.map((limit) => ({
+            ...limit,
+            primary: { usedPercent: 99, windowDurationMins: 300, resetsAt: 1_700_000_000 },
+          })),
+        },
+      });
+      expect(renewed.sentPrompts[0]?.text).toBe(work.prompt);
+      renewed.finish("Pronto.");
+      await renewed.ended;
+    });
   });
 
   it("stops an earlier agent of the same job before a new one starts", async () => {

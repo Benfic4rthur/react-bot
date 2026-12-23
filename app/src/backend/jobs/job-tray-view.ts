@@ -128,7 +128,10 @@ function headline(detail: JobDetail, view: PhoneJobView): string {
     const doing = job.jobKind === "onboarding" ? null : job.currentStage && DOING[job.currentStage];
     return doing ? `${view.agent} ${doing}` : [view.agent, phase].filter(Boolean).join(" · ");
   }
-  if (quotaWait) return `A franquia acabou. Ele tenta de novo sozinho às ${clock(quotaWait.retryAt)}.`;
+  if (quotaWait)
+    return quotaWait.early
+      ? `Pausado antes de a franquia acabar. Ele volta sozinho às ${clock(quotaWait.retryAt)}.`
+      : `A franquia acabou. Ele tenta de novo sozinho às ${clock(quotaWait.retryAt)}.`;
   if (job.status === "awaiting_approval" && pendingIssues(detail).length > 0 && view.waitingFor) return view.waitingFor;
   if (job.status === "awaiting_approval" && view.roadmap)
     return `A etapa ${view.roadmap.number} ficou pronta e espera sua aprovação.`;

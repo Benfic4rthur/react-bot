@@ -151,7 +151,16 @@ import {
 } from "./job-github";
 import { JobKindDatabase } from "./job-kind-database";
 import { JobProgressStore, type SavedJobProgress } from "./job-progress-store";
-import { QUOTA_BLIND_RETRY_MS, QUOTA_WAIT_POLL_MS, type QuotaRetry, quotaRetry, readQuotaWait } from "./job-quota-wait";
+import {
+  QUOTA_BLIND_RETRY_MS,
+  QUOTA_PAUSE_MARKER,
+  QUOTA_WAIT_POLL_MS,
+  QuotaExhaustedError,
+  type QuotaRetry,
+  quotaPauseText,
+  quotaRetry,
+  readQuotaWait,
+} from "./job-quota-wait";
 import {
   continueTask,
   dropsRoadmap,
@@ -2938,7 +2947,8 @@ export class JobService {
       if (signal.aborted || this.#disposed) return;
       const message = error instanceof Error ? error.message : String(error);
       const now = this.#now();
-      const isQuotaExhausted = message.startsWith("Sem franquia disponível em ");
+      const paused = error instanceof QuotaExhaustedError && error.early ? error : null;
+      const isQuotaExhausted = paused !== null || message.startsWith("Sem franquia disponível em ");
       if (this.#safePause.has(jobId) && (isQuotaExhausted || isNetworkFailure(message))) {
         this.#pauseNow(
           jobId,
@@ -2951,9 +2961,9 @@ export class JobService {
         this.#waitForNetwork(jobId, message);
         return;
       }
-      const handoff = isQuotaExhausted ? this.#quotaHandoff(jobId, stage) : null;
+      const handoff = isQuotaExhausted ? this.#quotaHandoff(jobId, stage, paused?.note ?? null) : null;
       if (handoff && this.#switchToFallback(jobId, stage, handoff, error, now)) return;
-      const quotaWait = handoff ? this.#nextQuotaRetry(jobId, stage) : null;
+      const quotaWait = handoff ? this.#nextQuotaRetry(jobId, stage, paused !== null) : null;
       this.db.transaction(() => {
         this.db.interruptOpenStageRuns(jobId, now);
         this.db.updateJob(jobId, {
@@ -2966,16 +2976,21 @@ export class JobService {
           kind: "system_notice",
           actor: "system",
           stage,
-          title: isQuotaExhausted
-            ? `Franquia esgotada em ${stageDisplayName(stage)}`
-            : `Falha na etapa ${stageDisplayName(stage)}`,
-          body: isQuotaExhausted
-            ? `${message}\n\nO progresso ficou salvo e o trabalho continua sozinho quando a franquia renovar.`
-            : `${message}\n\nVocê pode corrigir o ambiente/provedor ou alternar o modo de execução e retomar o trabalho a partir desta etapa.`,
+          title: paused
+            ? `Pausado antes de a franquia acabar em ${stageDisplayName(stage)}`
+            : isQuotaExhausted
+              ? `Franquia esgotada em ${stageDisplayName(stage)}`
+              : `Falha na etapa ${stageDisplayName(stage)}`,
+          body: paused
+            ? quotaPauseText(paused)
+            : isQuotaExhausted
+              ? `${message}\n\nO progresso ficou salvo e o trabalho continua sozinho quando a franquia renovar.`
+              : `${message}\n\nVocê pode corrigir o ambiente/provedor ou alternar o modo de execução e retomar o trabalho a partir desta etapa.`,
           metadata: {
             error: message,
             failedStage: stage,
             ...(isQuotaExhausted ? { quotaExhausted: true } : {}),
+            ...(paused ? { quotaEarly: true } : {}),
             ...(handoff ? { handoff } : {}),
             ...(quotaWait ? { quotaWait } : {}),
           },
@@ -4284,7 +4299,8 @@ export class JobService {
       if (signal.aborted || this.#disposed) return;
       const message = error instanceof Error ? error.message : String(error);
       const now = this.#now();
-      const isQuotaExhausted = message.startsWith("Sem franquia disponível em ");
+      const paused = error instanceof QuotaExhaustedError && error.early ? error : null;
+      const isQuotaExhausted = paused !== null || message.startsWith("Sem franquia disponível em ");
       if (this.#safePause.has(jobId) && (isQuotaExhausted || isNetworkFailure(message))) {
         this.#pauseNow(
           jobId,
@@ -4297,9 +4313,9 @@ export class JobService {
         this.#waitForNetwork(jobId, message);
         return;
       }
-      const handoff = isQuotaExhausted ? this.#quotaHandoff(jobId, stage) : null;
+      const handoff = isQuotaExhausted ? this.#quotaHandoff(jobId, stage, paused?.note ?? null) : null;
       if (handoff && this.#switchToFallback(jobId, stage, handoff, error, now)) return;
-      const quotaWait = handoff ? this.#nextQuotaRetry(jobId, stage) : null;
+      const quotaWait = handoff ? this.#nextQuotaRetry(jobId, stage, paused !== null) : null;
       const flow = this.#work.getFlow(jobId);
       this.db.transaction(() => {
         this.db.interruptOpenStageRuns(jobId, now);
@@ -4311,14 +4327,19 @@ export class JobService {
         this.#notice(
           jobId,
           stage,
-          isQuotaExhausted
-            ? `Franquia esgotada: ${FLOW_TITLES[flow?.kind ?? "onboarding"]}`
-            : `Falha: ${FLOW_TITLES[flow?.kind ?? "onboarding"]}`,
-          `${message}\n\nO que já foi analisado ficou salvo. ${quotaWait ? "O trabalho continua sozinho quando a franquia renovar. Se preferir, corrija" : "Corrija"} o problema e clique em Retomar trabalho${flow?.kind === "audit" ? ", ou cancele a auditoria" : ""}.`,
+          paused
+            ? `Pausado antes de a franquia acabar: ${FLOW_TITLES[flow?.kind ?? "onboarding"]}`
+            : isQuotaExhausted
+              ? `Franquia esgotada: ${FLOW_TITLES[flow?.kind ?? "onboarding"]}`
+              : `Falha: ${FLOW_TITLES[flow?.kind ?? "onboarding"]}`,
+          paused
+            ? quotaPauseText(paused)
+            : `${message}\n\nO que já foi analisado ficou salvo. ${quotaWait ? "O trabalho continua sozinho quando a franquia renovar. Se preferir, corrija" : "Corrija"} o problema e clique em Retomar trabalho${flow?.kind === "audit" ? ", ou cancele a auditoria" : ""}.`,
           {
             error: message,
             failedStage: stage,
             ...(isQuotaExhausted ? { quotaExhausted: true } : {}),
+            ...(paused ? { quotaEarly: true } : {}),
             ...(handoff ? { handoff } : {}),
             ...(quotaWait ? { quotaWait } : {}),
           },
@@ -5196,7 +5217,7 @@ export class JobService {
     this.#resumedTasks.set(jobId, { stage, tasks, regrouped: null });
   }
 
-  #quotaHandoff(jobId: string, stage: JobStageId): JobQuotaHandoff | null {
+  #quotaHandoff(jobId: string, stage: JobStageId, note: string | null): JobQuotaHandoff | null {
     const role = roleForStage(stage);
     const job = this.db.getJobSummary(jobId);
     if (!role || !job) return null;
@@ -5205,7 +5226,10 @@ export class JobService {
     return {
       providerId: job.roleAssignments[role],
       tasks: this.#knownTasks(jobId, stage, activity?.tasks),
-      updates: activity?.updates.slice(-8) ?? [],
+      updates: [
+        ...(activity?.updates.filter((update) => !note || !update.includes(QUOTA_PAUSE_MARKER)).slice(-8) ?? []),
+        ...(note ? [note] : []),
+      ],
     };
   }
 
@@ -5232,7 +5256,7 @@ export class JobService {
     return this.getJob(jobId);
   }
 
-  #nextQuotaRetry(jobId: string, stage: JobStageId): JobQuotaWait | null {
+  #nextQuotaRetry(jobId: string, stage: JobStageId, early: boolean): JobQuotaWait | null {
     const role = roleForStage(stage);
     const job = this.db.getJobSummary(jobId);
     const exhausted = this.#exhaustedProviders.get(jobId);
@@ -5240,7 +5264,9 @@ export class JobService {
     const next = [job.roleAssignments[role], job.roleModelConfigs[role].fallbackProviderId]
       .flatMap((providerId) => (providerId ? (exhausted.get(providerId) ?? []) : []))
       .sort((left, right) => left.at - right.at)[0];
-    return next ? { retryAt: new Date(next.at).toISOString(), resetKnown: next.resetKnown } : null;
+    return next
+      ? { retryAt: new Date(next.at).toISOString(), resetKnown: next.resetKnown, ...(early ? { early } : {}) }
+      : null;
   }
 
   #clearQuotaTimer(jobId: string): void {
@@ -5335,6 +5361,7 @@ export class JobService {
       primaryReasoningEffort: primary.reasoningEffort,
       ...(primary.chosenEfforts ? { chosenEfforts: primary.chosenEfforts } : {}),
     };
+    const early = error instanceof QuotaExhaustedError && error.early;
     const previousLabel = jobProviderDisplayName(handoff.providerId);
     const fallbackLabel = jobProviderDisplayName(fallback);
     const doneTasks = handoff.tasks.filter((task) => task.status === "completed").length;
@@ -5350,9 +5377,15 @@ export class JobService {
         kind: "system_notice",
         actor: "system",
         stage,
-        title: `A franquia de ${previousLabel} acabou. ${fallbackLabel} assume ${WORKFLOW_ROLE_LABELS[role].toLowerCase()}`,
+        title: `A franquia de ${previousLabel} ${early ? "está no fim" : "acabou"}. ${fallbackLabel} assume ${WORKFLOW_ROLE_LABELS[role].toLowerCase()}`,
         body: `${message}\n\n${fallbackLabel} é o agente reserva deste papel. Ele recebe a lista de tarefas e as últimas atualizações, confere o que já foi alterado no projeto e continua de onde ${previousLabel} parou.${progress}`,
-        metadata: { failedStage: stage, quotaExhausted: true, fallbackProviderId: fallback, handoff },
+        metadata: {
+          failedStage: stage,
+          quotaExhausted: true,
+          ...(early ? { quotaEarly: true } : {}),
+          fallbackProviderId: fallback,
+          handoff,
+        },
         createdAt: now,
       });
     });
@@ -5422,10 +5455,11 @@ export class JobService {
     const handoff = finishedSince ? null : parseQuotaHandoff(notice.metadata.handoff);
     if (!handoff) return null;
     const previous = jobProviderDisplayName(handoff.providerId);
+    const ended = notice.metadata.quotaEarly === true ? "estava no fim" : "acabou";
     const lines = [
       handoff.providerId === providerId
-        ? "Continuação: você já estava nesta etapa e parou porque a sua franquia acabou. Ela renovou."
-        : `Continuação: ${previous} começou esta etapa e parou porque a franquia dele acabou. Você assume a partir daqui.`,
+        ? `Continuação: você já estava nesta etapa e parou porque a sua franquia ${ended}. Ela renovou.`
+        : `Continuação: ${previous} começou esta etapa e parou porque a franquia dele ${ended}. Você assume a partir daqui.`,
       "Antes de editar, rode `git status`, `git diff` e `git log --oneline -10` na pasta do projeto para ver o que já foi feito. Não desfaça o trabalho anterior: continue de onde parou.",
     ];
     if (handoff.tasks.length > 0) {

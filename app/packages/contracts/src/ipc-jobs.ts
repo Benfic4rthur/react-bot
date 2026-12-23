@@ -1278,6 +1278,7 @@ export interface JobLiveTask {
 export interface JobQuotaWait {
   retryAt: string;
   resetKnown: boolean;
+  early?: boolean;
 }
 
 export interface JobQuotaHandoff {

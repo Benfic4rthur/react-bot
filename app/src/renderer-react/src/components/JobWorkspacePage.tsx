@@ -1615,8 +1615,12 @@ export function JobWorkspacePage({
                     <PauseCircle className="mt-0.5 h-5 w-5 shrink-0 text-orange-300" />
                     <div>
                       <h2 className="text-sm font-medium text-orange-200">
-                        {detail.quotaWait ? "Sem franquia, esperando para continuar" : "Trabalho pausado"} em{" "}
-                        {stageLabel(job.interruptedStage ?? job.currentStage)}
+                        {detail.quotaWait
+                          ? detail.quotaWait.early
+                            ? "Pausado antes de a franquia acabar"
+                            : "Sem franquia, esperando para continuar"
+                          : "Trabalho pausado"}{" "}
+                        em {stageLabel(job.interruptedStage ?? job.currentStage)}
                       </h2>
                       <p className="mt-0.5 text-xs text-zinc-300">
                         {detail.quotaWait
@@ -1972,7 +1976,7 @@ export function JobWorkspacePage({
                             ? `Alinhe o plano com ${coordinatorLabel} ou aprove acima`
                             : isInterrupted
                               ? detail.quotaWait
-                                ? "Sem franquia · Volta sozinho quando ela renovar"
+                                ? `${detail.quotaWait.early ? "Pausado para não perder nada" : "Sem franquia"} · Volta sozinho quando ela renovar`
                                 : "Trabalho pausado · Use Retomar trabalho"
                               : isFinished
                                 ? "Continuar a conversa"
