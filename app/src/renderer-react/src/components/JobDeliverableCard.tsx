@@ -14,6 +14,7 @@ interface JobDeliverableCardProps {
   onToggle?: () => void;
   onRefresh: () => void;
   onLaunch: (action: JobDeliverableAction) => void;
+  onConfigureUpdates?: () => void;
 }
 
 export function JobDeliverableCard({
@@ -25,6 +26,7 @@ export function JobDeliverableCard({
   onToggle,
   onRefresh,
   onLaunch,
+  onConfigureUpdates,
 }: JobDeliverableCardProps) {
   if (!status || status.kind === "unknown") return null;
 
@@ -221,6 +223,21 @@ export function JobDeliverableCard({
               </button>
             )}
           </div>
+
+          {status.privateUpdatesRepo && onConfigureUpdates && (
+            <div className="mt-3 border-t border-white/[0.07] pt-3">
+              <p className="text-[11px] leading-relaxed text-zinc-300">
+                O repositório é privado, então quem instalar este programa não recebe as versões novas sozinho.
+              </p>
+              <button
+                type="button"
+                onClick={onConfigureUpdates}
+                className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#202228] px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-[#2a2d35]"
+              >
+                Ver o passo a passo
+              </button>
+            </div>
+          )}
 
           {feedback && (
             <p

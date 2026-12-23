@@ -423,6 +423,7 @@ import {
   decodeSynthesizedReaderSpeech,
   decodeTrayPanelState,
   decodeTunaBotUpdateState,
+  decodeUpdateFeedCheck,
 } from "./job-decoding";
 import { decodeMacAutomationResults } from "./mac-automation-decoding";
 import {
@@ -2109,6 +2110,7 @@ const openbotApi: OpenBotDesktopApi = {
     deleteJob: decodeVoid,
     deleteProject: decodeVoid,
     inspectDeliverable: decodeJobDeliverableStatus,
+    checkUpdateFeed: decodeUpdateFeedCheck,
     launchDeliverable: decodeLaunchJobDeliverableResult,
     openGitHubRepo: decodeVoid,
     openJobLink: decodeOpenJobLinkResult,

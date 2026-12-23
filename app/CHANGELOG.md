@@ -6,6 +6,13 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.109.0] - 2026-12-23
+
+### Added
+
+- **Aviso de repositório privado:** quando o projeto é um programa que se atualiza pelo GitHub e o repositório é privado, o TunaBot avisa que quem instalar não vai receber as versões novas sozinho. Antes ele não dizia nada.
+- **Passo a passo para resolver:** o botão do aviso ensina a criar um endereço de atualização próprio no Cloudflare, com o código pronto para copiar, um teste que diz qual passo faltou e o pedido já escrito para o agente. A chave do GitHub fica só na conta de quem criou.
+
 ## [0.108.1] - 2026-12-23
 
 ### Fixed

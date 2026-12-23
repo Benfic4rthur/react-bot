@@ -16,6 +16,7 @@ interface Release {
 
 export type Caller = (url: string, init?: RequestInit) => Promise<Response>;
 
+const FEEDS = "";
 const FILE_NAME = /^[\w.-]+\.(?:yml|exe|blockmap)$/u;
 
 async function readReleases(response: Response): Promise<Release[]> {
@@ -35,7 +36,7 @@ export async function serveUpdate(
   const path = new URL(request.url).pathname.slice(1);
   const feed = path.slice(0, path.lastIndexOf("/"));
   const file = path.slice(feed.length + 1);
-  const known = (env.FEEDS ?? "").split(",").some((entry) => entry.trim() !== "" && entry.trim() === feed);
+  const known = (env.FEEDS ?? FEEDS).split(",").some((entry) => entry.trim() !== "" && entry.trim() === feed);
   if (!known || !FILE_NAME.test(file)) return plain("Não encontrado", 404);
   if (!env.GITHUB_TOKEN) return plain("Atualizações ainda não configuradas", 503);
   const fullName = feed.split("/").slice(-2).join("/");
@@ -46,7 +47,7 @@ export async function serveUpdate(
       headers: {
         accept,
         authorization: `Bearer ${env.GITHUB_TOKEN}`,
-        "user-agent": "tunabot-versoes",
+        "user-agent": "atualizacoes",
         "x-github-api-version": "2022-11-28",
       },
     });
@@ -58,7 +59,7 @@ export async function serveUpdate(
   const releases = (await readReleases(list)).filter((release) => !release.draft && !release.prerelease);
   const searched = file === "latest.yml" ? releases.slice(0, 1) : releases;
   const asset = searched.flatMap((release) => release.assets).find((entry) => entry.name === file);
-  if (!asset) return plain("Não encontrado", 404);
+  if (!asset) return plain(releases.length === 0 ? "Nenhuma versão publicada" : "Não encontrado", 404);
 
   const download = await github(asset.url, "application/octet-stream");
   const location = download.headers.get("location");

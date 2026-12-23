@@ -23,6 +23,8 @@ import {
   type ReaderSpeechState,
   type SynthesizedReaderSpeech,
   type TunaBotUpdateState,
+  UPDATE_FEED_RESULTS,
+  type UpdateFeedCheck,
 } from "@openbot/contracts/ipc";
 import type { RemoteControlState } from "@openbot/contracts/phone-link";
 import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
@@ -191,6 +193,14 @@ export function decodeOpenJobLinkResult(value: unknown): OpenJobLinkResult {
   return result;
 }
 
+export function decodeUpdateFeedCheck(value: unknown): UpdateFeedCheck {
+  const record = requireRecord(value, "UpdateFeedCheck");
+  const result = UPDATE_FEED_RESULTS.find((candidate) => candidate === record.result);
+  if (!result || (record.feedUrl !== null && !isString(record.feedUrl)))
+    throw new Error("Invalid UpdateFeedCheck payload.");
+  return { result, feedUrl: record.feedUrl };
+}
+
 export function decodeJobImagePreview(value: unknown): JobImagePreview {
   const record = requireRecord(value, "JobImagePreview");
   if (record.dataUrl !== null && (!isString(record.dataUrl) || !record.dataUrl.startsWith("data:image/"))) {
@@ -236,6 +246,7 @@ export function decodeJobDeliverableStatus(value: unknown): JobDeliverableStatus
     typeof record.canStartLocalDev !== "boolean" ||
     !nullableString(record.devCommandLabel) ||
     typeof record.publishesUpdates !== "boolean" ||
+    !nullableString(record.privateUpdatesRepo) ||
     !nullableString(record.updateVersion) ||
     !isString(record.summary)
   ) {

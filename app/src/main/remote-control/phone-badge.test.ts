@@ -27,7 +27,7 @@ function openWorker() {
     const work: Promise<unknown>[] = [];
     for (let index = 0; index < count; index += 1)
       listeners.get("push")?.({
-        data: { json: () => ({ title: "AIternum", body: "Plano pronto", jobId: "a" }) },
+        data: { json: () => ({ title: "Meu Jogo", body: "Plano pronto", jobId: "a" }) },
         waitUntil: (task: Promise<unknown>) => work.push(task),
       });
     await Promise.all(work);

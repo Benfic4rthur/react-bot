@@ -63,11 +63,11 @@ describe("tray panel data", () => {
         ],
       },
     }));
-    const id = add("AIternum", "running");
+    const id = add("Meu Jogo", "running");
     const [job] = view.state().jobs;
     expect(job).toMatchObject({
       id,
-      name: "AIternum",
+      name: "Meu Jogo",
       tone: "work",
       headline: "Claude está programando",
       now: `Tarefa 2: ${LONG}`,
@@ -78,7 +78,7 @@ describe("tray panel data", () => {
     });
     expect(job?.whole?.percent).toBeGreaterThanOrEqual(22);
     expect(job?.whole?.percent).toBeLessThan(33);
-    expect(view.tooltip()).toBe("AIternum · Etapa 3 de 9\nClaude está programando · 1 de 4 tarefas");
+    expect(view.tooltip()).toBe("Meu Jogo · Etapa 3 de 9\nClaude está programando · 1 de 4 tarefas");
   });
 
   it("follows the task count even after a short list had already finished", () => {
@@ -96,7 +96,7 @@ describe("tray panel data", () => {
         })),
       },
     }));
-    add("AIternum", "running");
+    add("Meu Jogo", "running");
     expect(view.state().jobs[0]?.stage?.percent).toBe(99);
     done = 4;
     total = 10;
@@ -119,10 +119,10 @@ describe("tray panel data", () => {
   it("says nothing runs and names the last job when everything is stopped", () => {
     const { view, add } = setup();
     expect(view.state()).toEqual({ jobs: [], last: null });
-    add("AIternum", "paused_interrupted");
+    add("Meu Jogo", "paused_interrupted");
     const { jobs, last } = view.state();
     expect(jobs).toEqual([]);
-    expect(last?.text).toMatch(/^Último: AIternum, pausado às? \d\d:\d\d$/);
+    expect(last?.text).toMatch(/^Último: Meu Jogo, pausado às? \d\d:\d\d$/);
     expect(view.tooltip()).toBeNull();
   });
 
@@ -132,7 +132,7 @@ describe("tray panel data", () => {
         ? { quotaWait: { retryAt: "2026-12-23T08:10:00.000Z", resetKnown: true } }
         : {},
     );
-    add("AIternum", "paused_interrupted");
+    add("Meu Jogo", "paused_interrupted");
     const [job] = view.state().jobs;
     expect(job?.tone).toBe("pause");
     expect(job?.headline).toMatch(/^A franquia acabou\. Ele tenta de novo sozinho às \d\d:\d\d\.$/);

@@ -47,6 +47,8 @@ import type {
   SynthesizedReaderSpeech,
   SynthesizeReaderInput,
   TunaBotUpdateState,
+  UpdateFeedCheck,
+  UpdateFeedCheckInput,
 } from "@openbot/contracts/ipc-jobs";
 import type { RemoteControlState, RemoteHeatInput } from "@openbot/contracts/phone-link";
 import type { TrayPanelAction, TrayPanelState } from "@openbot/contracts/tray-panel";
@@ -89,6 +91,7 @@ export interface JobsApi {
   deleteProject(projectId: string): Promise<void>;
   inspectDeliverable?(jobId: string): Promise<JobDeliverableStatus>;
   launchDeliverable?(input: LaunchJobDeliverableInput): Promise<LaunchJobDeliverableResult>;
+  checkUpdateFeed?(input: UpdateFeedCheckInput): Promise<UpdateFeedCheck>;
   openGitHubRepo?(fullName: string): Promise<void>;
   openJobLink?(input: OpenJobLinkInput): Promise<OpenJobLinkResult>;
   readJobImage?(input: OpenJobLinkInput): Promise<JobImagePreview>;

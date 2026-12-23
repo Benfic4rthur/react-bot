@@ -546,6 +546,8 @@ import type {
   SynthesizedReaderSpeech,
   SynthesizeReaderInput,
   TunaBotUpdateState,
+  UpdateFeedCheck,
+  UpdateFeedCheckInput,
 } from "./ipc-jobs";
 import type { LibraryFolderAction, LibraryFoldersSnapshot } from "./ipc-library-folders";
 import type { LinkAccountStatus } from "./ipc-link-account";
@@ -2599,6 +2601,7 @@ export const IPC_ENDPOINTS = {
     deleteProject: request<string, void>()("jobs:delete-project"),
     inspectDeliverable: request<string, JobDeliverableStatus>()("jobs:inspect-deliverable"),
     launchDeliverable: request<LaunchJobDeliverableInput, LaunchJobDeliverableResult>()("jobs:launch-deliverable"),
+    checkUpdateFeed: request<UpdateFeedCheckInput, UpdateFeedCheck>()("jobs:check-update-feed"),
     openGitHubRepo: request<string, void>()("jobs:open-github-repo"),
     openJobLink: request<OpenJobLinkInput, OpenJobLinkResult>()("jobs:open-job-link"),
     readJobImage: request<OpenJobLinkInput, JobImagePreview>()("jobs:read-job-image"),

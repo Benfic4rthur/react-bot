@@ -6,6 +6,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.109.0",
+    date: "23/12/2026",
+    items: [
+      "Repositório privado: o TunaBot avisa quando o programa não vai se atualizar sozinho.",
+      "Um passo a passo ensina a configurar a atualização automática, com código pronto e teste no final.",
+    ],
+  },
+  {
     version: "0.108.1",
     date: "23/12/2026",
     items: [

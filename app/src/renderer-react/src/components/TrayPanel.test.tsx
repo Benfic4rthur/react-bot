@@ -8,7 +8,7 @@ afterEach(cleanup);
 
 const working: TrayJob = {
   id: "job_1",
-  name: "AIternum",
+  name: "Meu Jogo",
   tone: "work",
   provider: "claude",
   headline: "Claude está programando",
@@ -64,9 +64,9 @@ describe("tray panel", () => {
   });
 
   it("says nothing runs and still opens, quits and closes", async () => {
-    const { api } = setup({ jobs: [], last: { provider: "claude", text: "Último: AIternum, pausado à 01:33" } });
+    const { api } = setup({ jobs: [], last: { provider: "claude", text: "Último: Meu Jogo, pausado à 01:33" } });
     expect(await screen.findByText("Nenhum trabalho rodando")).toBeInTheDocument();
-    expect(screen.getByText("Último: AIternum, pausado à 01:33")).toBeInTheDocument();
+    expect(screen.getByText("Último: Meu Jogo, pausado à 01:33")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Abrir TunaBot" }));
     fireEvent.click(screen.getByRole("button", { name: "Sair do TunaBot" }));
     fireEvent.keyDown(window, { key: "Escape" });

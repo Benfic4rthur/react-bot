@@ -152,6 +152,22 @@ describe("job-deliverables", () => {
     expect(openExternal).toHaveBeenCalledWith("https://benfic4rthur.github.io/meu-site/");
   });
 
+  it("avisa só quando o repositório privado impede o programa de se atualizar", () => {
+    const project = makeTempDir("tunabot-privado-");
+    writeFileSync(
+      join(project, "package.json"),
+      JSON.stringify({ name: "jogo", dependencies: { "electron-updater": "6" }, devDependencies: { electron: "1" } }),
+    );
+    const blocked = (publish: string, githubRepoPrivate: boolean) => {
+      writeFileSync(join(project, "electron-builder.yml"), `directories:\n  output: dist\npublish:\n${publish}`);
+      const detail = makeDetail(project, { githubRepoFullName: "dono/jogo", githubRepoPrivate });
+      return inspectJobDeliverable(detail, { installSearchRoots: [] }).privateUpdatesRepo;
+    };
+    expect(blocked("  provider: github\n", true)).toBe("dono/jogo");
+    expect(blocked("  provider: github\n", false)).toBeNull();
+    expect(blocked("  provider: generic\n  url: https://a.workers.dev/x/dono/jogo\n", true)).toBeNull();
+  });
+
   it("oferece atualizar só quando o instalador é mais novo que o programa instalado", () => {
     const project = makeTempDir("tunabot-atualizar-");
     const programs = makeTempDir("tunabot-programas-");

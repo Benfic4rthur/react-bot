@@ -33,6 +33,7 @@ import {
   parseOpenJobLinkInput,
   parseReaderVoice,
   parseSynthesizeReaderInput,
+  parseUpdateFeedCheckInput,
 } from "@openbot/contracts/ipc-jobs";
 import { readRemoteHeat } from "@openbot/contracts/phone-link";
 import { parseTrayPanelAction } from "@openbot/contracts/tray-panel";
@@ -46,6 +47,7 @@ import type { ReaderSpeechService } from "../reader-speech-service";
 import type { RemoteControl } from "../remote-control/remote-control-service";
 import type { TrayPanel } from "../tunabot-tray-panel";
 import type { TunaBotUpdater } from "../tunabot-updater";
+import { checkUpdateFeed } from "../update-feed-check";
 import { handler, type IpcGroupHandlers, payloadHandler } from "./define-ipc-group";
 
 export interface JobIpcDependencies {
@@ -216,6 +218,7 @@ export function jobIpcHandlers({
           openPath: (targetPath) => shell.openPath(targetPath),
         }),
       ),
+      checkUpdateFeed: payloadHandler(parseUpdateFeedCheckInput, (input) => checkUpdateFeed(input)),
       openGitHubRepo: payloadHandler(parseGitHubRepoFullName, (fullName) =>
         shell.openExternal(`https://github.com/${fullName}`),
       ),

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { transformWithEsbuild } from "vite";
 import { describe, expect, it } from "vitest";
 import { type Caller, serveUpdate } from "../../../update-feed/worker";
 
@@ -37,6 +39,17 @@ describe("endereço de atualização dos aplicativos", () => {
     expect(installer.response.status).toBe(302);
     expect(installer.response.headers.get("location")).toBe("https://arquivos.example.com/Jogo-Setup-0.4.0.exe");
     expect((await serve("/segredo/dono/jogo/Jogo-Setup-0.3.0.exe.blockmap")).response.status).toBe(302);
+  });
+
+  it("mantém igual o código que o TunaBot dá para copiar", async () => {
+    const source = readFileSync(new URL("../../../update-feed/worker.ts", import.meta.url), "utf8");
+    const { code } = await transformWithEsbuild(source, "worker.ts", {
+      sourcemap: false,
+      target: "es2022",
+      charset: "utf8",
+    });
+    expect(code).toContain('const FEEDS = "";');
+    expect(readFileSync(new URL("../../../update-feed/worker.txt", import.meta.url), "utf8")).toBe(code);
   });
 
   it("recusa rascunho, outro repositório e qualquer coisa que não seja arquivo de versão", async () => {

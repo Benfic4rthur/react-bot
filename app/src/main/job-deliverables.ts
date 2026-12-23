@@ -300,6 +300,7 @@ export function inspectJobDeliverable(
       canStartLocalDev: false,
       devCommandLabel: null,
       publishesUpdates: false,
+      privateUpdatesRepo: null,
       updateVersion: null,
       summary: "Pasta do projeto não encontrada no computador.",
     };
@@ -385,6 +386,10 @@ export function inspectJobDeliverable(
       canStartLocalDev: false,
       devCommandLabel: null,
       publishesUpdates,
+      privateUpdatesRepo:
+        githubRepoFullName && strategy === "current_branch" && githubRepoPrivate === true && release && !release.feedUrl
+          ? githubRepoFullName
+          : null,
       updateVersion: newerInstallerVersion(installerPath, installedExecutablePath),
       summary,
     };
@@ -411,6 +416,7 @@ export function inspectJobDeliverable(
       canStartLocalDev,
       devCommandLabel: devScript?.label ?? (staticHtml ? "index.html" : null),
       publishesUpdates: false,
+      privateUpdatesRepo: null,
       updateVersion: null,
       summary,
     };
@@ -428,6 +434,7 @@ export function inspectJobDeliverable(
     canStartLocalDev: false,
     devCommandLabel: null,
     publishesUpdates: false,
+    privateUpdatesRepo: null,
     updateVersion: null,
     summary: "Tipo de entrega não identificado automaticamente como aplicativo instalado ou site.",
   };

@@ -64,6 +64,7 @@ import type { GitHubConnectorRepository, GitHubConnectorStatus } from "../lib/gi
 import { useJobViewMode } from "../lib/job-view-preference";
 import { resolveDesktopJobsApi } from "../lib/jobs-api";
 import { previewUrlFor } from "../lib/preview-url";
+import { readPrivateUpdates, savePrivateUpdates } from "../lib/private-updates";
 import { prefetchReading, useReaderPlayer } from "../lib/reader-player";
 import { formatRoleRuntimeSummary, jobStatusMeta, providerLabel, stageLabel } from "../lib/stage-meta";
 import { formatTokens, usageForTimelineEvent } from "../lib/usage-format";
@@ -90,6 +91,7 @@ import { JobUsageSummaryCard, usageTaskScopes } from "./JobUsageSummaryCard";
 import { AuditMenu, JobWorkPanel } from "./JobWorkPanel";
 import { MarkdownMessage } from "./MarkdownMessage";
 import { PreviewPanel } from "./PreviewPanel";
+import { PrivateUpdatesDialog } from "./PrivateUpdatesDialog";
 import { RenameJobDialog } from "./RenameJobDialog";
 import { ReplyActions } from "./ReplyActions";
 import { RoadmapCard } from "./RoadmapCard";
@@ -373,6 +375,8 @@ export function JobWorkspacePage({
     readStoredBoolean(DETAILS_REVIEWS_STORAGE_KEY, true),
   );
   const [deliverable, setDeliverable] = useState<JobDeliverableStatus | null>(null);
+  const [configuringUpdates, setConfiguringUpdates] = useState(false);
+  const [updatesNoticeClosed, setUpdatesNoticeClosed] = useState(false);
   const [deliverableLoading, setDeliverableLoading] = useState(false);
   const [launchingDeliverable, setLaunchingDeliverable] = useState<JobDeliverableAction | null>(null);
   const [deliverableFeedback, setDeliverableFeedback] = useState<LaunchJobDeliverableResult | null>(null);
@@ -398,6 +402,13 @@ export function JobWorkspacePage({
     }
     void refreshDeliverable();
   }, [job.status, job.projectPath, job.draftFolderPath, refreshDeliverable]);
+
+  const inspectedRepo = useRef(job.githubRepoFullName);
+  useEffect(() => {
+    if (inspectedRepo.current === job.githubRepoFullName) return;
+    inspectedRepo.current = job.githubRepoFullName;
+    void refreshDeliverable();
+  }, [job.githubRepoFullName, refreshDeliverable]);
 
   const handleLaunchDeliverable = useCallback(
     async (action: JobDeliverableAction) => {
@@ -851,6 +862,21 @@ export function JobWorkspacePage({
 
   return (
     <div className="flex h-full flex-col bg-[#111214]">
+      {configuringUpdates && deliverable?.privateUpdatesRepo && (
+        <PrivateUpdatesDialog
+          repoFullName={deliverable.privateUpdatesRepo}
+          onOpenLink={openLink}
+          onUseRequest={
+            job.jobKind === "onboarding" || isPreStart
+              ? null
+              : (text) => {
+                  setComposerText(composerText.trim() ? `${composerText.trimEnd()}\n\n${text}` : text);
+                  setConfiguringUpdates(false);
+                }
+          }
+          onClose={() => setConfiguringUpdates(false)}
+        />
+      )}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] bg-[#131417] px-5 py-3">
         <div className="flex min-w-0 items-center gap-3">
           <button
@@ -1720,6 +1746,37 @@ export function JobWorkspacePage({
                         : "Esta etapa vai ficar só neste computador. Escolha um repositório do GitHub acima para ter uma cópia segura dela."}
                     </p>
                   )}
+                  {canPublish &&
+                    deliverable?.privateUpdatesRepo &&
+                    !updatesNoticeClosed &&
+                    !readPrivateUpdates(deliverable.privateUpdatesRepo).dismissed && (
+                      <div className="mt-3 rounded-xl border border-amber-400/30 bg-amber-500/[0.07] p-3">
+                        <p className="text-xs leading-relaxed text-amber-100">
+                          O repositório {deliverable.privateUpdatesRepo} é privado. O código sobe normalmente, mas quem
+                          instalar o {deliverable.name} não vai receber as versões novas sozinho.
+                        </p>
+                        <div className="mt-2.5 flex flex-wrap justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const repo = deliverable.privateUpdatesRepo;
+                              if (repo) savePrivateUpdates(repo, { ...readPrivateUpdates(repo), dismissed: true });
+                              setUpdatesNoticeClosed(true);
+                            }}
+                            className="rounded-xl border border-white/[0.12] bg-[#1d1f24] px-3.5 py-2 text-xs font-medium text-zinc-200 hover:bg-[#262930]"
+                          >
+                            Continuar sem isso
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfiguringUpdates(true)}
+                            className="rounded-xl bg-amber-300 px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-amber-200"
+                          >
+                            Ver o passo a passo
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   {canPublish && deliverable?.publishesUpdates && (
                     <p className="mt-2 text-xs leading-relaxed text-zinc-300">
                       Ao subir, a versão nova do {deliverable.name} também é publicada em {job.githubRepoFullName}. Quem
@@ -2122,6 +2179,7 @@ export function JobWorkspacePage({
               onToggle={toggleDetailsDeliverable}
               onRefresh={() => void refreshDeliverable()}
               onLaunch={(action) => void handleLaunchDeliverable(action)}
+              onConfigureUpdates={() => setConfiguringUpdates(true)}
             />
 
             <section className="rounded-2xl border border-white/[0.07] bg-[#17181c] p-3.5">

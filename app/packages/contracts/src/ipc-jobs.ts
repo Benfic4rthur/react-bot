@@ -1174,6 +1174,30 @@ export function parseReaderVoice(value: unknown): ReaderVoice {
   return value;
 }
 
+export interface UpdateFeedCheckInput {
+  address: string;
+  code: string;
+  repoFullName: string;
+}
+
+export const UPDATE_FEED_RESULTS = ["ready", "no_key", "key_refused", "wrong_code", "unreachable", "invalid"] as const;
+
+export interface UpdateFeedCheck {
+  result: (typeof UPDATE_FEED_RESULTS)[number];
+  feedUrl: string | null;
+}
+
+export function parseUpdateFeedCheckInput(value: unknown): UpdateFeedCheckInput {
+  const record = requireRecord(value, "UpdateFeedCheckInput");
+  const address = requireNonEmptyString(record.address, "address").trim();
+  const code = requireNonEmptyString(record.code, "code");
+  const repoFullName = requireNonEmptyString(record.repoFullName, "repoFullName");
+  if (address.length > 300) throw new Error("Address is too long.");
+  if (!/^[a-f0-9]{12,40}$/u.test(code)) throw new Error("Invalid update code.");
+  if (!/^[\w.-]+\/[\w.-]+$/u.test(repoFullName)) throw new Error("Invalid repository.");
+  return { address, code, repoFullName };
+}
+
 export interface OpenJobLinkInput {
   jobId: string;
   target: string;
@@ -1373,6 +1397,7 @@ export interface JobDeliverableStatus {
   canStartLocalDev: boolean;
   devCommandLabel: string | null;
   publishesUpdates: boolean;
+  privateUpdatesRepo: string | null;
   updateVersion: string | null;
   summary: string;
 }
