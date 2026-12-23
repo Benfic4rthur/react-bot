@@ -6,6 +6,17 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.106.0] - 2026-12-23
+
+### Added
+
+- **Acompanhar pela bandeja:** o botão direito no ícone do TunaBot abre uma janelinha com quem está trabalhando, há quanto tempo, a tarefa de agora, o andamento da etapa e do projeto e a franquia do agente, com **Pausar com segurança**, **Abrir** e **Sair**. Quando algo espera por você, ela mostra o que é e abre direto no trabalho. Passar o mouse no ícone mostra um resumo.
+
+### Fixed
+
+- **Lista de etapas inteira:** **Ver todas as etapas** agora cresce para cima e mostra a lista toda, em vez de ficar escondida atrás do cartão do agente.
+- **Porcentagem da etapa:** a barra segue a contagem de tarefas. Antes podia ficar em 99% com 4 de 10 tarefas prontas.
+
 ## [0.105.2] - 2026-12-23
 
 ### Fixed

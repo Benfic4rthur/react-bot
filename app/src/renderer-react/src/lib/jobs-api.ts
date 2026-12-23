@@ -49,6 +49,7 @@ import type {
   TunaBotUpdateState,
 } from "@openbot/contracts/ipc-jobs";
 import type { RemoteControlState, RemoteHeatInput } from "@openbot/contracts/phone-link";
+import type { TrayPanelAction, TrayPanelState } from "@openbot/contracts/tray-panel";
 import type { OpenBotVoiceWindow } from "./dictation";
 import type { OpenBotGitHubWindow } from "./github-api";
 import type { OpenBotProvidersWindow } from "./providers-api";
@@ -128,6 +129,8 @@ export interface JobsApi {
   installHeatProgram?(): Promise<RemoteControlState>;
   setRemoteQuotaKey?(key: string): Promise<RemoteControlState>;
   setArchived?(input: SetArchivedInput): Promise<JobArchive>;
+  getTrayPanel?(): Promise<TrayPanelState>;
+  trayPanelAction?(action: TrayPanelAction): Promise<void>;
   onRemoteControlEvent?(listener: (state: RemoteControlState) => void): () => void;
   onEvent(listener: (event: JobPushEvent) => void): () => void;
   onUpdateEvent?(listener: (state: TunaBotUpdateState) => void): () => void;

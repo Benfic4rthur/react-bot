@@ -349,7 +349,16 @@ describe("TunaBot UI — projetos, configuração dos agentes, bloqueio de indis
 
       act(() => void service.dismissJobPlan(jobId));
       expect((await screen.findAllByText("Falta a etapa 2 de 3")).length).toBeGreaterThan(0);
+      const talk = screen.getByRole("region", { name: "Etapas do projeto" }).closest(".overflow-y-auto");
+      if (!talk) throw new Error("Conversa não encontrada");
+      const rect = (top: number, height: number) => new DOMRect(0, top, 700, height);
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+        return this === talk ? rect(100, 400) : rect(450, 300);
+      });
+      talk.scrollTop = 1_000;
       fireEvent.click(screen.getByRole("button", { name: "Ver todas as etapas" }));
+      expect(talk.scrollTop).toBe(1_258);
+      vi.mocked(Element.prototype.getBoundingClientRect).mockRestore();
       fireEvent.click(screen.getByRole("button", { name: "Parar de acompanhar as etapas" }));
       fireEvent.click(screen.getByRole("button", { name: "Encerrar lista" }));
       await waitFor(() => expect(screen.queryByRole("region", { name: "Etapas do projeto" })).toBeNull());

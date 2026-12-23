@@ -146,6 +146,23 @@ export function drawBadge(bitmap: Buffer, scale: number, count: number) {
   }
 }
 
+const PANEL_WIDTH = 372;
+const PANEL_GAP = 8;
+
+export function panelBounds(area: Electron.Rectangle, height: number, icon?: Electron.Rectangle) {
+  const left = area.x + PANEL_GAP;
+  const right = area.x + area.width - PANEL_WIDTH - PANEL_GAP;
+  const tall = Math.min(Math.round(height), area.height - 2 * PANEL_GAP);
+  const center = icon?.width ? icon.x + icon.width / 2 : area.x + area.width;
+  const top = !!icon?.height && icon.y + icon.height / 2 <= area.y;
+  return {
+    width: PANEL_WIDTH,
+    height: tall,
+    x: Math.max(left, Math.min(right, Math.round(center - PANEL_WIDTH / 2))),
+    y: top ? area.y + PANEL_GAP : area.y + area.height - tall - PANEL_GAP,
+  };
+}
+
 export function popupBounds(area: Electron.Rectangle, icon?: Electron.Rectangle) {
   const width = 390,
     height = 138;

@@ -235,6 +235,7 @@ import {
   windowsAppUserModelId,
 } from "./tunabot-identity";
 import { adoptLegacyShortcuts } from "./tunabot-legacy-shortcuts";
+import { createTrayPanel, type TrayPanel } from "./tunabot-tray-panel";
 import { createTrayPopup } from "./tunabot-tray-popup";
 import { TunaBotUpdater } from "./tunabot-updater";
 import { macShipItDirectory, shipItInstallInProgress } from "./update-install-guard";
@@ -728,6 +729,7 @@ let appIconColorImage: NativeImage | undefined;
 const dockShowsBundleIcon = process.platform === "darwin" && app.isPackaged && appVariant === "production";
 let backgroundTray: BackgroundTray | null = null;
 let trayPopup: ReturnType<typeof createTrayPopup> | null = null;
+let trayPanel: TrayPanel | null = null;
 
 function applyAppIconColor(color: AppLogoColor, chosen: boolean): void {
   const worktreeIcon = developmentWorktreeIcon();
@@ -1414,6 +1416,7 @@ function registerIpcHandlers({
           const window = windowHolder.current;
           if (window?.isVisible() && !window.isMinimized()) trayPopup?.viewed(id);
         },
+        trayPanel: () => trayPanel,
         updater: tunaBotUpdater,
         readerSpeech,
         remoteControl,
@@ -1435,6 +1438,17 @@ function registerIpcHandlers({
         })
       : null;
   const popup = trayPopup;
+  if (popup) {
+    trayPanel = createTrayPanel({
+      jobs,
+      preloadPath: join(__dirname, "../preload/index.cjs"),
+      bounds: () => backgroundTray?.getBounds(),
+      open: (jobId) => reopenMainWindow(undefined, jobId),
+      quit: () => confirmQuitWithRunningJobs(jobs),
+      onError: (error) => logger.error("TunaBot tray panel:", toLogValue(error)),
+    });
+    app.once("before-quit", trayPanel.close);
+  }
   if (popup) app.once("before-quit", popup.dispose);
   jobs.setWorkNoticeListener((notice) => {
     const job = jobs.db.getJobSummary(notice.jobId);
@@ -2221,6 +2235,7 @@ if (!hasSingleInstanceLock) {
         translate: language.translate,
         open: () => reopenMainWindow(),
         openJob: (id) => reopenMainWindow(undefined, id),
+        ...(trayPanel ? { openPanel: openTrayPanel, status: trayPanel.tooltip } : {}),
         askScreen,
         quit: () => confirmQuitWithRunningJobs(built.jobs),
         stopRemoteControl: () => {
@@ -2569,6 +2584,11 @@ function loadMenuBarIcon(): NativeImage | null {
   if (!icon.isEmpty()) return icon;
   logger.warn("The menu bar icon is missing.");
   return null;
+}
+
+function openTrayPanel(): void {
+  trayPopup?.hide();
+  trayPanel?.show();
 }
 
 function reopenMainWindow(page?: "settings" | "updates", jobId?: string): void {

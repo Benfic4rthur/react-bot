@@ -9,7 +9,7 @@
 **A project-first multi-agent coding desktop app built with React 19 on top of OpenBot.**  
 **Um aplicativo desktop de programação organizado por projetos e trabalhos, com interface React 19 sobre o motor do OpenBot.**
 
-[![Download Windows Installer](https://img.shields.io/badge/Download-Windows%20x64%20(.exe)-2563eb?style=for-the-badge&logo=windows)](https://github.com/Benfic4rthur/tunabot/releases/latest/download/TunaBot-Setup-0.105.2-x64.exe)
+[![Download Windows Installer](https://img.shields.io/badge/Download-Windows%20x64%20(.exe)-2563eb?style=for-the-badge&logo=windows)](https://github.com/Benfic4rthur/tunabot/releases/latest/download/TunaBot-Setup-0.106.0-x64.exe)
 [![GitHub Release](https://img.shields.io/github/v/release/Benfic4rthur/tunabot?style=for-the-badge&color=10b981&label=Release)](https://github.com/Benfic4rthur/tunabot/releases/latest)
 [![React 19](https://img.shields.io/badge/UI-React%2019%20%2B%20Tailwind%20v4-38bdf8?style=for-the-badge&logo=react)](https://github.com/Benfic4rthur/tunabot)
 [![License](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-6366f1?style=for-the-badge)](LICENSE)
@@ -29,9 +29,9 @@
 > **No PowerShell, Bun, Node or terminal commands required for daily use.**  
 > **Não precisa de PowerShell, Bun, Node ou comandos no dia a dia.**
 
-1. Download **`TunaBot-Setup-0.105.2-x64.exe`** from [**GitHub Releases**](https://github.com/Benfic4rthur/tunabot/releases/latest) (or click the blue **Download Windows x64 (.exe)** button above).
+1. Download **`TunaBot-Setup-0.106.0-x64.exe`** from [**GitHub Releases**](https://github.com/Benfic4rthur/tunabot/releases/latest) (or click the blue **Download Windows x64 (.exe)** button above).
 2. Run the installer — it installs TunaBot into `%LOCALAPPDATA%\Programs\TunaBot`, creates **Desktop** and **Start Menu** shortcuts, and keeps a completely separate profile from official OpenBot.
-3. Open **TunaBot** from your Desktop or Taskbar. Closing the window (`X`) minimizes it to the Windows system tray; minimizing (`—`) keeps it in the taskbar; right-click the tray icon → **Sair do TunaBot** to exit completely.
+3. Open **TunaBot** from your Desktop or Taskbar. Closing the window (`X`) minimizes it to the Windows system tray; minimizing (`—`) keeps it in the taskbar; hover the tray icon for a one-line summary, or right-click it to see who is working, the current task, the progress and the quota without opening the app, with buttons to pause safely, open and exit completely (**Sair do TunaBot**).
 
 ---
 
@@ -192,7 +192,7 @@ Helper script on Windows: `.\scripts\run-tunabot.ps1 -Action dev|build|start|tes
 O TunaBot é uma derivação pessoal e não comercial do [OpenBot](https://github.com/openbot-hub/openbot). Ele embute o motor local Electron/Node/SQLite, o seletor nativo de pastas, o conector GitHub OAuth e os provedores de agentes do OpenBot em uma interface **React 19** focada em **Projetos** e **Trabalhos**.
 
 - **Isolamento total por projeto e por trabalho:** Tarefas em pastas diferentes nunca se misturam, e cada novo trabalho mantém conversa, linha do tempo, arquivos alterados, testes, revisão e aprovação independentes — mesmo dentro da mesma pasta. No Windows, as etapas protegidas (Onboarding, planejamento, auditoria, memória e worktrees de tarefa) executam **GPT Codex**, **Claude Code** e **Antigravity** dentro de um **isolador nativo do Windows** (`TunaBotConfine.exe`): eles gravam só na pasta da tarefa, e suas pastas pessoais, credenciais e outros projetos ficam fechados enquanto eles trabalham. No fim, todas as permissões voltam ao normal. Node, npm, Git e `localhost` funcionam lá dentro. O Windows não consegue proteger discos exFAT, FAT ou de rede: o TunaBot avisa e proíbe os agentes de mexer neles.
-- **Aplicativo Windows independente:** Não precisa do OpenBot original instalado ou aberto. Possui identidade própria (`local.arthur.tunabot`), pasta de instalação própria (`%LOCALAPPDATA%\Programs\TunaBot`), dados isolados (`%APPDATA%\TunaBot\tunabot-jobs.db`; quem veio do ReactBot continua na pasta `%APPDATA%\ReactBot`), atalhos e bandeja próprios.
+- **Aplicativo Windows independente:** Não precisa do OpenBot original instalado ou aberto. Possui identidade própria (`local.arthur.tunabot`), pasta de instalação própria (`%LOCALAPPDATA%\Programs\TunaBot`), dados isolados (`%APPDATA%\TunaBot\tunabot-jobs.db`; quem veio do ReactBot continua na pasta `%APPDATA%\ReactBot`), atalhos e bandeja próprios. Com a janela fechada, passar o mouse no ícone da bandeja mostra um resumo, e o botão direito mostra quem está trabalhando, a tarefa de agora, o andamento e a franquia, com botões para pausar com segurança, abrir e sair.
 
 ### Fluxo em 5 etapas com agentes configuráveis
 

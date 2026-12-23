@@ -922,6 +922,7 @@ import type {
 import type { ProviderAccountsReload } from "./team-protocol/provider-accounts-events-v1";
 import type { T3CodeRuntime } from "./team-protocol/t3-code-v1";
 import type { WorkflowSpotInput } from "./team-protocol/workflow-presence-v1";
+import type { TrayPanelAction, TrayPanelState } from "./tray-panel";
 
 declare const payloadType: unique symbol;
 declare const resultType: unique symbol;
@@ -2611,6 +2612,8 @@ export const IPC_ENDPOINTS = {
     getSpeechState: request<ReaderVoice, ReaderSpeechState>()("jobs:get-speech-state"),
     prepareSpeech: request<ReaderVoice, ReaderSpeechState>()("jobs:prepare-speech"),
     synthesizeSpeech: request<SynthesizeReaderInput, SynthesizedReaderSpeech>()("jobs:synthesize-speech"),
+    getTrayPanel: request<undefined, TrayPanelState>()("jobs:get-tray-panel"),
+    trayPanelAction: request<TrayPanelAction, void>()("jobs:tray-panel-action"),
     getRemoteControl: request<undefined, RemoteControlState>()("jobs:get-remote-control"),
     startPhonePairing: request<undefined, RemoteControlState>()("jobs:start-phone-pairing"),
     cancelPhonePairing: request<undefined, RemoteControlState>()("jobs:cancel-phone-pairing"),

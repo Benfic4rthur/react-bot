@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { badgeText, drawBadge, popupBounds, TrayQueue } from "./tunabot-tray";
+import { badgeText, drawBadge, panelBounds, popupBounds, TrayQueue } from "./tunabot-tray";
 
 describe("TunaBot tray", () => {
   const running = { status: "running", title: "Revisar", projectName: "Demo" } as const;
@@ -88,6 +88,13 @@ describe("TunaBot tray", () => {
     expect(new Set(Array.from({ length: 11 }, (_, i) => draw(i))).size).toBe(11);
     expect(badgeText(10)).toBe("9+");
     expect(draw(10)).toBe(draw(500));
+  });
+  it("keeps the panel next to the icon, inside the screen and never taller than it", () => {
+    const area = { x: 0, y: 0, width: 1920, height: 1040 };
+    const icon = { x: 1700, y: 1050, width: 20, height: 20 };
+    expect(panelBounds(area, 500, icon)).toEqual({ x: 1524, y: 532, width: 372, height: 500 });
+    expect(panelBounds(area, 5_000)).toEqual({ x: 1540, y: 8, width: 372, height: 1024 });
+    expect(panelBounds({ ...area, y: 40 }, 300, { ...icon, y: 10 })).toMatchObject({ y: 48 });
   });
   it("keeps the popup on a secondary display and handles a hidden tray icon", () => {
     const area = { x: -1280, y: 0, width: 1280, height: 720 };

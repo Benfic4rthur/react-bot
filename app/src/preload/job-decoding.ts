@@ -26,6 +26,7 @@ import {
 } from "@openbot/contracts/ipc";
 import type { RemoteControlState } from "@openbot/contracts/phone-link";
 import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
+import type { TrayPanelState } from "@openbot/contracts/tray-panel";
 
 function requireRecord(value: unknown, label: string): DynamicRecord {
   if (!isDynamicRecord(value)) throw new Error(`Invalid ${label} from main.`);
@@ -158,6 +159,11 @@ export function decodeRemoteControlState(value: unknown): RemoteControlState {
     throw new Error("Invalid RemoteControlState payload.");
   }
   return validatedPayload<RemoteControlState>(value);
+}
+
+export function decodeTrayPanelState(value: unknown): TrayPanelState {
+  if (!Array.isArray(requireRecord(value, "TrayPanelState").jobs)) throw new Error("Invalid TrayPanelState payload.");
+  return validatedPayload<TrayPanelState>(value);
 }
 
 export function decodeSynthesizedReaderSpeech(value: unknown): SynthesizedReaderSpeech {

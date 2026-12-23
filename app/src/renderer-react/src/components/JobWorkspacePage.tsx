@@ -53,7 +53,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useDictation } from "../lib/dictation";
 import { DICTATION_SILENCE_SECONDS, useDictationSendMode } from "../lib/dictation-preference";
 import type { GitHubConnectorRepository, GitHubConnectorStatus } from "../lib/github-api";
@@ -579,6 +579,24 @@ export function JobWorkspacePage({
     const area = scrollArea.current;
     if (area && conversation && !isPreStart && lastEvent) area.scrollTop = area.scrollHeight;
   }, [conversation, isPreStart, lastEvent]);
+
+  const [stagesOpen, setStagesOpen] = useState(false);
+  const stagesCard = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const area = scrollArea.current;
+    const card = stagesCard.current;
+    if (!stagesOpen || !area || !card) return;
+    const reveal = () => {
+      const box = area.getBoundingClientRect();
+      const { top, bottom, height } = card.getBoundingClientRect();
+      area.scrollTop += height > box.height ? top - box.top : bottom - box.bottom + STAGES_GAP;
+    };
+    reveal();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [stagesOpen]);
 
   const filteredTimeline = conversation ? [] : timeline.filter((event) => matchesFilter(event.kind, filter));
   const lastAction = [...timeline]
@@ -1166,7 +1184,7 @@ export function JobWorkspacePage({
         className={`grid min-h-0 flex-1 grid-cols-1 ${previewUrl ? "md:grid-cols-[minmax(380px,1fr)_minmax(420px,1.1fr)]" : showDetails ? "md:grid-cols-[1fr_360px]" : ""}`}
       >
         <div className="flex min-h-0 flex-col">
-          <JobActivity detail={detail} />
+          {!stagesOpen && <JobActivity detail={detail} />}
           <div ref={scrollArea} className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
             <div className="mx-auto max-w-3xl space-y-4">
               {isPreStart && (
@@ -1733,7 +1751,16 @@ export function JobWorkspacePage({
               )}
 
               {!isPreStart && onWorkAction && (
-                <RoadmapCard detail={detail} busy={busy} onRun={onWorkAction} onOpenJob={onOpenMaintenanceJob} />
+                <div ref={stagesCard}>
+                  <RoadmapCard
+                    detail={detail}
+                    busy={busy}
+                    onRun={onWorkAction}
+                    onOpenJob={onOpenMaintenanceJob}
+                    open={stagesOpen}
+                    onOpenChange={setStagesOpen}
+                  />
+                </div>
               )}
             </div>
           </div>
@@ -2436,6 +2463,8 @@ const STAGE_STATE_LABELS: Record<"done" | "active" | "interrupted" | "pending", 
   pending: "a fazer",
 };
 
+const STAGES_GAP = 8;
+
 const progressPeaks = new Map<string, number>();
 
 function keepPeak(key: string, value: number): number {
@@ -2487,9 +2516,9 @@ function AgentCrewStatus({
   if (working) {
     const raw = estimateStageProgress(activeStage, stageStartedAt, liveActivity, progress?.tokens ?? 0, nowMs);
     const fromTasks = tasks && tasks.length > 0 ? Math.round((doneTasks / tasks.length) * 100) : null;
-    const stagePercent = keepPeak(
-      `${jobId}:${activeStage ?? ""}:${stageStartedAt ?? ""}`,
-      Math.min(99, fromTasks ?? raw.percent),
+    const stagePercent = Math.min(
+      99,
+      fromTasks ?? keepPeak(`${jobId}:${activeStage ?? ""}:${stageStartedAt ?? ""}`, raw.percent),
     );
     stageEstimate = {
       percent: stagePercent,

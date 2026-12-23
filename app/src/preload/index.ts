@@ -421,6 +421,7 @@ import {
   decodeReaderSpeechState,
   decodeRemoteControlState,
   decodeSynthesizedReaderSpeech,
+  decodeTrayPanelState,
   decodeTunaBotUpdateState,
 } from "./job-decoding";
 import { decodeMacAutomationResults } from "./mac-automation-decoding";
@@ -2122,6 +2123,8 @@ const openbotApi: OpenBotDesktopApi = {
     getSpeechState: decodeReaderSpeechState,
     prepareSpeech: decodeReaderSpeechState,
     synthesizeSpeech: decodeSynthesizedReaderSpeech,
+    getTrayPanel: decodeTrayPanelState,
+    trayPanelAction: decodeVoid,
     getRemoteControl: decodeRemoteControlState,
     startPhonePairing: decodeRemoteControlState,
     cancelPhonePairing: decodeRemoteControlState,

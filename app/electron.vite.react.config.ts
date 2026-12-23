@@ -76,6 +76,7 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve("src/renderer-react/index.html"),
+          tray: resolve("src/renderer-react/tray.html"),
         },
       },
     },

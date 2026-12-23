@@ -66,12 +66,16 @@ function macMenuItems(
   return items;
 }
 
+const STATUS_FRESH_MS = 1_500;
+
 export function createBackgroundTray(options: {
   icon: NativeImage;
   menuBar: MacMenuBar | null;
   translate: AppTranslate;
   open: () => void;
   openJob?: (id: string) => void;
+  openPanel?: () => void;
+  status?: () => string | null;
   askScreen: (() => void) | null;
   quit: () => void;
   stopRemoteControl: () => void;
@@ -101,21 +105,37 @@ export function createBackgroundTray(options: {
   let computerUse: readonly ComputerUseTraySession[] = [];
   let hiddenWhileWorking = false;
 
+  let status: string | null = null;
+  let statusAt = 0;
+  function refreshStatus() {
+    if (!options.status || Date.now() - statusAt < STATUS_FRESH_MS) return;
+    statusAt = Date.now();
+    const next = options.status();
+    if (next === status) return;
+    status = next;
+    tray?.setToolTip(tooltip());
+  }
+
+  function tooltip(): string {
+    if (!isTunaBotApp())
+      return options.translate(remoteControl.length > 0 ? "remoteDesktop.host.trayTooltip" : "menu.trayTooltip");
+    const [alert] = alerts;
+    if (status) return status;
+    if (!alert) return appDisplayName();
+    return `${appDisplayName()} · ${
+      alerts.length === 1 ? `${alert.project.slice(0, 45)} · ${alert.message}` : `${alerts.length} conversas com avisos`
+    }`;
+  }
+
   function relabel(): void {
     if (!tray) return;
     const tunaBot = isTunaBotApp();
     const controlled = remoteControl.length > 0;
-    tray.setToolTip(
-      tunaBot
-        ? alerts.length
-          ? appDisplayName() +
-            " · " +
-            (alerts.length === 1 && alerts[0]
-              ? alerts[0].project.slice(0, 45) + " · " + alerts[0].message
-              : alerts.length + " conversas com avisos")
-          : appDisplayName()
-        : options.translate(controlled ? "remoteDesktop.host.trayTooltip" : "menu.trayTooltip"),
-    );
+    tray.setToolTip(tooltip());
+    if (usesPanel()) {
+      tray.setContextMenu(null);
+      return;
+    }
     const remoteItems: MenuItemConstructorOptions[] = controlled
       ? [
           ...remoteControl.map(
@@ -156,6 +176,10 @@ export function createBackgroundTray(options: {
     tray.setContextMenu(menu);
   }
 
+  function usesPanel(): boolean {
+    return !!options.openPanel && remoteControl.length === 0 && computerUse.length === 0;
+  }
+
   function destroy(): void {
     tray?.destroy();
     tray = null;
@@ -169,6 +193,11 @@ export function createBackgroundTray(options: {
     if (!tray) {
       tray = new Tray(options.menuBar?.icon ?? trayIcon(icon, alerts.length));
       if (!options.menuBar) tray.on("click", onClick);
+      if (options.openPanel)
+        tray.on("right-click", () => {
+          if (usesPanel()) options.openPanel?.();
+        });
+      if (options.status) tray.on("mouse-move", refreshStatus);
     }
     relabel();
   }

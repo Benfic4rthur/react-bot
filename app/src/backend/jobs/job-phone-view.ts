@@ -191,9 +191,11 @@ export class JobPhoneView {
       usage ? usage.newTokens + usage.outputTokens : 0,
       this.#now(),
     );
-    const percent = this.#peak(
-      `${job.id}:${job.currentStage ?? ""}:${startedAt ?? ""}`,
-      Math.min(99, tasks.length > 0 ? Math.round((doneTasks / tasks.length) * 100) : estimate.percent),
+    const percent = Math.min(
+      99,
+      tasks.length > 0
+        ? Math.round((doneTasks / tasks.length) * 100)
+        : this.#peak(`${job.id}:${job.currentStage ?? ""}:${startedAt ?? ""}`, estimate.percent),
     );
     const stage = {
       percent,
@@ -225,7 +227,7 @@ export class JobPhoneView {
   }
 }
 
-function archivedAs(job: JobSummary, archive: JobArchive): "job" | "project" | null {
+export function archivedAs(job: JobSummary, archive: JobArchive): "job" | "project" | null {
   if (job.projectId !== null && archive.projects.includes(job.projectId)) return "project";
   return archive.jobs.includes(job.id) ? "job" : null;
 }
@@ -346,7 +348,7 @@ function uploadState(job: JobSummary): string | null {
   return job.githubPublishStatus === "failed" ? "failed_upload" : job.githubPublishStatus;
 }
 
-function faceOf(job: JobSummary): JobAgentRole {
+export function faceOf(job: JobSummary): JobAgentRole {
   const actor = actorForStage(job.currentStage, job.roleAssignments);
   return isAgentProvider(actor) || actor === "gpt" ? actor : job.roleAssignments.plan;
 }
@@ -358,6 +360,6 @@ function agentName(role: JobAgentRole): string {
   return isAgentProvider(role) ? jobProviderDisplayName(role) : role;
 }
 
-function clock(iso: string): string {
+export function clock(iso: string): string {
   return new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 }

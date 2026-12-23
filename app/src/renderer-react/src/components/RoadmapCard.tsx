@@ -8,12 +8,13 @@ interface RoadmapCardProps {
   busy: boolean;
   onRun: JobWorkRunner;
   onOpenJob?: ((jobId?: string) => void) | undefined;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }
 
-export function RoadmapCard({ detail, busy, onRun, onOpenJob }: RoadmapCardProps) {
+export function RoadmapCard({ detail, busy, onRun, onOpenJob, open, onOpenChange }: RoadmapCardProps) {
   const { job } = detail;
   const roadmap = detail.work?.roadmap;
-  const [open, setOpen] = useState(false);
   const [confirmingStop, setConfirmingStop] = useState(false);
   if (!roadmap || job.jobKind === "onboarding") return null;
   const total = roadmap.stages.length;
@@ -110,7 +111,7 @@ export function RoadmapCard({ detail, busy, onRun, onOpenJob }: RoadmapCardProps
       <button
         type="button"
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        onClick={() => onOpenChange(!open)}
         className="mt-2.5 inline-flex items-center gap-1 text-xs text-zinc-400 hover:text-zinc-200"
       >
         <ChevronDown className={`h-3.5 w-3.5 transition ${open ? "rotate-180" : ""}`} />

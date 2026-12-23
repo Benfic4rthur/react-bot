@@ -133,6 +133,7 @@ export function createTrayPopup(options: {
   }
   return {
     alerts: () => Array.from(queue.unread.values()),
+    hide: clear,
     viewed(id: string) {
       queue.viewed(id);
       next();

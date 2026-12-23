@@ -35,6 +35,7 @@ import {
   parseSynthesizeReaderInput,
 } from "@openbot/contracts/ipc-jobs";
 import { readRemoteHeat } from "@openbot/contracts/phone-link";
+import { parseTrayPanelAction } from "@openbot/contracts/tray-panel";
 import { type BrowserWindow, shell } from "electron";
 import type { JobService } from "../../backend/jobs/job-service";
 import { pickFolder } from "../folder-dialog";
@@ -43,12 +44,14 @@ import { openJobFileExternally, previewJobFile, releaseJobFilePreview } from "..
 import { openJobLink, readJobImage } from "../job-link-opener";
 import type { ReaderSpeechService } from "../reader-speech-service";
 import type { RemoteControl } from "../remote-control/remote-control-service";
+import type { TrayPanel } from "../tunabot-tray-panel";
 import type { TunaBotUpdater } from "../tunabot-updater";
 import { handler, type IpcGroupHandlers, payloadHandler } from "./define-ipc-group";
 
 export interface JobIpcDependencies {
   jobs: JobService;
   markJobViewed?: (id: string) => void;
+  trayPanel?: () => TrayPanel | null;
   updater?: TunaBotUpdater;
   readerSpeech?: ReaderSpeechService;
   remoteControl: RemoteControl;
@@ -58,6 +61,7 @@ export interface JobIpcDependencies {
 export function jobIpcHandlers({
   jobs,
   markJobViewed,
+  trayPanel,
   updater,
   readerSpeech,
   remoteControl,
@@ -74,6 +78,8 @@ export function jobIpcHandlers({
         remoteControl.refreshQuota();
         return remoteControl.state();
       }),
+      getTrayPanel: handler(() => trayPanel?.()?.state() ?? { jobs: [], last: null }),
+      trayPanelAction: payloadHandler(parseTrayPanelAction, (action) => trayPanel?.()?.act(action)),
       startPhonePairing: handler(() => remoteControl.startPairing()),
       cancelPhonePairing: handler(() => remoteControl.cancelPairing()),
       removePhone: payloadHandler(parseJobId, (id) => remoteControl.removePhone(id)),

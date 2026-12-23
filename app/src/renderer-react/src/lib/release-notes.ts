@@ -6,6 +6,16 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.106.0",
+    date: "23/12/2026",
+    items: [
+      "Botão direito no ícone da bandeja mostra quem está trabalhando, a tarefa, o andamento e a franquia.",
+      "Passar o mouse no ícone da bandeja mostra um resumo rápido.",
+      "Ver todas as etapas abre para cima, com a lista inteira à vista.",
+      "A porcentagem da etapa segue a contagem de tarefas prontas.",
+    ],
+  },
+  {
     version: "0.105.2",
     date: "23/12/2026",
     items: ["O botão Retomar trabalho libera sozinho quando os agentes terminam de carregar."],
