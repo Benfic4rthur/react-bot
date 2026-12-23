@@ -25,6 +25,15 @@ export async function registerWorker(): Promise<void> {
   if ("serviceWorker" in navigator) await navigator.serviceWorker.register("/sw.js");
 }
 
+export async function clearUnread(): Promise<void> {
+  if (document.visibilityState !== "visible") return;
+  if ("caches" in window) await caches.delete("tunabot-avisos");
+  if ("clearAppBadge" in navigator) await navigator.clearAppBadge();
+  if (!("serviceWorker" in navigator)) return;
+  const registration = await navigator.serviceWorker.getRegistration();
+  for (const notice of (await registration?.getNotifications?.()) ?? []) notice.close();
+}
+
 export async function turnPushOn(pushKey: string): Promise<PhonePushSubscription> {
   if ((await Notification.requestPermission()) !== "granted") throw new Error("Os avisos não foram permitidos.");
   const registration = await navigator.serviceWorker.ready;

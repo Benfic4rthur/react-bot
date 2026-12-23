@@ -198,6 +198,15 @@ export function visibleMarkdown(text: string): string {
     .join("\n");
 }
 
+export function splitAtSentence(text: string, limit: number): { head: string; rest: string } {
+  if (text.length <= limit) return { head: text, rest: "" };
+  const start = text.slice(0, limit + 1);
+  const sentence = [...start.matchAll(/[.!?…](?=\s)/gu)].at(-1);
+  const end = sentence ? sentence.index + 1 : start.lastIndexOf(" ");
+  const cut = end > 0 ? end : limit;
+  return { head: text.slice(0, cut).trimEnd(), rest: text.slice(cut).trimStart() };
+}
+
 export function plainMarkdownPreview(text: string): string {
   return visibleMarkdown(text)
     .replace(/\[([^\]]+)\]\([^)]+\)/gu, "$1")

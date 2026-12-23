@@ -157,6 +157,7 @@ import {
   stripJsonBlock,
   ticketReference,
 } from "./job-study-flows";
+import { continueTaskList, type ResumedTaskList, taskKey } from "./job-task-list";
 import { JobUsageStore } from "./job-usage-store";
 import { type JobFlowRecord, JobWorkStore } from "./job-work-store";
 
@@ -210,6 +211,8 @@ const SIDE_ANSWER_TIMEOUT_MS = 5 * 60_000;
 
 const STUCK_LIST_MS = 3 * 60_000;
 
+const SAME_TASK_LIST_RULE =
+  "Lista de tarefas ao retomar: recrie agora, na sua ferramenta de tarefas, exatamente a lista acima, com os mesmos itens, os mesmos textos, a mesma ordem e a mesma situação de cada um. Não junte, não resuma, não renomeie e não tire nenhum item, nem os que já estão prontos. Se faltar algum passo, acrescente no fim. Depois atualize a lista a cada passo que começar ou terminar: sem isso, o usuário acha que o trabalho parou ou voltou.";
 const FRESH_TASK_LIST_RULE =
   "Lista de tarefas ao retomar: a lista antiga não aparece mais para o usuário, então crie uma nova agora, mesmo que você já tivesse uma nesta conversa. Coloque todos os passos da etapa, com os prontos já marcados como concluídos e o atual em andamento. Depois atualize a lista a cada passo que começar ou terminar: sem isso, o usuário acha que o trabalho parou.";
 
@@ -237,6 +240,7 @@ export class JobService {
   readonly #networkPollMs: number;
   readonly #checkNetwork: () => Promise<unknown>;
   readonly #announcedTasks = new Map<string, Set<string>>();
+  readonly #resumedTasks = new Map<string, ResumedTaskList & { stage: JobStageId }>();
   readonly #safePause = new Map<string, number>();
   readonly #progress: JobProgressStore;
   readonly #networkWaits = new Map<string, { timer: ReturnType<typeof setTimeout> | null }>();
@@ -562,7 +566,9 @@ export class JobService {
             ? Math.max(0, Math.min(99, Math.round(activity.progressPercent)))
             : null;
         const progressHint = activity.progressHint?.trim() || null;
-        const tasks = activity.tasks && activity.tasks.length > 0 ? activity.tasks : null;
+        const agentTasks = activity.tasks && activity.tasks.length > 0 ? activity.tasks : null;
+        const resumed = this.#resumedTasks.get(jobId);
+        const tasks = resumed?.stage === run.stage ? continueTaskList(resumed, agentTasks) : agentTasks;
         const current = activity.current ?? null;
         const tally = activity.tally ?? null;
         if (!summary && updates.length === 0 && progressPercent === null && !current) return;
@@ -606,7 +612,7 @@ export class JobService {
         const lastUpdate = updates.at(-1);
         const stepFinished =
           previous?.stage === run.stage && lastUpdate !== undefined && lastUpdate !== previous.updates.at(-1);
-        const listIsStuck = askedAt !== undefined && (!tasks || Date.now() - askedAt >= STUCK_LIST_MS);
+        const listIsStuck = askedAt !== undefined && (!agentTasks || Date.now() - askedAt >= STUCK_LIST_MS);
         if (askedAt !== undefined && (finishedTasks > 0 || milestoneAdvanced || (stepFinished && listIsStuck))) {
           queueMicrotask(() => this.#pauseNow(jobId));
         }
@@ -4993,7 +4999,7 @@ export class JobService {
     const now = this.#now();
     tasks.forEach((task, index) => {
       if (task.status !== "completed") return;
-      const key = `${stage}:${job.revisionRound}:${providerId}:${index}:${task.text}`;
+      const key = `${stage}:${job.revisionRound}:${taskKey(task)}`;
       if (announced.has(key)) return;
       announced.add(key);
       finished += 1;
@@ -5009,6 +5015,14 @@ export class JobService {
       });
     });
     return finished;
+  }
+
+  #keepTaskList(jobId: string, stage: JobStageId, tasks: readonly JobLiveTask[]): void {
+    const round = this.db.getJobSummary(jobId)?.revisionRound;
+    const announced = this.#announcedTasks.get(jobId) ?? new Set<string>();
+    this.#announcedTasks.set(jobId, announced);
+    for (const task of tasks) if (task.status === "completed") announced.add(`${stage}:${round}:${taskKey(task)}`);
+    this.#resumedTasks.set(jobId, { stage, tasks, regrouped: null });
   }
 
   #quotaHandoff(jobId: string, stage: JobStageId): JobQuotaHandoff | null {
@@ -5224,6 +5238,7 @@ export class JobService {
   }
 
   #handoffNote(jobId: string, stage: JobStageId, providerId: AgentProviderId): string | null {
+    this.#resumedTasks.delete(jobId);
     const events = this.db.listTimelineEvents(jobId);
     const notice = events.findLast(
       (event) =>
@@ -5243,6 +5258,7 @@ export class JobService {
       "Antes de editar, rode `git status`, `git diff` e `git log --oneline -10` na pasta do projeto para ver o que já foi feito. Não desfaça o trabalho anterior: continue de onde parou.",
     ];
     if (handoff.tasks.length > 0) {
+      this.#keepTaskList(jobId, stage, handoff.tasks);
       lines.push(`Lista de tarefas de ${previous} quando parou:`);
       handoff.tasks.forEach((task, index) => {
         const mark = task.status === "completed" ? "[x]" : task.status === "inProgress" ? "[em andamento]" : "[ ]";
@@ -5252,7 +5268,7 @@ export class JobService {
     if (handoff.updates.length > 0) {
       lines.push(`Últimas atualizações de ${previous}:`, ...handoff.updates.map((update) => `- ${update}`));
     }
-    lines.push(FRESH_TASK_LIST_RULE);
+    lines.push(handoff.tasks.length > 0 ? SAME_TASK_LIST_RULE : FRESH_TASK_LIST_RULE);
     return lines.join("\n");
   }
 
@@ -5284,6 +5300,7 @@ export class JobService {
       "Se um teste ou comando estava rodando quando parou, rode de novo só ele.",
     ];
     if (saved && saved.tasks.length > 0) {
+      this.#keepTaskList(jobId, stage, saved.tasks);
       lines.push("Lista de tarefas quando parou:");
       saved.tasks.forEach((task, index) => {
         const mark = task.status === "completed" ? "[x]" : task.status === "inProgress" ? "[em andamento]" : "[ ]";
@@ -5293,7 +5310,7 @@ export class JobService {
     if (saved && saved.updates.length > 0) {
       lines.push("Últimas atualizações antes de parar:", ...saved.updates.map((update) => `- ${update}`));
     }
-    lines.push(FRESH_TASK_LIST_RULE);
+    lines.push(saved && saved.tasks.length > 0 ? SAME_TASK_LIST_RULE : FRESH_TASK_LIST_RULE);
     return lines.join("\n");
   }
 

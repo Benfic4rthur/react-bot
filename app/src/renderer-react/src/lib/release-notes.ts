@@ -6,6 +6,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.105.1",
+    date: "23/12/2026",
+    items: [
+      "A lista de tarefas continua a mesma quando a franquia volta ou o trabalho é retomado.",
+      "As mensagens do agente aparecem inteiras, sem corte, com Ver mais nas longas.",
+      "O ícone do painel no iPhone mostra quantos avisos chegaram.",
+    ],
+  },
+  {
     version: "0.105.0",
     date: "22/12/2026",
     items: [

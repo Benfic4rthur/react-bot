@@ -5,7 +5,7 @@ type Tasks = PhoneJobView["tasks"];
 
 const TASK_MARK = /(?:^|\s)(?:(?:[-*+•]|\d{1,2}[.)])\s+)?(\[(?:\s?|x|X|~|-|em andamento)\]|[☐☑☒✅⬜])\s+/u;
 const LIST_TITLE = /(?:^|(?<=[.!?]\s))[^.!?]*:\s*$/u;
-const NOTE_LIMIT = 600;
+const OLD_NOTE_LIMIT = 600;
 
 export function splitAgentNote(summary: string | null, known: Tasks): { note: string; tasks: Tasks } {
   const tasks = known.map(({ text, status }) => ({ text: plainMarkdownPreview(text), status }));
@@ -21,7 +21,7 @@ export function splitAgentNote(summary: string | null, known: Tasks): { note: st
     if (task) notes.push(text.slice(task.text.length).replace(/^[\s.;,-]+/u, ""));
     else if (text) listed.push({ text, status: statusOf(parts[index] ?? "") });
   }
-  if ((summary ?? "").length >= NOTE_LIMIT) listed.pop();
+  if (/…$/u.test(summary ?? "") || (summary ?? "").length === OLD_NOTE_LIMIT) listed.pop();
   return {
     note: notes
       .map((entry) => entry.trim())

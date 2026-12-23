@@ -24,6 +24,7 @@ import {
   estimateStageProgress,
   PIPELINE_STAGES,
   plainMarkdownPreview,
+  splitAtSentence,
 } from "@openbot/contracts/job-view";
 import {
   AlertTriangle,
@@ -2318,8 +2319,8 @@ export function JobWorkspacePage({
                               {review.verdict === "approved" ? "APROVADA" : "AJUSTES"}
                             </span>
                           </div>
-                          <p className="mt-1 line-clamp-3 text-[11px] text-zinc-400">
-                            {plainMarkdownPreview(review.summary)}
+                          <p className="mt-1 break-words text-[11px] text-zinc-400">
+                            <WholeText text={plainMarkdownPreview(review.summary)} />
                           </p>
                         </li>
                       ))}
@@ -2566,9 +2567,9 @@ function AgentCrewStatus({
       {working && liveActivity?.summary && (
         <div className="mt-2 border-t border-blue-400/15 pt-2">
           <div className="flex items-start justify-between gap-2">
-            <p className="min-w-0 flex-1 text-[11px] leading-relaxed text-blue-100/90">
+            <p className="min-w-0 flex-1 break-words text-[11px] leading-relaxed text-blue-100/90">
               <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-emerald-400 align-middle" />
-              {plainMarkdownPreview(liveActivity.summary)}
+              <WholeText text={plainMarkdownPreview(liveActivity.summary)} />
             </p>
             <LiveActivityAge updatedAt={liveActivity.updatedAt} />
           </div>
@@ -2586,8 +2587,8 @@ function AgentCrewStatus({
               {expandedUpdates && (
                 <ul className="mt-1.5 space-y-1 border-l border-blue-400/20 pl-2.5 text-[11px] text-zinc-300/85">
                   {previousUpdates.map((item) => (
-                    <li key={item} className="leading-snug">
-                      {plainMarkdownPreview(item)}
+                    <li key={item} className="break-words leading-snug">
+                      <WholeText text={plainMarkdownPreview(item)} />
                     </li>
                   ))}
                 </ul>
@@ -2597,6 +2598,25 @@ function AgentCrewStatus({
         </div>
       )}
     </div>
+  );
+}
+
+function WholeText({ text, limit = 280 }: { text: string; limit?: number }) {
+  const [open, setOpen] = useState(false);
+  const { head, rest } = splitAtSentence(text, limit);
+  if (!rest) return text;
+  return (
+    <>
+      {open ? text : head}{" "}
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="whitespace-nowrap font-sans font-medium text-blue-300 transition hover:text-blue-200"
+      >
+        {open ? "Ver menos" : "Ver mais"}
+      </button>
+    </>
   );
 }
 
@@ -2632,7 +2652,7 @@ function ProgressMeter({
           className={`h-full rounded-full transition-all duration-700 ${barClass}`}
         />
       </div>
-      <p className="mt-0.5 truncate text-[10px] text-zinc-500">{note}</p>
+      <p className="mt-0.5 text-[10px] text-zinc-500">{note}</p>
     </div>
   );
 }
@@ -2661,8 +2681,8 @@ function AgentNowStrip({ action, tally }: { action: JobLiveAction; tally: JobLiv
         <span className={`h-2 w-2 shrink-0 rounded-full ${meta.dot}`} />
         <span className="shrink-0 font-medium text-sky-100">Agora: {meta.label}</span>
         {action.detail && (
-          <code className="min-w-0 truncate rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10.5px] text-sky-200">
-            {action.detail}
+          <code className="min-w-0 break-words rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10.5px] text-sky-200">
+            <WholeText text={action.detail} limit={90} />
           </code>
         )}
         <span className="ml-auto shrink-0">

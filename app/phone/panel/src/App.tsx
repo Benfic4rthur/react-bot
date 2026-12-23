@@ -5,7 +5,7 @@ import { JobScreen } from "./JobScreen";
 import { forgetLink, PhoneLink, readSavedLink, type SavedLink } from "./link";
 import { type Menu, MenuSheet } from "./Menus";
 import { Options } from "./Options";
-import { turnPushOff } from "./push";
+import { clearUnread, turnPushOff } from "./push";
 import { Welcome } from "./Welcome";
 
 function takeAddress(): { code: PairingCode | null; jobId: string | null } {
@@ -62,6 +62,13 @@ function Connected({ saved, onForget }: { saved: SavedLink; onForget: () => void
   }, [link]);
 
   useEffect(() => link.watch(jobId), [link, jobId]);
+
+  useEffect(() => {
+    const seen = () => void clearUnread().catch(() => undefined);
+    seen();
+    document.addEventListener("visibilitychange", seen);
+    return () => document.removeEventListener("visibilitychange", seen);
+  }, []);
 
   useEffect(() => {
     if (!note) return;

@@ -6,6 +6,17 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.105.1] - 2026-12-23
+
+### Fixed
+
+- **A lista de tarefas continua a mesma:** quando a franquia volta, o trabalho é retomado ou o agente reserva assume, o agente recebe a ordem de seguir com a mesma lista. Se ele juntar ou trocar tarefas mesmo assim, o TunaBot mantém na tela as que já estavam prontas. Antes ele pedia uma lista nova, e o trabalho parecia ter voltado.
+- **Texto inteiro na conversa ao vivo:** a mensagem do agente não vem mais cortada nem repete a lista de tarefas em código. Mensagem longa para no fim de uma frase e abre inteira em **Ver mais**, no computador e no celular.
+
+### Added
+
+- **Número no ícone do iPhone:** o ícone do painel mostra quantos avisos chegaram e zera quando você abre.
+
 ## [0.105.0] - 2026-12-22
 
 ### Changed

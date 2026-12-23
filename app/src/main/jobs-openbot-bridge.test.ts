@@ -17,6 +17,7 @@ import { describe, expect, it } from "vitest";
 import type { FailureSignal } from "../backend/agent/failure-signal";
 import {
   createOpenBotLiveBridge,
+  extractLiveActivity,
   isJobAgent,
   type LiveBridgeAgentFolders,
   type LiveBridgeAgentService,
@@ -423,6 +424,33 @@ function createFakeEnvironment(options?: {
     emitter,
   };
 }
+
+describe("extractLiveActivity", () => {
+  const said = (id: string, text: string, itemType?: string) => ({ id, author: "assistant", text, itemType });
+  const list = "- [x] Criar a química - [~] Mostrar em 3D - [ ] Escrever os textos";
+
+  it("never shows the task list as the note", () => {
+    const messages = [said("1", "Continuo de onde parei."), said("2", list, "plan"), said("3", list)];
+    const live = extractLiveActivity(messages, new Set(), "");
+    expect(live.summary).toBe("Continuo de onde parei.");
+    expect(live.updates).toEqual(["Continuo de onde parei."]);
+    expect(live.tasks).toEqual([
+      { text: "Criar a química", status: "completed" },
+      { text: "Mostrar em 3D", status: "inProgress" },
+      { text: "Escrever os textos", status: "pending" },
+    ]);
+    expect(extractLiveActivity([], new Set(), list).summary).toBe("");
+  });
+
+  it("keeps the whole message and separates a list written inside it", () => {
+    const long = "Conferi o relevo e o mar no aplicativo aberto. ".repeat(12).trim();
+    expect(extractLiveActivity([said("1", long)], new Set(), "").summary).toBe(long);
+    const mixed = `Os mares funcionam.\n\nTarefas:\n1. [x] Mares\n2. [ ] Gelo\n\nAgora vou ao gelo.`;
+    expect(extractLiveActivity([said("1", mixed)], new Set(), "").summary).toBe(
+      "Os mares funcionam. Agora vou ao gelo.",
+    );
+  });
+});
 
 describe("createOpenBotLiveBridge", () => {
   it("removes the agent of a side answer and keeps the agent of a stage", async () => {

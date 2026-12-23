@@ -1,3 +1,4 @@
+import { splitAtSentence } from "@openbot/contracts/job-view";
 import type { PhoneJobCard, PhoneJobView, PhoneMessage } from "@openbot/contracts/phone-link";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Gauge } from "lucide-react";
 import { useState } from "react";
@@ -156,8 +157,28 @@ function Working({
       </div>
       <Steps job={job} color={color} />
       {tasks.length > 0 && <Tasks tasks={tasks} color={color} />}
-      {note && <p className="mt-3 rounded-2xl bg-black/25 px-4 py-3 text-sm leading-relaxed text-zinc-200">{note}</p>}
+      {note && <Note text={note} />}
     </section>
+  );
+}
+
+function Note({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const { head, rest } = splitAtSentence(text, 260);
+  return (
+    <div className="mt-3 rounded-2xl bg-black/25 px-4 py-3 text-sm leading-relaxed text-zinc-200">
+      <p className="break-words">{open ? text : head}</p>
+      {rest && (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className="-mb-2 min-h-11 font-semibold text-zinc-400 active:text-zinc-200"
+        >
+          {open ? "Ver menos" : "Ver mais"}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -196,10 +217,10 @@ function Steps({ job, color }: { job: PhoneJobView; color: string }) {
         ))}
       </ol>
       <p className="mt-2.5 flex justify-between gap-3 text-[13px]">
-        <span className="min-w-0 truncate font-medium text-zinc-200">
+        <span className="min-w-0 font-medium text-zinc-200">
           {index + 1} de {job.steps.length} · {now.label}
         </span>
-        {next && <span className="min-w-0 truncate text-zinc-500">Depois: {next.label}</span>}
+        {next && <span className="min-w-0 text-right text-zinc-500">Depois: {next.label}</span>}
       </p>
     </div>
   );

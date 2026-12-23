@@ -210,14 +210,39 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
         await expect.poll(() => status(service, jobId), { timeout: 5_000 }).toBe("awaiting_approval");
         expect(implementers().map((call) => call.providerId)).toEqual(["claude", "antigravity", "claude"]);
         expect(implementers()[2]?.prompt).toContain("Continuação: Antigravity começou esta etapa");
-        expect(implementers()[2]?.prompt).toContain("Lista de tarefas ao retomar:");
-        expect(implementers()[2]?.prompt).toContain("1. [x] Montar o motor");
         const done = service.getJob(jobId);
         expect(done.quotaWait).toBeNull();
         expect(done.job.roleAssignments.implement).toBe("claude");
+        expect(implementers()[2]?.prompt).toContain("Lista de tarefas ao retomar:");
+        expect(implementers()[2]?.prompt).toContain("1. [x] Montar o motor");
+        expect(implementers()[2]?.prompt).toContain("exatamente a lista acima");
+        expect(implementers()[2]?.prompt).not.toContain("crie uma nova");
+        expect(done.timeline.filter((event) => event.title.endsWith(": Montar o motor"))).toHaveLength(1);
         expect(done.timeline.some((event) => event.metadata.quotaResumed === true && event.actor === "system")).toBe(
           true,
         );
+      } finally {
+        await service.dispose();
+      }
+    });
+
+    it("mostra a mesma lista de tarefas para quem assume o trabalho", async () => {
+      const { open, start } = quotaSetup({ claudeBackIn: 60_000, reserveBackIn: null, reserveWorksFor: 400 });
+      const service = open();
+      const lists: unknown[] = [];
+      service.subscribe(() => {
+        const [job] = service.listJobs();
+        const live = job ? service.getJob(job.id).liveActivity : null;
+        if (job?.roleAssignments.implement === "antigravity" && live) lists.push(live.tasks);
+      });
+      try {
+        await start(service);
+        expect(lists.length).toBeGreaterThan(0);
+        for (const list of lists)
+          expect(list).toEqual([
+            { text: "Montar o motor", status: "completed" },
+            { text: "Desenhar os planetas", status: "inProgress" },
+          ]);
       } finally {
         await service.dispose();
       }

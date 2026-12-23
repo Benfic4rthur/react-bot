@@ -29,6 +29,7 @@ import type {
   JobQuotaSpend,
   JobTurnUsage,
 } from "@openbot/contracts/ipc-jobs";
+import { splitAtSentence } from "@openbot/contracts/job-view";
 import type { PhoneQuotaWindow } from "@openbot/contracts/phone-link";
 import type { CauseCode } from "@openbot/telemetry";
 import type { Effect } from "effect";
@@ -79,7 +80,9 @@ const STOP_LIMIT_MS = 10_000;
 const STOP_CHECK_MS = 200;
 const LIVE_USAGE_INTERVAL_MS = 2_000;
 const LIVE_ACTIVITY_LIMIT = 6;
-const LIVE_ACTIVITY_MAX_CHARS = 220;
+const LIVE_ACTIVITY_MAX_CHARS = 2_000;
+const CHECKLIST_BREAK = /(?<![-*+•]|\d[.)])\s+(?:(?:[-*+•]|\d{1,2}[.)])\s+)?(?=\[(?:\s|x|X|~|-|em andamento)\]\s)/gu;
+const CHECKLIST_LINE = /^\s*(?:(?:[-*+•]|\d{1,2}[.)])\s+)?\[(\s|x|X|~|-|em andamento)\]\s+(.+)$/u;
 
 const FIVE_HOURS_MINUTES = 300;
 const WEEK_MINUTES = 10_080;
@@ -194,7 +197,6 @@ function readRuntimePlanStep(
 }
 
 const LIVE_TASK_LIMIT = 30;
-const LIVE_TASK_TEXT_LIMIT = 200;
 
 function readLiveTasks(
   messages: ReadonlyArray<{ id: string; itemType?: string | null; plan?: ConversationPlan | null }>,
@@ -205,7 +207,7 @@ function readLiveTasks(
   )?.plan;
   if (!plan || plan.steps.length < 2) return null;
   return plan.steps.slice(0, LIVE_TASK_LIMIT).map((step) => ({
-    text: ((step.status === "inProgress" && step.activeText) || step.text).trim().slice(0, LIVE_TASK_TEXT_LIMIT),
+    text: ((step.status === "inProgress" && step.activeText) || step.text).trim(),
     status: step.status,
   }));
 }
@@ -229,9 +231,8 @@ function estimateActivityProgress(
       progressHint: currentTaskHint(tasks, planStep.total, planStep.current),
     };
   }
-  const checklistDone = (summary.match(/\[[xX]\]/gu) ?? []).length;
-  const checklistOpen = (summary.match(/\[\s\]/gu) ?? []).length;
-  const checklistTotal = checklistDone + checklistOpen;
+  const checklistDone = tasks?.filter((task) => task.status === "completed").length ?? 0;
+  const checklistTotal = tasks?.length ?? 0;
   if (checklistTotal > 0) {
     const percent = Math.min(94, Math.max(10, Math.round((checklistDone / checklistTotal) * 90)));
     return {
@@ -285,15 +286,33 @@ function compactActivityText(raw: string): string {
     .replace(/^#+\s*/gmu, "")
     .replace(/\s+/gu, " ")
     .trim();
-  if (cleaned.length <= LIVE_ACTIVITY_MAX_CHARS) return cleaned;
-  return `${cleaned.slice(0, LIVE_ACTIVITY_MAX_CHARS - 1).trimEnd()}…`;
+  return splitAtSentence(cleaned, LIVE_ACTIVITY_MAX_CHARS).head;
 }
 
-function extractLiveActivity(
+function splitChecklist(raw: string): { note: string; tasks: JobLiveTask[] } {
+  const notes: string[] = [];
+  const tasks: JobLiveTask[] = [];
+  for (const line of raw.replace(CHECKLIST_BREAK, "\n").split("\n")) {
+    const [, mark = "", text = ""] = CHECKLIST_LINE.exec(line) ?? [];
+    if (!text && /^\s*[-*+•]\s*$/u.test(line)) continue;
+    if (!text) {
+      notes.push(line);
+      continue;
+    }
+    if (tasks.length === 0 && notes.at(-1)?.trimEnd().endsWith(":")) notes.pop();
+    const status = /x/iu.test(mark) ? "completed" : mark.trim() ? "inProgress" : "pending";
+    tasks.push({ text: compactActivityText(text), status });
+  }
+  return tasks.length < 2
+    ? { note: raw, tasks: [] }
+    : { note: notes.join("\n"), tasks: tasks.slice(0, LIVE_TASK_LIMIT) };
+}
+
+export function extractLiveActivity(
   messages: ReadonlyArray<{ id: string; author: string; text: string; itemType?: string | null }>,
   seenMessageIds: ReadonlySet<string>,
   fallbackDetail: string,
-): { summary: string; updates: string[]; footprint: number } {
+): { summary: string; updates: string[]; footprint: number; tasks: JobLiveTask[] | null } {
   const fresh = messages.filter(
     (message) => !seenMessageIds.has(message.id) && message.author === "assistant" && message.text.trim().length > 0,
   );
@@ -301,20 +320,25 @@ function extractLiveActivity(
   for (const message of fresh) {
     footprint += message.text.length;
   }
-  const visible = fresh.filter((message) => !message.id.includes(":thought:"));
+  const visible = fresh.filter(
+    (message) => !message.id.includes(":thought:") && message.itemType !== CONVERSATION_PLAN_ITEM_TYPE,
+  );
+  let tasks: JobLiveTask[] | null = null;
   const updates: string[] = [];
   for (const message of visible) {
-    const line = compactActivityText(message.text);
+    const { note, tasks: listed } = splitChecklist(message.text);
+    if (listed.length > 0) tasks = listed;
+    const line = compactActivityText(note);
     if (!line) continue;
     if (updates.at(-1) !== line) updates.push(line);
   }
-  const trimmedFallback = compactActivityText(fallbackDetail);
+  const trimmedFallback = compactActivityText(splitChecklist(fallbackDetail).note);
   const recent = updates.slice(-LIVE_ACTIVITY_LIMIT);
   const summary = recent.at(-1) ?? trimmedFallback;
   if (trimmedFallback && recent.length === 0) {
-    return { summary: trimmedFallback, updates: [trimmedFallback], footprint };
+    return { summary: trimmedFallback, updates: [trimmedFallback], footprint, tasks };
   }
-  return { summary, updates: recent, footprint };
+  return { summary, updates: recent, footprint, tasks };
 }
 
 function buildAvatarSeed(jobId: string, role: string, providerId: string): string {
@@ -1165,7 +1189,7 @@ export function createOpenBotLiveBridge(
               lastFootprint = extracted.footprint;
               markObservedActivity();
             }
-            const tasks = readLiveTasks(snapshot.messages, seenMessageIds);
+            const tasks = readLiveTasks(snapshot.messages, seenMessageIds) ?? extracted.tasks;
             const estimate = estimateActivityProgress(observedPlanStep, extracted.updates, extracted.summary, tasks);
             const taskSignature = tasks?.map((task) => `${task.status}:${task.text}`).join("\u0001") ?? "";
             const milestoneSignature = observedPlanStep ? `${observedPlanStep.current}/${observedPlanStep.total}` : "";
@@ -1178,7 +1202,7 @@ export function createOpenBotLiveBridge(
             ) {
               lastActivitySignature = signature;
               input.onActivity?.({
-                summary: extracted.summary || estimate.progressHint || "",
+                summary: extracted.summary || (tasks ? "" : (estimate.progressHint ?? "")),
                 updates: extracted.updates,
                 updatedAt: new Date().toISOString(),
                 progressPercent: estimate.progressPercent,

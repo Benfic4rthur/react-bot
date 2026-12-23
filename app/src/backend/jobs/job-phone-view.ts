@@ -17,6 +17,7 @@ import {
   JOB_STATUS_LABELS,
   PIPELINE_STAGES,
   plainMarkdownPreview,
+  splitAtSentence,
 } from "@openbot/contracts/job-view";
 import type {
   PhoneAgentQuota,
@@ -130,7 +131,10 @@ export class JobPhoneView {
         steps: steps(detail, stageIndex),
         tasks: running ? (liveActivity?.tasks ?? []).map(({ text, status }) => ({ text, status })) : [],
         action: running && liveActivity?.current ? ACTIONS[liveActivity.current.kind] : null,
-        summary: running && liveActivity?.summary ? plainMarkdownPreview(liveActivity.summary).slice(0, 600) : null,
+        summary:
+          running && liveActivity?.summary
+            ? splitAtSentence(plainMarkdownPreview(liveActivity.summary), 2_000).head
+            : null,
         waitingFor: detail.quotaWait
           ? "A franquia acabou. Ele volta sozinho quando ela renovar."
           : (WAITING[job.status] ?? null),
