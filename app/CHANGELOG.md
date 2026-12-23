@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.105.2] - 2026-12-23
+
+### Fixed
+
+- **Retomar libera sozinho:** quem abria um trabalho pausado logo depois de abrir o TunaBot ficava com o botão **Retomar trabalho** travado, mesmo depois de os agentes carregarem, e precisava sair do trabalho e entrar de novo. Agora o trabalho aberto se atualiza quando cada agente fica pronto, e a tela diz qual ainda falta.
+
 ## [0.105.1] - 2026-12-23
 
 ### Fixed

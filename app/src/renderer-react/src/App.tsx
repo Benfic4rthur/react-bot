@@ -96,6 +96,8 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
   const [updatePromptSnoozed, setUpdatePromptSnoozed] = useState(false);
 
   const latestStatusRef = useRef<AgentStatus | null>(null);
+  const [readyProviders, setReadyProviders] = useState("");
+  const shownProvidersRef = useRef("");
   const latestUsageRef = useRef<AccountUsage | null>(null);
   const connectedKeyRef = useRef<string>("");
   const usageInFlightRef = useRef(false);
@@ -106,6 +108,7 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
 
   const applyProviderSnapshots = useCallback((status: AgentStatus | null, usage: AccountUsage | null) => {
     latestStatusRef.current = status;
+    setReadyProviders(connectedProvidersKey(status));
     latestUsageRef.current = usage;
     setProviders(buildProviderQuotaSummaries(status, usage));
   }, []);
@@ -271,6 +274,13 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
   }, [activeJobId, loadJob, setActiveJob]);
 
   useEffect(() => {
+    if (readyProviders === shownProvidersRef.current) return;
+    shownProvidersRef.current = readyProviders;
+    void loadWorkspace();
+    if (activeJobId) void loadJob(activeJobId);
+  }, [readyProviders, activeJobId, loadWorkspace, loadJob]);
+
+  useEffect(() => {
     if (!api) return;
     let active = true;
     void api
@@ -339,7 +349,6 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
       let nextStatus = latestStatusRef.current;
       let nextUsage = latestUsageRef.current;
       let needsUsageFetch = false;
-      let needsWorkspaceRefresh = false;
 
       if (update.status) {
         nextStatus = update.status;
@@ -347,7 +356,6 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
         if (nextConnectedKey !== connectedKeyRef.current) {
           connectedKeyRef.current = nextConnectedKey;
           needsUsageFetch = true;
-          needsWorkspaceRefresh = true;
         }
       }
       if (update.usage) {
@@ -360,9 +368,6 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
         void loadProviders();
         void loadWorkspace();
         return;
-      }
-      if (needsWorkspaceRefresh) {
-        void loadWorkspace();
       }
       if (needsUsageFetch) {
         void loadUsageOnly(true);

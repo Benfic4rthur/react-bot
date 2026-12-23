@@ -403,6 +403,68 @@ describe("TunaBot UI — projetos, configuração dos agentes, bloqueio de indis
     }
   });
 
+  it("libera Retomar sozinho quando o agente termina de carregar com o trabalho já aberto", async () => {
+    const sample = createSampleFolder("sample-retomar");
+    const { api, providersApi, githubApi, service } = createTestApi([]);
+    let ready = false;
+    let tell: Parameters<typeof providersApi.subscribe>[0] = () => {};
+    const status = (): AgentStatus => ({
+      phase: "ready",
+      cliVersion: null,
+      auth: { kind: "signed-out" },
+      capabilities: { chat: "ready", browser: "unavailable", computerUse: "unavailable" },
+      message: null,
+      fullAccess: true,
+      providers: (["codex", "claude", "antigravity"] as const).map((id) => ({
+        id,
+        displayName: id,
+        state: id === "antigravity" && !ready ? "checking" : "available",
+        version: null,
+        message: null,
+      })),
+    });
+    providersApi.getStatus = async () => status();
+    providersApi.subscribe = (listener) => {
+      tell = listener;
+      return () => undefined;
+    };
+    api.getJob = async (id) => {
+      const detail = service.getJob(id);
+      return {
+        ...detail,
+        providerStatus: detail.providerStatus.map((entry) =>
+          entry.providerId === "antigravity" ? { ...entry, available: ready, reason: "Verificando" } : entry,
+        ),
+      };
+    };
+    try {
+      const jobId = service.createJob({}).job.id;
+      await service.setJobFolder({ jobId, folderPath: sample });
+      await service.confirmJobStart({ jobId, title: "Retomada", taskDescription: "Retomada" });
+      await service.waitForIdle(jobId);
+      service.db.updateJob(jobId, {
+        status: "paused_interrupted",
+        currentStage: "claude_implement",
+        interruptedStage: "claude_implement",
+        updatedAt: new Date().toISOString(),
+      });
+      render(<App api={api} providersApi={providersApi} githubApi={githubApi} />);
+      const [entry] = await screen.findAllByText("Retomada");
+      if (!entry) throw new Error("Trabalho não encontrado");
+      fireEvent.click(entry);
+      const resume = await screen.findByRole("button", { name: "Retomar trabalho" });
+      expect(resume).toBeDisabled();
+      expect(screen.getByText(/Antigravity ainda não está pronto. O botão libera sozinho/)).toBeInTheDocument();
+      ready = true;
+      act(() => tell({ status: status(), reloadUsage: true }));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Retomar trabalho" })).toBeEnabled());
+      expect(screen.getByRole("button", { name: "Retomar de onde parou" })).toBeEnabled();
+      expect(screen.queryByText(/O botão libera sozinho/)).toBeNull();
+    } finally {
+      await service.dispose();
+    }
+  });
+
   it("responde na conversa enquanto o agente trabalha e mantém o andamento na tela", async () => {
     const sample = createSampleFolder("sample-pergunta");
     const { api, providersApi, githubApi, service } = createTestApi([]);

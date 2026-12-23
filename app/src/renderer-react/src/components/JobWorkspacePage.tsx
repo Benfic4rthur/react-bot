@@ -1572,6 +1572,16 @@ export function JobWorkspacePage({
                           ? quotaWaitText(detail.quotaWait)
                           : "Todo o histórico e os agentes escolhidos estão salvos em disco. Retome exatamente desta etapa."}
                       </p>
+                      {unavailableRoles.length > 0 && (
+                        <p role="status" className="mt-1.5 text-xs text-orange-200">
+                          {[
+                            ...new Set(
+                              unavailableRoles.map((problem) => `${problem.providerLabel} ainda não está pronto.`),
+                            ),
+                          ].join(" ")}{" "}
+                          O botão libera sozinho quando ficar.
+                        </p>
+                      )}
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">

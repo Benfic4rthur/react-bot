@@ -6,6 +6,11 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.105.2",
+    date: "23/12/2026",
+    items: ["O botão Retomar trabalho libera sozinho quando os agentes terminam de carregar."],
+  },
+  {
     version: "0.105.1",
     date: "23/12/2026",
     items: [
