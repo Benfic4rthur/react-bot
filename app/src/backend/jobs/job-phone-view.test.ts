@@ -29,6 +29,8 @@ function setup() {
   };
   const move = (status: JobStatus, currentStage: JobStageId = "claude_implement") =>
     jobs.db.updateJob(job.id, { status, currentStage, updatedAt: new Date().toISOString() });
+  const round = (revisionRound: number) =>
+    jobs.db.updateJob(job.id, { revisionRound, updatedAt: new Date().toISOString() });
   const upload = (githubPublishStatus: "publishing" | "published" | "failed") =>
     jobs.db.updateJob(job.id, { githubPublishStatus, updatedAt: new Date().toISOString() });
   const ask = (createdAt: string) =>
@@ -59,7 +61,7 @@ function setup() {
       roleAssignments: { ...job.roleAssignments, implement },
       updatedAt: new Date().toISOString(),
     });
-  return { source, id: job.id, move, upload, ask, say, live };
+  return { source, id: job.id, move, round, upload, ask, say, live };
 }
 
 describe("phone view", () => {
@@ -77,6 +79,44 @@ describe("phone view", () => {
     const { messages } = view.job(id);
     expect(messages.at(-1)?.text.startsWith("59 ")).toBe(true);
     expect(JSON.stringify(messages).length).toBeLessThan(120_000);
+  });
+
+  it("gives each round its own progress that follows the tasks", () => {
+    const { source, id, move, round } = setup();
+    let done = 0;
+    const view = new JobPhoneView({
+      ...source,
+      getJob: (jobId) => ({
+        ...source.getJob(jobId),
+        liveActivity: {
+          stage: "claude_implement",
+          summary: "",
+          updates: [],
+          updatedAt: new Date().toISOString(),
+          tasks: Array.from({ length: 12 }, (_, index) => ({
+            text: `Tarefa ${index}`,
+            status: index < done ? "completed" : "pending",
+          })),
+        },
+      }),
+    });
+    const whole = () => view.job(id).view.whole;
+    done = 12;
+    move("running", "gpt_evaluate");
+    expect(whole()).toEqual({ percent: 100, note: "Rodada 1" });
+    done = 0;
+    round(2);
+    move("running", "claude_implement");
+    expect(whole()).toEqual({ percent: 0, note: "Rodada 2" });
+    const seen = Array.from({ length: 12 }, (_, index) => {
+      done = index + 1;
+      return whole()?.percent ?? 0;
+    });
+    expect(new Set(seen).size).toBe(12);
+    expect(seen).toEqual([...seen].sort((a, b) => a - b));
+    move("running", "antigravity_review");
+    done = 0;
+    expect(whole()?.percent).toBeGreaterThanOrEqual(seen.at(-1) ?? 0);
   });
 
   it("starts the progress again when a new request begins in the same job", () => {

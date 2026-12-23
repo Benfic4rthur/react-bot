@@ -54,7 +54,7 @@ const FIRST_RETRY_MS = 2_000;
 const LAST_RETRY_MS = 60_000;
 const QUOTA_MS = 5 * 60_000;
 const REMEMBERED_ACTIONS = 100;
-const OFF_DELAY_MS = { phone: 20_000, heat: 30_000 } as const;
+const OFF_DELAY_MS = { phone: 20_000, heat: 60_000 } as const;
 const OFF_LIMIT_MS = 60_000;
 const OFF_LATE_MS = 10_000;
 const PUSH_RETRY_MS = [5_000, 30_000];
@@ -628,7 +628,7 @@ export class RemoteControl {
     this.#countDown("heat");
     this.#notifyAll({
       title: "O computador vai desligar",
-      body: `Está há 1 minuto acima de ${this.#read().heat.alertAt} °C (${celsius} °C agora). Desliga em 30 segundos se não baixar.`,
+      body: `Está há 1 minuto acima de ${this.#read().heat.alertAt} °C (${celsius} °C agora). Desliga em 1 minuto se não baixar.`,
       jobId: "",
     });
   }

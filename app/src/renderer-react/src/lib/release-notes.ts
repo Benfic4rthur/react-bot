@@ -10,6 +10,9 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
     date: "23/12/2026",
     items: [
       "O cartão do agente mostra quantos arquivos mudaram de verdade na etapa, mesmo quando ele edita por comando.",
+      "A barra do trabalho inteiro agora é da rodada: começa do zero em cada uma e anda com as tarefas.",
+      "A temperatura máxima tem a opção de 103 °C, e o desligamento espera 1 minuto depois do aviso.",
+      "Comandos que só leem o código contam como consultas ao código, e não mais como comandos ou testes.",
     ],
   },
   {

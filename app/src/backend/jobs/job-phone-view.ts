@@ -17,6 +17,7 @@ import {
   JOB_STATUS_LABELS,
   PIPELINE_STAGES,
   plainMarkdownPreview,
+  roundProgress,
   splitAtSentence,
 } from "@openbot/contracts/job-view";
 import type {
@@ -202,20 +203,19 @@ export class JobPhoneView {
       note: tasks.length > 0 ? `${doneTasks} de ${tasks.length} tarefas concluídas` : estimate.hint,
     };
     const phases = work?.flow?.phases ?? [];
-    const total = phases.length || PIPELINE_STAGES.length;
-    const done =
-      phases.length > 0
-        ? phases.filter((phase) => phase.state === "done").length
-        : Math.max(
-            0,
-            PIPELINE_STAGES.findIndex((entry) => entry.id === job.currentStage),
-          );
-    const whole = Math.min(99, Math.round(((done + percent / 100) / total) * 100));
+    const done = phases.filter((phase) => phase.state === "done").length;
+    const round = roundProgress(job.currentStage, job.revisionRound, percent);
+    const whole =
+      phases.length > 0 ? Math.min(99, Math.round(((done + percent / 100) / phases.length) * 100)) : round.percent;
     return {
       stage,
       whole: {
-        percent: this.#peak(`${job.id}:${phases.length > 0 ? "flow" : ""}:${requestStart(detail) ?? ""}`, whole),
-        note: `${phases.length > 0 ? "Fase" : "Etapa"} ${Math.min(total, done + 1)} de ${total}`,
+        percent: this.#peak(
+          `${job.id}:${phases.length > 0 ? "flow" : ""}:${requestStart(detail) ?? ""}:${round.round}`,
+          whole,
+        ),
+        note:
+          phases.length > 0 ? `Fase ${Math.min(phases.length, done + 1)} de ${phases.length}` : `Rodada ${round.round}`,
       },
     };
   }

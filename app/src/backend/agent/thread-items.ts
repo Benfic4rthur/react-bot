@@ -43,6 +43,7 @@ import {
   isRequestBodyLimitDiagnostic,
   isUnreadableContentDiagnostic,
 } from "./provider-diagnostics";
+import { onlyReadsFiles } from "./read-only-command";
 import { stepLabel } from "./step-labels";
 import { BUILTIN_TOOL_CATALOG } from "./tool-catalog";
 
@@ -813,7 +814,9 @@ export function toolActivity(item: ThreadItem, completed: boolean): AgentStepAct
   if (openBot === "send_message") return "delegating";
   if (openBot === "web_search") return "searching";
   if (READING_OPENBOT_TOOLS.has(openBot ?? "")) return "reading";
-  return TOOL_USAGE_ACTIVITIES[toolUsage(item)?.kind ?? "other"];
+  const kind = toolUsage(item)?.kind ?? "other";
+  if (kind === "command" && onlyReadsFiles(item)) return "reading";
+  return TOOL_USAGE_ACTIVITIES[kind];
 }
 
 export function agentProviderAccount(agent: { providerAccountId?: string | undefined }): string | null {

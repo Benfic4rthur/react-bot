@@ -2,8 +2,7 @@ import type { ComputerHeat, PhoneHeat, RemoteHeatInput } from "@openbot/contract
 
 const READ_MS = 1_000;
 const SMOOTH_READINGS = 5;
-const HOT_MS = 15_000;
-const OVERHEATED_MS = 60_000;
+const HOT_MS = 60_000;
 const READING_GAP_MS = 5_000;
 const ALERT_GAP_MS = 10 * 60_000;
 
@@ -170,13 +169,14 @@ export class HeatMonitor {
     }
     this.#hotSince ??= now;
     const hotFor = now - this.#hotSince;
-    if (hotFor >= HOT_MS && now - this.#alertedAt >= ALERT_GAP_MS) {
+    if (hotFor < HOT_MS) return;
+    if (autoOff && !this.#overheated) {
+      this.#overheated = true;
+      this.#alertedAt = now;
+      this.#events.overheated(celsius);
+    } else if (now - this.#alertedAt >= ALERT_GAP_MS) {
       this.#alertedAt = now;
       this.#events.hot(celsius);
-    }
-    if (autoOff && hotFor >= OVERHEATED_MS && !this.#overheated) {
-      this.#overheated = true;
-      this.#events.overheated(celsius);
     }
   }
 

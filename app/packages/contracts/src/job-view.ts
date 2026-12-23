@@ -141,6 +141,37 @@ export function estimateStageProgress(
   };
 }
 
+const ROUND_STAGES = ["gpt_plan", "claude_implement", "antigravity_review", "gpt_evaluate"] as const;
+
+export interface RoundProgress {
+  round: number;
+  percent: number;
+  step: number;
+  steps: number;
+}
+
+export function roundProgress(stage: JobStageId | null, revisionRound: number, stagePercent: number): RoundProgress {
+  const round = stage === "gpt_plan" ? 1 : Math.max(1, revisionRound);
+  const stages = round > 1 ? ROUND_STAGES.slice(1) : ROUND_STAGES;
+  const index = Math.max(
+    0,
+    stage === "user_approval" ? stages.length - 1 : stages.findIndex((entry) => entry === stage),
+  );
+  const seconds = stages.map((entry) => EXPECTED_STAGE_SECONDS[entry]);
+  const total = seconds.reduce((sum, value) => sum + value, 0);
+  const before = seconds.slice(0, index).reduce((sum, value) => sum + value, 0);
+  const now = ((seconds[index] ?? 0) * stagePercent) / 100;
+  return {
+    round,
+    percent:
+      index === stages.length - 1 && stagePercent >= 99
+        ? 100
+        : Math.min(99, Math.round(((before + now) / total) * 100)),
+    step: index + 1,
+    steps: stages.length,
+  };
+}
+
 export function conversationText(
   event: JobDetail["timeline"][number],
   pendingId: string | undefined,

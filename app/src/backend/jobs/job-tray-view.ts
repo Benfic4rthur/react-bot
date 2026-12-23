@@ -94,7 +94,7 @@ export class JobTrayView {
       since: running ? (detail.stageRuns.findLast((run) => run.status === "running")?.startedAt ?? null) : null,
       now: running ? doingNow(view) : null,
       stage: stageMeter(view),
-      whole: wholeMeter(job.status, view),
+      whole: wholeMeter(job, view),
       quota: quota
         ? { agent: view.agent ?? "agente", fiveHours: quota.fiveHours?.left ?? null, week: quota.week?.left ?? null }
         : null,
@@ -146,9 +146,10 @@ function stageMeter({ tasks, stage }: PhoneJobView): TrayMeter | null {
     : { label: "Nesta etapa", value: `${stage.percent}%`, percent: stage.percent };
 }
 
-function wholeMeter(status: JobStatus, { roadmap, whole }: PhoneJobView): TrayMeter | null {
+function wholeMeter({ status, revisionRound }: JobSummary, { roadmap, whole }: PhoneJobView): TrayMeter | null {
   if (!roadmap) return whole && { label: "Trabalho inteiro", value: whole.note, percent: whole.percent };
-  const part = status === "awaiting_approval" ? 1 : (whole?.percent ?? 0) / 100;
+  const left = 0.5 ** Math.max(0, revisionRound - 1);
+  const part = status === "awaiting_approval" ? 1 : 1 - left + (left / 2) * ((whole?.percent ?? 0) / 100);
   return {
     label: "Projeto inteiro",
     value: `Etapa ${roadmap.number} de ${roadmap.total}`,

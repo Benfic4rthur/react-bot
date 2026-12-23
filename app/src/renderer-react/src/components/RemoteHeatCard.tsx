@@ -61,7 +61,7 @@ export function RemoteHeatCard({
               <option value="off">Sem limite</option>
             </select>
           </label>
-          <p className="text-xs text-zinc-400">Passando dela, o celular recebe um aviso.</p>
+          <p className="text-xs text-zinc-400">Depois de 1 minuto acima dela, o celular recebe um aviso.</p>
           <label className="flex cursor-pointer items-start gap-2.5">
             <input
               type="checkbox"
@@ -76,8 +76,8 @@ export function RemoteHeatCard({
             <span>
               <span className="block text-xs text-zinc-100">Desligar o computador se não esfriar</span>
               <span className="block text-xs text-zinc-400">
-                Depois de 1 minuto acima do máximo, avisa e espera 30 segundos. Se não baixar, para e salva os trabalhos
-                e desliga. Os outros programas fecham sem salvar.
+                Depois de 1 minuto acima do máximo, avisa e espera mais 1 minuto. Se não baixar, para e salva os
+                trabalhos e desliga. Os outros programas fecham sem salvar.
               </span>
             </span>
           </label>

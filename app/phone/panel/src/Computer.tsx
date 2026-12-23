@@ -185,7 +185,7 @@ function Limits({ heat, disabled, link }: { heat: PhoneHeat; disabled: boolean; 
     <section className="mb-3 space-y-4 rounded-3xl bg-black/25 p-4" aria-label="Proteção contra calor">
       <div className="space-y-2.5">
         <h3 className="text-[15px] font-medium">Temperatura máxima</h3>
-        <div className="grid grid-cols-5 gap-1.5">
+        <div className="grid grid-cols-6 gap-1.5">
           {HEAT_ALERTS.map((limit) => (
             <button
               key={limit}
@@ -211,7 +211,7 @@ function Limits({ heat, disabled, link }: { heat: PhoneHeat; disabled: boolean; 
         <span className="min-w-0 flex-1">
           <span className="block text-[15px] font-medium">Desligar se não esfriar</span>
           <span className="block text-xs leading-snug text-zinc-500">
-            1 minuto acima do máximo, avisa e espera 30 segundos. Se baixar, não desliga.
+            1 minuto acima do máximo, avisa e espera mais 1 minuto. Se baixar, não desliga.
           </span>
         </span>
         <span

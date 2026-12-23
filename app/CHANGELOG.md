@@ -8,9 +8,20 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [0.107.2] - 2026-12-23
 
+### Added
+
+- **Limite de 103 °C:** a temperatura máxima ganhou a opção de 103 °C, no computador e no celular.
+
+### Changed
+
+- **Mais tempo antes de desligar:** o aviso de temperatura sai depois de 1 minuto acima do máximo, e o computador só desliga 1 minuto depois do aviso, se não esfriar. Antes eram 30 segundos.
+
 ### Fixed
 
+- **Barra da rodada:** a barra do trabalho inteiro ficava parada quando uma nova rodada começava. Agora ela mostra o trabalho inteiro da rodada, começa do zero em cada uma e anda com as tarefas, no computador e no celular.
+
 - **Arquivos alterados de verdade:** o cartão do agente contava só as edições feitas pela ferramenta própria de editar e mostrava "0 edições" quando ele mudava arquivos por comando. Agora ele olha a pasta do projeto e mostra quantos arquivos mudaram na etapa, seja qual for o jeito de editar.
+- **Consultas ao código:** comandos que só abrem arquivos, procuram trechos ou mostram o que mudou contam como consulta, e não mais como comando. Uma busca que cita a pasta de testes também deixou de contar como teste rodado.
 
 ## [0.107.1] - 2026-12-23
 

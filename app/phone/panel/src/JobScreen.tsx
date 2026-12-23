@@ -139,13 +139,14 @@ function Working({
         <p
           className="mt-4 text-5xl font-bold leading-none tracking-tight tabular-nums"
           role="progressbar"
-          aria-label="Trabalho inteiro"
+          aria-label="Trabalho inteiro da rodada"
           aria-valuenow={percent}
           aria-valuemin={0}
           aria-valuemax={100}
         >
           {percent}%
         </p>
+        {job.whole?.note.startsWith("Rodada") && <p className="mt-1.5 text-sm text-zinc-400">{job.whole.note}</p>}
         <p className="mt-3 text-base text-zinc-100">
           <span className="font-semibold">{job.agent ?? "TunaBot"}</span>{" "}
           {job.action ? `está ${doing(job.action)}` : "está trabalhando"}

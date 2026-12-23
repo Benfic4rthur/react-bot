@@ -24,6 +24,7 @@ import {
   estimateStageProgress,
   PIPELINE_STAGES,
   plainMarkdownPreview,
+  roundProgress,
   splitAtSentence,
 } from "@openbot/contracts/job-view";
 import {
@@ -1864,6 +1865,8 @@ export function JobWorkspacePage({
                       stageLabel(job.currentStage)
                     }
                     flow={detail.work?.flow ?? null}
+                    revisionRound={job.revisionRound}
+                    requestStartedAt={stageRuns.findLast((run) => run.stage === "gpt_plan")?.startedAt ?? null}
                     stageStartedAt={
                       job.status === "running"
                         ? (stageRuns.findLast((run) => run.status === "running")?.startedAt ?? null)
@@ -2490,7 +2493,11 @@ function AgentCrewStatus({
   progress,
   liveActivity,
   flow = null,
+  revisionRound,
+  requestStartedAt,
 }: {
+  revisionRound: number;
+  requestStartedAt: string | null;
   flow?: NonNullable<JobDetail["work"]>["flow"];
   jobId: string;
   assignments: JobDetail["job"]["roleAssignments"];
@@ -2516,7 +2523,7 @@ function AgentCrewStatus({
   }, [working]);
 
   let stageEstimate: { percent: number; hint: string } | null = null;
-  let jobEstimate: { percent: number; stageNumber: number; stageCount: number } | null = null;
+  let jobEstimate: { label: string; percent: number; note: string } | null = null;
   const tasks = liveActivity?.tasks ?? null;
   const doneTasks = tasks?.filter((task) => task.status === "completed").length ?? 0;
   if (working) {
@@ -2530,25 +2537,22 @@ function AgentCrewStatus({
       percent: stagePercent,
       hint: fromTasks !== null ? `${doneTasks} de ${tasks?.length ?? 0} tarefas concluídas nesta etapa` : raw.hint,
     };
-    const stageIndex = Math.max(
-      0,
-      PIPELINE_STAGES.findIndex((stage) => stage.id === activeStage),
-    );
-    const stageCount = PIPELINE_STAGES.length;
+    const { round, percent, step, steps } = roundProgress(activeStage, revisionRound, stagePercent);
+    const key = `${jobId}:${requestStartedAt ?? ""}:${round}`;
     jobEstimate = {
-      percent: keepPeak(jobId, Math.min(99, Math.round(((stageIndex + stagePercent / 100) / stageCount) * 100))),
-      stageNumber: stageIndex + 1,
-      stageCount,
+      label: `Trabalho inteiro da rodada ${round}`,
+      percent: keepPeak(key, percent),
+      note: `${round > 1 ? `Rodada ${round - 1} concluída · ` : ""}Passo ${step} de ${steps}`,
     };
     if (flow && flow.phases.length > 0) {
       const done = flow.phases.filter((phase) => phase.state === "done").length;
       jobEstimate = {
+        label: "Trabalho inteiro",
         percent: keepPeak(
-          `${jobId}:flow`,
+          `${key}:flow`,
           Math.min(99, Math.round(((done + stagePercent / 100) / flow.phases.length) * 100)),
         ),
-        stageNumber: Math.min(flow.phases.length, done + 1),
-        stageCount: flow.phases.length,
+        note: `Fase ${Math.min(flow.phases.length, done + 1)} de ${flow.phases.length}`,
       };
     }
   }
@@ -2587,9 +2591,9 @@ function AgentCrewStatus({
       {working && stageEstimate && jobEstimate && (
         <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <ProgressMeter
-            label="Trabalho inteiro"
+            label={jobEstimate.label}
             percent={jobEstimate.percent}
-            note={`${flow ? "Fase" : "Etapa"} ${jobEstimate.stageNumber} de ${jobEstimate.stageCount} · só avança, nunca volta`}
+            note={jobEstimate.note}
             barClass="bg-teal-400"
             valueClass="text-teal-200"
           />
@@ -2747,7 +2751,7 @@ function AgentNowStrip({ action, tally }: { action: JobLiveAction; tally: JobLiv
           {edited && <span className="rounded-full bg-amber-400/[0.12] px-2 py-0.5 text-amber-200">{edited}</span>}
           {tally.reads > 0 && (
             <span className="rounded-full bg-white/[0.05] px-2 py-0.5 text-zinc-300">
-              {tally.reads} {tally.reads === 1 ? "leitura" : "leituras"}
+              {tally.reads} {tally.reads === 1 ? "consulta ao código" : "consultas ao código"}
             </span>
           )}
           {tally.commands > 0 && (

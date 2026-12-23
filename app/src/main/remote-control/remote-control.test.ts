@@ -508,14 +508,14 @@ describe("computer temperature", () => {
 
   it("asks to turn off only after a full minute above the limit and gives up when it cools", () => {
     const { monitor, spend, sleep } = heatBench({ on: true, alertAt: 95, autoOff: true });
-    expect(spend(40, 97)).toEqual(["hot"]);
+    expect(spend(40, 97)).toEqual([]);
     expect(spend(10, 80)).toEqual([]);
     expect(spend(55, 97)).toEqual([]);
     expect(spend(10, 97)).toEqual(["overheated"]);
     expect(spend(10, 80)).toEqual(["cooler"]);
     expect(spend(30, 97)).toEqual([]);
     sleep(3_600_000);
-    expect(spend(30, 97)).toEqual(["hot"]);
+    expect(spend(30, 97)).toEqual([]);
     expect(spend(40, 97)).toEqual(["overheated"]);
     expect(spend(3, null)).toEqual([]);
     expect(spend(10, null)).toEqual(["unknown"]);
@@ -523,7 +523,8 @@ describe("computer temperature", () => {
   });
 
   it("never asks to turn off while the option is unchecked", () => {
-    const { monitor, spend } = heatBench({ on: true, alertAt: 95, autoOff: false });
+    const { monitor, spend } = heatBench({ on: true, alertAt: 103, autoOff: false });
+    expect(spend(55, 104)).toEqual([]);
     expect(spend(300, 104)).toEqual(["hot"]);
     monitor.dispose();
   });
@@ -590,7 +591,9 @@ describe("turning the computer off", () => {
     expect(titles()).toEqual(["O computador vai desligar", "O computador esfriou"]);
     expect(target.power).toEqual([]);
     target.reading = { celsius: 99, max: 105 };
-    await vi.advanceTimersByTimeAsync(100_000);
+    await vi.advanceTimersByTimeAsync(110_000);
+    expect(target.power).toEqual([]);
+    await vi.advanceTimersByTimeAsync(20_000);
     await expect.poll(() => target.power).toEqual(["stop", "off"]);
   });
 });

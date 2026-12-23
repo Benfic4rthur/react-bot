@@ -81,7 +81,7 @@ export interface PhonePushSubscription {
   auth: string;
 }
 
-export const HEAT_ALERTS = [80, 85, 90, 95, 100] as const;
+export const HEAT_ALERTS = [80, 85, 90, 95, 100, 103] as const;
 export const HEAT_ALERT_DEFAULT = 95;
 
 export interface PhoneHeat {
