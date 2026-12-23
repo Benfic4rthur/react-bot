@@ -11,6 +11,29 @@ export function markOnce(db: DatabaseSync, key: string, now: string): boolean {
   return Number(saved.changes) > 0;
 }
 
+export function restoreCutReplies(db: DatabaseSync, now: string): void {
+  if (!markOnce(db, "cut_replies_restored", now)) return;
+  db.exec(`
+    UPDATE job_timeline_events AS cut
+    SET body = full.body
+    FROM job_timeline_events AS full
+    WHERE full.job_id = cut.job_id
+      AND length(cut.body) <= 220
+      AND length(full.body) > length(cut.body)
+      AND instr(full.body, cut.body) > 0
+      AND (
+        (
+          cut.kind = 'stage_completed' AND cut.stage = 'claude_implement' AND full.kind = 'test_result'
+          AND json_extract(full.metadata_json, '$.stageRunId') = json_extract(cut.metadata_json, '$.stageRunId')
+        )
+        OR (
+          cut.kind = 'decision' AND cut.stage = 'gpt_evaluate' AND full.kind = 'approval_request'
+          AND full.created_at = cut.created_at
+        )
+      )
+  `);
+}
+
 export function readArchive(db: DatabaseSync): JobArchive {
   const row = db.prepare("SELECT value_json FROM job_settings WHERE key = ?").get(ARCHIVE_SETTING_KEY);
   try {

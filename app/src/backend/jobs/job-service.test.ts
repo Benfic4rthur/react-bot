@@ -849,6 +849,67 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
     }
   }, 60_000);
 
+  it("guarda inteiras as respostas do implementador e do avaliador e recupera as antigas cortadas", async () => {
+    const env = createTempWorkspace();
+    const work = `${"A etapa está pronta e os testes passaram. ".repeat(8)}**Falta a instalação.**\n\n## Testes\n| Verificação | Resultado |\n|---|---|\n| Unidade | 655 |\n\nFim da resposta.`;
+    const verdict = "Decisão: Pronto para aprovação\n\nA entrega está completa.\n\nFim da avaliação.";
+    const liveExecutor = new OpenBotLiveStageExecutor({
+      getProviderStatuses: () =>
+        (["codex", "claude", "antigravity"] as const).map((id) => ({
+          id,
+          displayName: id,
+          state: "available",
+          version: null,
+          message: null,
+        })),
+      runIsolatedProviderTurn: async ({ role }) => ({
+        agentId: role,
+        replyText:
+          role === "plan"
+            ? "Plano"
+            : role === "implement"
+              ? work
+              : role === "evaluate"
+                ? verdict
+                : "Veredicto: Aprovado",
+      }),
+    });
+    const replies = (service: JobService, jobId: string) => {
+      const { timeline } = service.getJob(jobId);
+      return {
+        implement: timeline.findLast((event) => event.kind === "stage_completed" && event.stage === "claude_implement"),
+        evaluate: timeline.findLast((event) => event.kind === "decision" && event.stage === "gpt_evaluate"),
+      };
+    };
+    const service = new JobService({ dbPath: env.dbPath, liveExecutor });
+    const jobId = service.createJob({ executionMode: "openbot_live" }).job.id;
+    await service.setJobFolder({ jobId, folderPath: env.glintFolder });
+    await service.confirmJobStart({ jobId, taskDescription: "Respostas longas" });
+    await service.waitForIdle(jobId);
+    service.approveJobPlan({ jobId });
+    await service.waitForIdle(jobId);
+    const saved = replies(service, jobId);
+    expect(saved.implement?.body).toBe(work);
+    expect(saved.evaluate?.body).toContain("Fim da avaliação.");
+
+    const { db } = service.db;
+    const cut = db.prepare("UPDATE job_timeline_events SET body = ? WHERE id = ?");
+    cut.run(work.slice(0, 220), saved.implement?.id ?? "");
+    cut.run(String(saved.evaluate?.body).split("\n")[0] ?? "", saved.evaluate?.id ?? "");
+    db.prepare("DELETE FROM job_settings WHERE key = 'cut_replies_restored'").run();
+    const others = service.getJob(jobId).timeline.length;
+    await service.dispose();
+
+    const reopened = new JobService({ dbPath: env.dbPath, liveExecutor });
+    try {
+      expect(replies(reopened, jobId).implement?.body).toBe(work);
+      expect(replies(reopened, jobId).evaluate?.body).toBe(saved.evaluate?.body);
+      expect(reopened.getJob(jobId).timeline).toHaveLength(others);
+    } finally {
+      await reopened.dispose();
+    }
+  }, 60_000);
+
   it("publica a versão do aplicativo junto com a etapa e deixa tentar só a versão de novo", async () => {
     const env = createTempWorkspace();
     const folder = env.glintFolder;

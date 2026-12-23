@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.107.1] - 2026-12-23
+
+### Fixed
+
+- **Respostas inteiras na conversa:** a resposta de quem implementa era guardada só com as primeiras 220 letras, e a da avaliação só com a primeira linha, então abrir não mostrava o resto. Agora elas são guardadas inteiras, e as antigas são recuperadas na primeira abertura.
+
 ## [0.107.0] - 2026-12-23
 
 ### Added

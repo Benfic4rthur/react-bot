@@ -9,7 +9,7 @@
 **A project-first multi-agent coding desktop app built with React 19 on top of OpenBot.**  
 **Um aplicativo desktop de programação organizado por projetos e trabalhos, com interface React 19 sobre o motor do OpenBot.**
 
-[![Download Windows Installer](https://img.shields.io/badge/Download-Windows%20x64%20(.exe)-2563eb?style=for-the-badge&logo=windows)](https://github.com/Benfic4rthur/tunabot/releases/latest/download/TunaBot-Setup-0.107.0-x64.exe)
+[![Download Windows Installer](https://img.shields.io/badge/Download-Windows%20x64%20(.exe)-2563eb?style=for-the-badge&logo=windows)](https://github.com/Benfic4rthur/tunabot/releases/latest/download/TunaBot-Setup-0.107.1-x64.exe)
 [![GitHub Release](https://img.shields.io/github/v/release/Benfic4rthur/tunabot?style=for-the-badge&color=10b981&label=Release)](https://github.com/Benfic4rthur/tunabot/releases/latest)
 [![React 19](https://img.shields.io/badge/UI-React%2019%20%2B%20Tailwind%20v4-38bdf8?style=for-the-badge&logo=react)](https://github.com/Benfic4rthur/tunabot)
 [![License](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-6366f1?style=for-the-badge)](LICENSE)
@@ -29,7 +29,7 @@
 > **No PowerShell, Bun, Node or terminal commands required for daily use.**  
 > **Não precisa de PowerShell, Bun, Node ou comandos no dia a dia.**
 
-1. Download **`TunaBot-Setup-0.107.0-x64.exe`** from [**GitHub Releases**](https://github.com/Benfic4rthur/tunabot/releases/latest) (or click the blue **Download Windows x64 (.exe)** button above).
+1. Download **`TunaBot-Setup-0.107.1-x64.exe`** from [**GitHub Releases**](https://github.com/Benfic4rthur/tunabot/releases/latest) (or click the blue **Download Windows x64 (.exe)** button above).
 2. Run the installer — it installs TunaBot into `%LOCALAPPDATA%\Programs\TunaBot`, creates **Desktop** and **Start Menu** shortcuts, and keeps a completely separate profile from official OpenBot.
 3. Open **TunaBot** from your Desktop or Taskbar. Closing the window (`X`) minimizes it to the Windows system tray; minimizing (`—`) keeps it in the taskbar; hover the tray icon for a one-line summary, or right-click it to see who is working, the current task, the progress and the quota without opening the app, with buttons to pause safely, open and exit completely (**Sair do TunaBot**).
 

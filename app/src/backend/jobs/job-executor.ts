@@ -764,7 +764,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
     const gitFiles = await readGitChangedFiles(ctx.projectPath);
     const failedHint = /\b(fail|failed|falhou|erro nos testes)\b/iu.test(reply);
     return {
-      summary: firstLine(reply, `Implementação e testes concluídos por ${ctx.providerLabel} (rodada ${ctx.round}).`),
+      summary: reply.trim() || `Implementação e testes concluídos por ${ctx.providerLabel} (rodada ${ctx.round}).`,
       changedFiles:
         gitFiles.length > 0
           ? gitFiles
@@ -866,10 +866,8 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
     if (wantsCorrection) {
       return {
         decision: "request_corrections",
-        summary: firstLine(
-          cleanReply,
-          `${ctx.providerLabel} solicitou correções com base na revisão de ${reviewerLabel}.`,
-        ),
+        summary:
+          cleanReply.trim() || `${ctx.providerLabel} solicitou correções com base na revisão de ${reviewerLabel}.`,
         correctionPrompt: cleanReply,
         approvalTitle: "",
         approvalSummary: "",
@@ -880,10 +878,8 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
     }
     return {
       decision: "ready_for_approval",
-      summary: firstLine(
-        cleanReply,
-        `${ctx.providerLabel} aprovou a revisão e preparou a entrega para sua aprovação final.`,
-      ),
+      summary:
+        cleanReply.trim() || `${ctx.providerLabel} aprovou a revisão e preparou a entrega para sua aprovação final.`,
       correctionPrompt: null,
       approvalTitle: `Aprovar entrega: ${ctx.job.title}`,
       approvalSummary: cleanReply,

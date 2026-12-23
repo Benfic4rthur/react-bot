@@ -6,6 +6,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.107.1",
+    date: "23/12/2026",
+    items: [
+      "As respostas de quem implementa e de quem avalia aparecem inteiras na conversa.",
+      "As respostas antigas que estavam cortadas são recuperadas ao abrir.",
+    ],
+  },
+  {
     version: "0.107.0",
     date: "23/12/2026",
     items: [

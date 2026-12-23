@@ -91,7 +91,7 @@ import {
   publishAppRelease,
   runGh,
 } from "./job-app-release";
-import { markOnce, readArchive, saveArchive } from "./job-archive";
+import { markOnce, readArchive, restoreCutReplies, saveArchive } from "./job-archive";
 import {
   deleteAttachmentFolder,
   deleteJobAttachments,
@@ -305,6 +305,7 @@ export class JobService {
     this.#liveExecutor = options.liveExecutor ?? null;
     this.#maxRevisionRounds = options.maxRevisionRounds ?? DEFAULT_MAX_REVISION_ROUNDS;
     this.#now = options.now ?? (() => new Date().toISOString());
+    restoreCutReplies(this.db.db, this.#now());
   }
 
   attachmentFolderFor(jobId: string): string {
