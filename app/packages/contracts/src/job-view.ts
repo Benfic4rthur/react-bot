@@ -141,6 +141,29 @@ export function estimateStageProgress(
   };
 }
 
+export const UNLISTED_PENDING_ISSUE =
+  "A última revisão pediu correções, e a avaliação não disse o que ficou resolvido. Leia a revisão antes de aprovar.";
+
+export function pendingIssues({ job, timeline, approvals, reviews }: JobDetail): string[] {
+  if (job.status !== "awaiting_approval") return [];
+  const pending = approvals.find((approval) => approval.status === "pending");
+  const request = timeline.findLast(
+    (event) => event.kind === "approval_request" && event.metadata.approvalId === pending?.id,
+  );
+  if (!pending || !request) return [];
+  const listed = request.metadata.pendingIssues;
+  if (Array.isArray(listed)) return listed.filter((issue) => typeof issue === "string");
+  const review = reviews.reduce<JobDetail["reviews"][number] | null>(
+    (latest, entry) => (!latest || entry.createdAt > latest.createdAt ? entry : latest),
+    null,
+  );
+  return review?.verdict === "changes_requested" && review.round === job.revisionRound ? [UNLISTED_PENDING_ISSUE] : [];
+}
+
+export function pendingIssuesLabel(count: number): string {
+  return count === 1 ? "sobrou 1 problema" : `sobraram ${count} problemas`;
+}
+
 const ROUND_STAGES = ["gpt_plan", "claude_implement", "antigravity_review", "gpt_evaluate"] as const;
 
 export interface RoundProgress {

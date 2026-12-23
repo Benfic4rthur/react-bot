@@ -25,6 +25,7 @@ import {
   parseJobRoleModelConfigs,
   parseSetJobRoleModelConfigsInput,
 } from "@openbot/contracts/ipc-jobs";
+import { pendingIssues } from "@openbot/contracts/job-view";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   isTrustedGitHubDownloadUrl,
@@ -32,6 +33,7 @@ import {
   pickWindowsReleaseAsset,
   TunaBotUpdater,
 } from "../../main/tunabot-updater";
+import { readArchive } from "./job-archive";
 import { chosenEffort, keepChosenEfforts, raisedEffort } from "./job-effort";
 import {
   type JobStageContext,
@@ -41,11 +43,13 @@ import {
   parseImplementEffortReason,
   parseImplementKeepReason,
   parseNothingToDoReply,
+  parsePendingIssues,
   parseReviewEscalationDecision,
   startsWithNothingToDoMarker,
 } from "./job-executor";
 import { confirmPublished, countFilesChangedSince } from "./job-git";
 import { phoneControls } from "./job-phone-actions";
+import { JobPhoneView } from "./job-phone-view";
 import { QuotaExhaustedError } from "./job-quota-wait";
 import { JobService } from "./job-service";
 
@@ -846,6 +850,73 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       writeFileSync(join(folder, ".env"), "segredo");
       await expect(confirmPublished(folder, [join(folder, "esquecido.txt"), ".env"])).rejects.toThrow("esquecido.txt");
       expect(await confirmPublished(folder, [])).toEqual([".env", "esquecido.txt"]);
+    } finally {
+      await service.dispose();
+    }
+  }, 60_000);
+
+  it("lê o que ficou pendente na última rodada", () => {
+    const listed =
+      "Decisão: Pronto para aprovação\n**Pendências:** Sim\n\n- **Mapa:** aparece virado. Leve.\n- Salvar demora. Grave.\n\nResumo\n- Testes: 10 passaram";
+    expect(parsePendingIssues(listed, true)).toEqual(["Mapa: aparece virado. Leve.", "Salvar demora. Grave."]);
+    expect(parsePendingIssues("Pendências: Nenhuma\n- Testes passaram", true)).toEqual([]);
+    expect(parsePendingIssues("Pendências: Sim", false)).toHaveLength(1);
+    expect(parsePendingIssues("Decisão: Pronto para aprovação", true)).toHaveLength(1);
+    expect(parsePendingIssues("Decisão: Solicitar correções", false)).toHaveLength(1);
+    expect(parsePendingIssues("Decisão: Pronto para aprovação", false)).toEqual([]);
+  });
+
+  it("avisa o que ficou pendente quando as rodadas acabam e leva isso para os ajustes", async () => {
+    const env = createTempWorkspace();
+    const base = new LocalSandboxStageExecutor({ stepDelayMs: 0 });
+    const notes: string[][] = [];
+    const executor: JobStageExecutor = {
+      getProviderAvailability: () => base.getProviderAvailability(),
+      runGptPlan: (ctx) => base.runGptPlan(ctx),
+      runClaudeImplement: (ctx) => {
+        notes.push([...ctx.correctionNotes]);
+        return base.runClaudeImplement(ctx);
+      },
+      runGptEvaluate: (ctx) => base.runGptEvaluate(ctx),
+      runAntigravityReview: async (ctx) => ({
+        verdict: ctx.round < 3 ? "changes_requested" : "approved",
+        summary: "Revisão",
+        findings:
+          ctx.round < 3
+            ? [{ id: "f", severity: "blocking", filePath: "a.ts", title: "Mapa", description: "aparece virado" }]
+            : [],
+        regressionsChecked: [],
+      }),
+    };
+    const service = new JobService({ dbPath: env.dbPath, sandboxExecutor: executor, maxRevisionRounds: 2 });
+    try {
+      const jobId = service.createJob().job.id;
+      await service.confirmJobStart({ jobId, folderPath: env.glintFolder, taskDescription: "Pendências" });
+      await service.waitForIdle(jobId);
+      service.approveJobPlan({ jobId });
+      await service.waitForIdle(jobId);
+      const detail = service.getJob(jobId);
+      expect(detail.job.status).toBe("awaiting_approval");
+      expect(pendingIssues(detail)).toEqual(["Mapa: aparece virado"]);
+      expect(detail.timeline.findLast((event) => event.kind === "decision")?.title).toContain("sobrou 1 problema");
+      const phone = new JobPhoneView({
+        listJobs: () => service.listJobs(),
+        listProjects: () => service.listProjects(),
+        getJob: (id) => service.getJob(id),
+        summary: (id) => service.db.getJobSummary(id),
+        archive: () => readArchive(service.db.db),
+      });
+      expect(phone.job(jobId).view.waitingFor).toContain("sobrou 1 problema");
+
+      service.db.db
+        .prepare("UPDATE job_timeline_events SET metadata_json = json_remove(metadata_json, '$.pendingIssues')")
+        .run();
+      expect(pendingIssues(service.getJob(jobId))).toHaveLength(1);
+
+      service.decideApproval({ jobId, approved: false });
+      await service.waitForIdle(jobId);
+      expect(notes.at(-1)?.join("\n")).toContain("pendente na rodada anterior");
+      expect(pendingIssues(service.getJob(jobId))).toEqual([]);
     } finally {
       await service.dispose();
     }

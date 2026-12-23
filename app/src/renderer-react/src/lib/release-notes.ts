@@ -6,6 +6,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.107.3",
+    date: "23/12/2026",
+    items: [
+      "Quando as rodadas acabam e sobra problema, a tela de aprovação avisa e lista o que ficou pendente.",
+      "Solicitar ajustes já leva essa lista para quem implementa.",
+    ],
+  },
+  {
     version: "0.107.2",
     date: "23/12/2026",
     items: [

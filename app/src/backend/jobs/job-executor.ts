@@ -18,6 +18,7 @@ import {
   jobProviderDisplayName,
 } from "@openbot/contracts/ipc";
 import type { JobLiveActivity, JobQuotaSpend, JobTurnUsage } from "@openbot/contracts/ipc-jobs";
+import { UNLISTED_PENDING_ISSUE } from "@openbot/contracts/job-view";
 import type { PhoneAgentQuota } from "@openbot/contracts/phone-link";
 import { type DynamicRecord, isDynamicRecord } from "@openbot/contracts/runtime-values";
 import type { JobSessionMap } from "./job-database";
@@ -107,6 +108,7 @@ export interface GptEvaluateStageOutput {
   escalationJustification?: string | null;
   implementEffortReason?: string | null;
   implementKeepReason?: string | null;
+  pendingIssues?: string[];
 }
 
 export interface GitHubPublishStageOutput {
@@ -523,6 +525,7 @@ export class LocalSandboxStageExecutor implements JobStageExecutor {
 
     return {
       decision: "ready_for_approval",
+      pendingIssues: hasBlocking ? review.findings.map((finding) => `${finding.title}: ${finding.description}`) : [],
       summary: `Avaliação final concluída por ${ctx.providerLabel}: implementação (${implementerLabel}), testes e revisão (${reviewerLabel}) estão consistentes para "${ctx.job.title}".`,
       correctionPrompt: null,
       approvalTitle: `Aprovar entrega: ${ctx.job.title}`,
@@ -846,7 +849,10 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
             `Decida em separado o esforço de ${implementerLabel} para fazer estas correções. O esforço usado nesta rodada foi ${ctx.roleModelConfigs.implement.reasoningEffort ?? "o padrão"}. O nível que o usuário escolheu costuma bastar e subir é exceção, então o normal é "Escalonamento da implementação: Manter". Escreva "Escalonamento da implementação: Aumentar" só se você concluir, pelo resultado desta rodada, que faltou esforço: ele tentou resolver o problema e falhou, ou errou em raciocínio difícil que as correções vão exigir de novo. Quantidade ou gravidade dos achados, sozinhas, não são motivo.`,
             `Se escrever Aumentar, escreva também "Justificativa da implementação: <o motivo concreto>". Sem o motivo, o esforço não sobe. O aumento vale só para a próxima rodada. Se escrever Manter, use a mesma linha "Justificativa da implementação:" para dizer em uma frase simples por que não precisa subir.`,
           ]
-        : [];
+        : [
+            `Esta é a última rodada automática: não haverá outra correção depois da sua resposta. Confira cada ponto que a revisão levantou e inicie com "Decisão: Pronto para aprovação", mesmo que tenha sobrado problema.`,
+            `Na linha seguinte escreva "Pendências: Nenhuma" se nada ficou sem solução, ou "Pendências: Sim". Se for Sim, liste logo abaixo só o que ficou sem solução, um item por linha começando com "- ", em português simples: o problema, o que o usuário vai notar e se é grave ou leve. Não diga que está tudo certo se houver pendência.`,
+          ];
     const reply = await this.#invoke(
       ctx,
       [
@@ -880,6 +886,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
     }
     return {
       decision: "ready_for_approval",
+      pendingIssues: parsePendingIssues(reply, ctx.latestReview?.verdict === "changes_requested"),
       summary:
         cleanReply.trim() || `${ctx.providerLabel} aprovou a revisão e preparou a entrega para sua aprovação final.`,
       correctionPrompt: null,
@@ -1055,6 +1062,23 @@ function parseImplementEffort(reply: string): { raises: boolean; reason: string 
 export function parseImplementEffortReason(reply: string): string | null {
   const { raises, reason } = parseImplementEffort(reply);
   return raises ? reason : null;
+}
+
+export function parsePendingIssues(reply: string, reviewAskedChanges: boolean): string[] {
+  const lines = reply.split(/\r?\n/u).map((line) => line.trim());
+  const plain = (line: string) => line.replace(/[*`_#]/gu, "").trim();
+  const at = lines.findIndex((line) => /^PEND[ÊE]NCIAS\s*:/iu.test(plain(line)));
+  const answer = plain(lines[at] ?? "").replace(/^PEND[ÊE]NCIAS\s*:\s*/iu, "");
+  if (at >= 0 && /^(?:nenhuma?|n[ãa]o)\b/iu.test(answer)) return [];
+  const asksChanges = /DECIS[ÃA]O:\s*SOLICITAR[\s_]+CORRE[ÇC][ÕO]ES/iu.test(plain(reply));
+  if (at < 0) return reviewAskedChanges || asksChanges ? [UNLISTED_PENDING_ISSUE] : [];
+  const issues: string[] = [];
+  for (const line of lines.slice(at + 1)) {
+    const item = /^(?:[-*•]|\d+[.)])\s+(.+)$/u.exec(line)?.[1];
+    if (item) issues.push(item.replace(/\*\*|`/gu, "").trim());
+    else if (line && issues.length > 0) break;
+  }
+  return issues.length > 0 ? issues : [UNLISTED_PENDING_ISSUE];
 }
 
 export function parseImplementKeepReason(reply: string): string | null {

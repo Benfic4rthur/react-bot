@@ -81,6 +81,7 @@ import {
   splitJobMessageAttachments,
   workingRole,
 } from "@openbot/contracts/ipc-jobs";
+import { pendingIssues, pendingIssuesLabel } from "@openbot/contracts/job-view";
 import type { PhoneAgentQuota } from "@openbot/contracts/phone-link";
 import type { DynamicRecord } from "@openbot/contracts/runtime-values";
 import {
@@ -1731,7 +1732,13 @@ export class JobService {
     }
 
     const nextRound = job.revisionRound + 1;
-    const adjustmentNote = note ?? "Ajustes solicitados pelo usuário na etapa de aprovação final.";
+    const leftover = pendingIssues(this.getJob(job.id));
+    const adjustmentNote = [
+      note ?? "Ajustes solicitados pelo usuário na etapa de aprovação final.",
+      ...(leftover.length > 0
+        ? [`Corrija o que ficou pendente na rodada anterior:\n${leftover.map((issue) => `- ${issue}`).join("\n")}`]
+        : []),
+    ].join("\n\n");
     const evaluatorId = job.roleAssignments.evaluate;
     const evaluatorLabel = jobProviderDisplayName(evaluatorId);
     const implementerLabel = jobProviderDisplayName(job.roleAssignments.implement);
@@ -2861,12 +2868,16 @@ export class JobService {
           const tree =
             reviewed && reviewed.worktreePath === workspace.path ? await publicationTree(workspace.path) : null;
           const parent = tree ? await headSha(workspace.path) : null;
+          const pending = result.pendingIssues ?? [];
           if (signal.aborted || this.#disposed) return;
           this.db.transaction(() => {
             this.db.finishStageRun(run.id, "completed", result.summary, doneAt);
             const approval = this.db.createApproval({
               jobId,
-              title: result.approvalTitle || `Aprovar entrega: ${job.title}`,
+              title:
+                pending.length > 0
+                  ? `Decidir entrega com pendências: ${job.title}`
+                  : result.approvalTitle || `Aprovar entrega: ${job.title}`,
               summary: result.approvalSummary || result.summary,
               requestedBy: ctx.providerId,
               createdAt: doneAt,
@@ -2886,7 +2897,10 @@ export class JobService {
               kind: "decision",
               actor: ctx.providerId,
               stage: "gpt_evaluate",
-              title: `${ctx.providerLabel} aprovou a revisão e encaminhou para sua decisão final`,
+              title:
+                pending.length > 0
+                  ? `As rodadas automáticas acabaram e ${pendingIssuesLabel(pending.length)}. A decisão é sua`
+                  : `${ctx.providerLabel} aprovou a revisão e encaminhou para sua decisão final`,
               body: result.summary,
               metadata: {
                 stageRunId: run.id,
@@ -2905,6 +2919,7 @@ export class JobService {
               body: approval.summary,
               metadata: {
                 approvalId: approval.id,
+                pendingIssues: pending,
                 status: approval.status,
                 providerId: ctx.providerId,
                 providerLabel: ctx.providerLabel,

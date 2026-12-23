@@ -23,6 +23,8 @@ import {
   conversationText,
   estimateStageProgress,
   PIPELINE_STAGES,
+  pendingIssues,
+  pendingIssuesLabel,
   plainMarkdownPreview,
   roundProgress,
   splitAtSentence,
@@ -610,6 +612,7 @@ export function JobWorkspacePage({
         (event.kind !== "decision" || event.stage !== "intake" || event.metadata.task),
     );
   const pendingApproval = approvals.find((entry) => entry.status === "pending") ?? null;
+  const leftover = pendingIssues(detail);
   const pendingApprovalEventIndex = pendingApproval
     ? timeline.findLastIndex(
         (event) => event.kind === "approval_request" && event.metadata.approvalId === pendingApproval.id,
@@ -1636,6 +1639,28 @@ export function JobWorkspacePage({
                     <CheckCircle2 className="h-5 w-5" />
                     <h2 className="text-sm font-medium">{pendingApproval.title}</h2>
                   </div>
+                  {leftover.length > 0 && (
+                    <div
+                      role="alert"
+                      className="mt-3 rounded-xl border border-amber-400/40 bg-amber-400/[0.08] p-3.5 text-amber-50"
+                    >
+                      <h3 className="flex items-center gap-2 text-sm font-semibold text-amber-200">
+                        <AlertTriangle className="h-4 w-4 shrink-0" />
+                        As rodadas acabaram e {pendingIssuesLabel(leftover.length)}
+                      </h3>
+                      <ul className="mt-2 list-disc space-y-1.5 pl-5 text-[13px] leading-relaxed">
+                        {leftover.map((issue) => (
+                          <li key={issue} className="break-words">
+                            {issue}
+                          </li>
+                        ))}
+                      </ul>
+                      <p className="mt-2.5 text-xs leading-relaxed text-amber-100/90">
+                        Se aprovar, a entrega segue assim. Para corrigir, clique em Solicitar ajustes e começa mais uma
+                        rodada.
+                      </p>
+                    </div>
+                  )}
                   <div className="mt-3">
                     <MarkdownMessage
                       text={pendingApproval.summary}

@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.107.3] - 2026-12-23
+
+### Added
+
+- **O que ficou pendente:** quando as rodadas automáticas acabam e sobra problema, a tela de aprovação avisa e lista o que faltou, em vez de dizer que a revisão foi aprovada. O celular e a bandeja também avisam. **Solicitar ajustes** começa mais uma rodada e já leva essa lista para quem implementa.
+
 ## [0.107.2] - 2026-12-23
 
 ### Added

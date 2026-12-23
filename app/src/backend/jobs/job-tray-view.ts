@@ -1,5 +1,6 @@
 import { isAgentProvider } from "@openbot/contracts/agent-providers";
 import type { JobDetail, JobStageId, JobStatus, JobSummary } from "@openbot/contracts/ipc-jobs";
+import { pendingIssues } from "@openbot/contracts/job-view";
 import type { PhoneJobView } from "@openbot/contracts/phone-link";
 import type { TrayJob, TrayMeter, TrayPanelState } from "@openbot/contracts/tray-panel";
 import { archivedAs, clock, faceOf, JobPhoneView, type PhoneJobSource } from "./job-phone-view";
@@ -120,13 +121,15 @@ function provider(job: JobSummary): TrayJob["provider"] {
   return isAgentProvider(face) ? face : "codex";
 }
 
-function headline({ job, quotaWait }: JobDetail, view: PhoneJobView): string {
+function headline(detail: JobDetail, view: PhoneJobView): string {
+  const { job, quotaWait } = detail;
   if (job.status === "running") {
     const phase = view.steps.find((step) => step.state === "now")?.label;
     const doing = job.jobKind === "onboarding" ? null : job.currentStage && DOING[job.currentStage];
     return doing ? `${view.agent} ${doing}` : [view.agent, phase].filter(Boolean).join(" · ");
   }
   if (quotaWait) return `A franquia acabou. Ele tenta de novo sozinho às ${clock(quotaWait.retryAt)}.`;
+  if (job.status === "awaiting_approval" && pendingIssues(detail).length > 0 && view.waitingFor) return view.waitingFor;
   if (job.status === "awaiting_approval" && view.roadmap)
     return `A etapa ${view.roadmap.number} ficou pronta e espera sua aprovação.`;
   return view.waitingFor ?? view.statusLabel;

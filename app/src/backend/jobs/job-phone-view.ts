@@ -16,6 +16,8 @@ import {
   estimateStageProgress,
   JOB_STATUS_LABELS,
   PIPELINE_STAGES,
+  pendingIssues,
+  pendingIssuesLabel,
   plainMarkdownPreview,
   roundProgress,
   splitAtSentence,
@@ -116,6 +118,7 @@ export class JobPhoneView {
     const progress = running ? this.#progress(detail) : null;
     const stageIndex = PIPELINE_STAGES.findIndex((stage) => stage.id === job.currentStage);
     const lastTest = detail.testResults;
+    const issues = pendingIssues(detail).length;
     const roadmap = work?.roadmap ?? null;
     const current = roadmap?.current ?? null;
     return {
@@ -138,7 +141,9 @@ export class JobPhoneView {
             : null,
         waitingFor: detail.quotaWait
           ? "A franquia acabou. Ele volta sozinho quando ela renovar."
-          : (WAITING[job.status] ?? null),
+          : issues > 0
+            ? pendingNotice(issues)
+            : (WAITING[job.status] ?? null),
         retryAt: detail.quotaWait?.retryAt ?? null,
         roadmap:
           roadmap && current !== null
@@ -334,13 +339,20 @@ export class JobPhoneNotices {
         : "O resultado aprovado subiu para o GitHub.";
     if (before !== "running" && before !== "waiting_quota") return null;
     if (state === "awaiting_plan_approval") return "O plano está pronto para sua aprovação.";
-    if (state === "awaiting_approval") return "A entrega está pronta para sua aprovação.";
+    if (state === "awaiting_approval") {
+      const issues = pendingIssues(this.#source.getJob(job.id)).length;
+      return issues > 0 ? pendingNotice(issues) : "A entrega está pronta para sua aprovação.";
+    }
     if (state === "completed") return "Trabalho concluído.";
     if (state === "failed") return "O trabalho parou com um erro.";
     if (state !== "paused_interrupted" || before === "waiting_quota") return null;
     const pause = this.#source.getJob(job.id).timeline.findLast((event) => event.kind === "stage_interrupted");
     return pause?.title.startsWith("Pausado") ? null : "O trabalho foi interrompido.";
   }
+}
+
+function pendingNotice(issues: number): string {
+  return `As rodadas acabaram e ${pendingIssuesLabel(issues)}. Leia antes de aprovar.`;
 }
 
 function uploadState(job: JobSummary): string | null {
