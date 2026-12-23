@@ -11,6 +11,7 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
     items: [
       "As respostas de quem implementa e de quem avalia aparecem inteiras na conversa.",
       "As respostas antigas que estavam cortadas são recuperadas ao abrir.",
+      "O aviso de esforço explica quem decidiu não subir e por quê.",
     ],
   },
   {

@@ -2743,6 +2743,7 @@ export class JobService {
               latest,
               executor.getProviderAvailability(),
               result.implementEffortReason?.trim() || null,
+              result.implementKeepReason?.trim() || null,
             );
             const nextRoleModelConfigs: JobRoleModelConfigs = {
               ...cloneRoleModelConfigs(latest.roleModelConfigs),
@@ -5432,6 +5433,7 @@ export class JobService {
     job: JobSummary,
     availability: readonly JobProviderAvailability[],
     reason: string | null,
+    keepReason: string | null,
   ): {
     config: JobRoleModelConfig;
     previous: AgentReasoningEffort;
@@ -5459,14 +5461,19 @@ export class JobService {
         raise(chosen.primaryProviderId, chosen.primaryModel ?? null, chosen.primaryReasoningEffort ?? base);
     }
     const next = config.reasoningEffort ?? DEFAULT_JOB_REASONING_EFFORT;
+    const evaluator = jobProviderDisplayName(job.roleAssignments.evaluate);
     const note =
       next !== base
         ? `sobe 1 nível só nesta rodada, ${base} → ${next}. Motivo: ${reason}`
         : previous !== base
           ? `volta ao esforço que você escolheu, ${previous} → ${base}.`
           : reason && isEnabled
-            ? `já está no nível máximo do modelo (${base}).`
-            : `mantém o esforço que você escolheu (${base}).`;
+            ? `continua em ${base}, que já é o nível máximo do modelo.`
+            : !isEnabled
+              ? `continua em ${base}, porque o aumento automático está desligado nas configurações.`
+              : keepReason
+                ? `continua em ${base}. ${evaluator} avaliou e achou que não precisava subir. Motivo: ${keepReason}`
+                : `continua em ${base}. ${evaluator} avaliou e não deu motivo para subir.`;
     return { config, previous, next, reason, note };
   }
 
@@ -5541,12 +5548,12 @@ function formatEscalationLogBody(record: ReviewEffortEscalationRecord, reviewerL
       case "disabled":
         return `Escalonamento automático desabilitado nas configurações; esforço de ${reviewerLabel}${modelSuffix} mantido em ${record.previousEffort}.`;
       case "at_max_effort":
-        return `O modelo atual de ${reviewerLabel}${modelSuffix} já está no nível máximo de esforço suportado (${record.previousEffort}).`;
+        return `Revisão (${reviewerLabel}${modelSuffix}), rodada ${record.round}: continua em ${record.previousEffort}, que já é o nível máximo do modelo.`;
       case "kept_trivial":
         return `Os achados da rodada não justificaram aumentar o esforço de ${reviewerLabel}${modelSuffix}; nível mantido em ${record.previousEffort}.`;
     }
   })();
-  return record.justification ? `${reasonLine}\nJustificativa: ${record.justification}` : reasonLine;
+  return record.justification ? `${reasonLine}\nMotivo de quem avaliou: ${record.justification}` : reasonLine;
 }
 
 export function stageDisplayName(stage: JobStageId) {

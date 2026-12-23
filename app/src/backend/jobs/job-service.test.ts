@@ -38,6 +38,7 @@ import {
   LocalSandboxStageExecutor,
   OpenBotLiveStageExecutor,
   parseImplementEffortReason,
+  parseImplementKeepReason,
   parseNothingToDoReply,
   parseReviewEscalationDecision,
   startsWithNothingToDoMarker,
@@ -1955,6 +1956,17 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       ),
     ).toBeNull();
     expect(parseImplementEffortReason(reply("", ""))).toBeNull();
+    expect(
+      parseImplementKeepReason(
+        reply("**Escalonamento da implementação:** Manter esforço", "Justificativa da implementação: Foi bem."),
+      ),
+    ).toBe("Foi bem.");
+    expect(
+      parseImplementKeepReason(
+        reply("Escalonamento da implementação: Aumentar", "Justificativa da implementação: Falhou."),
+      ),
+    ).toBeNull();
+    expect(parseImplementKeepReason(reply("Escalonamento da implementação: Manter", ""))).toBeNull();
     expect(parseReviewEscalationDecision(reply("Escalonamento da implementação: Manter", ""))).toEqual({
       escalateReviewEffort: true,
       justification: "Risco alto.",

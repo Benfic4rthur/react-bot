@@ -11,6 +11,7 @@ All notable changes to OpenBot will be documented here. The project follows
 ### Fixed
 
 - **Respostas inteiras na conversa:** a resposta de quem implementa era guardada só com as primeiras 220 letras, e a da avaliação só com a primeira linha, então abrir não mostrava o resto. Agora elas são guardadas inteiras, e as antigas são recuperadas na primeira abertura.
+- **Aviso de esforço mais claro:** quando o esforço não sobe, a conversa diz em que nível ele continua, que foi quem avaliou que achou desnecessário subir, e o motivo.
 
 ## [0.107.0] - 2026-12-23
 

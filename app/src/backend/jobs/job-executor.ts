@@ -106,6 +106,7 @@ export interface GptEvaluateStageOutput {
   escalateReviewEffort?: boolean;
   escalationJustification?: string | null;
   implementEffortReason?: string | null;
+  implementKeepReason?: string | null;
 }
 
 export interface GitHubPublishStageOutput {
@@ -843,7 +844,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
             `Para problemas críticos, moderados recorrentes ou correções de risco relevante, escreva "Escalonamento da revisão: Aumentar".`,
             `Em seguida, escreva "Justificativa do escalonamento: <resumo objetivo e contextual>".`,
             `Decida em separado o esforço de ${implementerLabel} para fazer estas correções. O esforço usado nesta rodada foi ${ctx.roleModelConfigs.implement.reasoningEffort ?? "o padrão"}. O nível que o usuário escolheu costuma bastar e subir é exceção, então o normal é "Escalonamento da implementação: Manter". Escreva "Escalonamento da implementação: Aumentar" só se você concluir, pelo resultado desta rodada, que faltou esforço: ele tentou resolver o problema e falhou, ou errou em raciocínio difícil que as correções vão exigir de novo. Quantidade ou gravidade dos achados, sozinhas, não são motivo.`,
-            `Se escrever Aumentar, escreva também "Justificativa da implementação: <o motivo concreto>". Sem o motivo, o esforço não sobe. O aumento vale só para a próxima rodada.`,
+            `Se escrever Aumentar, escreva também "Justificativa da implementação: <o motivo concreto>". Sem o motivo, o esforço não sobe. O aumento vale só para a próxima rodada. Se escrever Manter, use a mesma linha "Justificativa da implementação:" para dizer em uma frase simples por que não precisa subir.`,
           ]
         : [];
     const reply = await this.#invoke(
@@ -874,6 +875,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         escalateReviewEffort: escalationDecision.escalateReviewEffort,
         escalationJustification: escalationDecision.justification,
         implementEffortReason: parseImplementEffortReason(reply),
+        implementKeepReason: parseImplementKeepReason(reply),
       };
     }
     return {
@@ -1037,7 +1039,7 @@ export function parseReviewEscalationDecision(reply: string): {
   return { escalateReviewEffort, justification };
 }
 
-export function parseImplementEffortReason(reply: string): string | null {
+function parseImplementEffort(reply: string): { raises: boolean; reason: string | null } {
   let raises = false;
   let reason: string | null = null;
   for (const rawLine of reply.split(/\r?\n/u)) {
@@ -1047,7 +1049,17 @@ export function parseImplementEffortReason(reply: string): string | null {
     const found = /^(?:-\s*)?JUSTIFICATIVA\s+DA\s+IMPLEMENTA[ÇC][ÃA]O\s*:\s*(.+)$/iu.exec(line);
     if (found?.[1]) reason = found[1].trim();
   }
+  return { raises, reason };
+}
+
+export function parseImplementEffortReason(reply: string): string | null {
+  const { raises, reason } = parseImplementEffort(reply);
   return raises ? reason : null;
+}
+
+export function parseImplementKeepReason(reply: string): string | null {
+  const { raises, reason } = parseImplementEffort(reply);
+  return raises ? null : reason;
 }
 
 export function normalizeProtocolMarkers(reply: string): string {
