@@ -6,6 +6,16 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.112.0] - 2026-12-24
+
+### Added
+
+- **Pedido de permissão na tela e no celular:** quando um agente precisa de permissão durante um trabalho, como para apagar uma pasta, o pedido aparece no TunaBot e no painel do celular, com **Permitir** e **Recusar**. O celular também recebe um aviso.
+
+### Fixed
+
+- **Trabalho parado sem explicação:** o pedido de permissão ficava escondido, o agente esperava 15 minutos e a etapa falhava. Agora o trabalho espera a sua resposta.
+
 ## [0.111.9] - 2026-12-24
 
 ### Fixed

@@ -1,9 +1,11 @@
+import { randomUUID } from "node:crypto";
 import { agentProviderDescriptor } from "@openbot/contracts/agent-providers";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import {
   type AccountUsage,
   type AccountUsageLimit,
   type AccountUsageWindow,
+  type AgentApproval,
   type AgentEvent,
   type AgentModelOption,
   type AgentProviderId,
@@ -26,6 +28,7 @@ import type {
   JobLiveActionKind,
   JobLiveTally,
   JobLiveTask,
+  JobPermission,
   JobQuotaSpend,
   JobTurnUsage,
 } from "@openbot/contracts/ipc-jobs";
@@ -38,6 +41,7 @@ import { isUsageLimitDiagnostic } from "../backend/agent/provider-diagnostics";
 import type { AgentService } from "../backend/agent-service";
 import { runCauseEffect } from "../backend/effect-boundary";
 import type { OpenBotLiveBridge, OpenBotTurnResult } from "../backend/jobs/job-executor";
+import { describePermission } from "../backend/jobs/job-permission";
 import { QuotaExhaustedError } from "../backend/jobs/job-quota-wait";
 import { canConfineProcesses } from "../backend/process-confinement";
 import type { AgentFolders } from "./agent-folders";
@@ -67,6 +71,7 @@ export interface LiveBridgeAgentService
     | "updateAgent"
     | "readConversation"
     | "sendMessage"
+    | "respondToApproval"
   > {
   getStatus(): { providers?: AgentProviderStatus[] | undefined };
   steerQueuedMessage(
@@ -795,7 +800,17 @@ export function createOpenBotLiveBridge(
   folders: LiveBridgeAgentFolders,
 ): OpenBotLiveBridge {
   const workers = new Map<string, string>();
+  const permissions = new Map<string, AgentApproval["requestId"]>();
+  const respond = (requestId: AgentApproval["requestId"], allow: boolean) =>
+    runCauseEffect(service.respondToApproval({ requestId, decision: allow ? "accept" : "decline" })).then(
+      () => true,
+      () => false,
+    );
   return {
+    async answerPermission(permissionId, allow) {
+      const requestId = permissions.get(permissionId);
+      return requestId === undefined ? false : respond(requestId, allow);
+    },
     async tellWorker(jobId, text) {
       const agentId = workers.get(jobId);
       return agentId ? steerIntoTurn(service, agentId, text) : false;
@@ -1076,9 +1091,12 @@ export function createOpenBotLiveBridge(
             `${label} ficou 15 minutos sem nenhuma atividade e a etapa foi encerrada. Clique em Retomar trabalho para tentar de novo.`,
           );
         let timer = setTimeout(() => fail(idleError()), LIVE_TURN_IDLE_TIMEOUT_MS);
+        const waiting = new Map<AgentApproval["requestId"], JobPermission>();
+        const reportPermissions = () => input.onPermissions?.([...waiting.values()]);
         const markActivity = () => {
           if (settled) return;
           clearTimeout(timer);
+          if (waiting.size > 0) return;
           timer = setTimeout(() => fail(idleError()), LIVE_TURN_IDLE_TIMEOUT_MS);
         };
         markObservedActivity = markActivity;
@@ -1095,6 +1113,28 @@ export function createOpenBotLiveBridge(
         };
 
         const onEvent = (event: AgentEvent) => {
+          if (event.type === "approval" && event.approval.agentId === activeAgentId) {
+            const { requestId } = event.approval;
+            if (input.disposable) {
+              void respond(requestId, false);
+              return;
+            }
+            const id = randomUUID();
+            permissions.set(id, requestId);
+            waiting.set(requestId, describePermission(id, label, event.approval));
+            markActivity();
+            reportPermissions();
+            return;
+          }
+          if (event.type === "agent-input-resolved" && event.kind === "approval") {
+            const answered = waiting.get(event.requestId);
+            if (!answered) return;
+            waiting.delete(event.requestId);
+            permissions.delete(answered.id);
+            markActivity();
+            reportPermissions();
+            return;
+          }
           if (eventAgentId(event) === activeAgentId) markActivity();
           if (event.type === "runtime-snapshot") {
             updateRuntimeMetrics(event.snapshot);
@@ -1171,6 +1211,11 @@ export function createOpenBotLiveBridge(
         const cleanup = () => {
           quotaWatch?.end();
           clearTimeout(timer);
+          for (const { id } of waiting.values()) permissions.delete(id);
+          if (waiting.size > 0) {
+            waiting.clear();
+            reportPermissions();
+          }
           if (settleDelayTimer !== null) {
             clearTimeout(settleDelayTimer);
             settleDelayTimer = null;

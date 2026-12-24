@@ -6,6 +6,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.112.0",
+    date: "24/12/2026",
+    items: [
+      "Quando um agente precisa de permissão, o pedido aparece aqui e no celular, com Permitir e Recusar.",
+      "O trabalho não falha mais por causa de um pedido de permissão escondido.",
+    ],
+  },
+  {
     version: "0.111.9",
     date: "24/12/2026",
     items: ["Ao reabrir e retomar, a tela mostra a lista de tarefas atual do agente, sem os itens cancelados."],

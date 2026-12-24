@@ -8,6 +8,7 @@ import type {
   StartOnboardingInput,
 } from "@openbot/contracts/ipc-job-work";
 import type {
+  AnswerJobPermissionInput,
   ApproveJobPlanInput,
   ConfirmJobStartInput,
   CreateJobInput,
@@ -73,6 +74,7 @@ export interface JobsApi {
   resumeJob(jobId: string): Promise<JobDetail>;
   requestSafePause(jobId: string): Promise<JobDetail>;
   cancelSafePause(jobId: string): Promise<JobDetail>;
+  answerPermission(input: AnswerJobPermissionInput): Promise<JobDetail>;
   cancelQuotaWait(jobId: string): Promise<JobDetail>;
   decideApproval(input: DecideJobApprovalInput): Promise<JobDetail>;
   setExecutionMode(input: SetJobExecutionModeInput): Promise<JobDetail>;

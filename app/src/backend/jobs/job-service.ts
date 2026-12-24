@@ -25,6 +25,7 @@ import {
   type StartOnboardingInput,
 } from "@openbot/contracts/ipc-job-work";
 import {
+  type AnswerJobPermissionInput,
   type ApproveJobPlanInput,
   addTurnUsage,
   appReleaseFailed,
@@ -41,6 +42,7 @@ import {
   type JobLiveActivity,
   type JobLiveTask,
   type JobLiveUsage,
+  type JobPermission,
   type JobProjectSummary,
   type JobProviderAvailability,
   type JobPushEvent,
@@ -275,6 +277,7 @@ export class JobService {
   readonly #announcedTasks = new Map<string, Set<string>>();
   readonly #resumedTasks = new Map<string, ResumedTaskList & { stage: JobStageId }>();
   readonly #safePause = new Map<string, number>();
+  readonly #permissions = new Map<string, JobPermission[]>();
   readonly #progress: JobProgressStore;
   readonly #networkWaits = new Map<string, { timer: ReturnType<typeof setTimeout> | null }>();
   readonly #work: JobWorkStore;
@@ -570,13 +573,20 @@ export class JobService {
       liveUsage: job.status === "running" ? (this.#liveUsage.get(jobId) ?? null) : null,
       liveActivity: job.status === "running" ? (this.#liveActivity.get(jobId) ?? null) : null,
       safePauseRequested: this.#safePause.has(jobId),
+      permission: job.status === "running" ? this.permission(jobId) : null,
       answeringMessages: this.#answers.get(jobId)?.waiting ?? 0,
       quotaWait: this.#quotaWait(job),
       work: this.#workInfo(job),
     };
   }
 
-  #usageCallbacks(jobId: string): Pick<JobStageContext, "reportLiveUsage" | "reportLiveActivity" | "recordTurnUsage"> {
+  permission(jobId: string): JobPermission | null {
+    return this.#permissions.get(jobId)?.[0] ?? null;
+  }
+
+  #usageCallbacks(
+    jobId: string,
+  ): Pick<JobStageContext, "reportLiveUsage" | "reportLiveActivity" | "reportPermissions" | "recordTurnUsage"> {
     const runningStage = () =>
       this.db
         .listStageRuns(jobId)
@@ -663,6 +673,23 @@ export class JobService {
         if (askedAt !== undefined && (finishedTasks > 0 || milestoneAdvanced || (stepFinished && listIsStuck))) {
           queueMicrotask(() => this.#pauseNow(jobId));
         }
+        this.#emit({ type: "job-updated", jobId });
+      },
+      reportPermissions: (waiting) => {
+        if (this.#disposed) return;
+        const known = new Set(this.#permissions.get(jobId)?.map((entry) => entry.id));
+        if (waiting.length > 0) this.#permissions.set(jobId, waiting);
+        else if (!this.#permissions.delete(jobId)) return;
+        const fresh = waiting.find((entry) => !known.has(entry.id));
+        const job = fresh ? this.db.getJobSummary(jobId) : null;
+        if (fresh && job)
+          this.#onNotice?.({
+            jobId,
+            title: job.projectName || job.title,
+            body: `${fresh.title}.`,
+            mood: "info",
+            url: null,
+          });
         this.#emit({ type: "job-updated", jobId });
       },
       recordTurnUsage: (usage) => {
@@ -1886,6 +1913,7 @@ export class JobService {
     }
     this.#liveUsage.delete(jobId);
     this.#liveActivity.delete(jobId);
+    this.#permissions.delete(jobId);
     this.#safePause.delete(jobId);
     this.#clearNetworkWait(jobId);
     this.#clearQuotaTimer(jobId);
@@ -5109,6 +5137,25 @@ export class JobService {
       });
       this.#emit({ type: "job-updated", jobId });
     }
+    return this.getJob(jobId);
+  }
+
+  async answerPermission({ jobId, permissionId, allow }: AnswerJobPermissionInput): Promise<JobDetail> {
+    const job = this.#requireJob(jobId);
+    const asked = this.#permissions.get(jobId)?.find((entry) => entry.id === permissionId);
+    const answered = asked && (await this.#executorFor(job.executionMode).answerPermission?.(permissionId, allow));
+    if (!answered) throw new Error("Este pedido já foi respondido ou não vale mais.");
+    this.db.appendTimelineEvent({
+      jobId,
+      kind: "system_notice",
+      actor: "system",
+      stage: job.currentStage,
+      title: allow ? "Você permitiu" : "Você recusou",
+      body: `${asked.title}.${asked.detail ? `\n\n${asked.detail}` : ""}`,
+      metadata: { permission: true, allowed: allow },
+      createdAt: this.#now(),
+    });
+    this.#emit({ type: "job-updated", jobId });
     return this.getJob(jobId);
   }
 

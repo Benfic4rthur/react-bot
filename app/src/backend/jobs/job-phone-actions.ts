@@ -21,6 +21,8 @@ import { findAppRelease } from "./job-app-release";
 import type { JobService } from "./job-service";
 import { suggestedChange } from "./job-side-answer";
 
+const PHONE_DETAIL_LIMIT = 600;
+
 const CHANGED = "Isto mudou depois que você abriu. Confira de novo antes de confirmar.";
 
 function resumeLabel({ quotaWait }: JobDetail): string {
@@ -44,7 +46,11 @@ export function phoneControls(detail: JobDetail): PhoneJobControls {
     (job.jobKind !== "task" || roadmap.lastJobId === job.id);
   const canChange = job.status === "running" && !work?.flow && job.jobKind !== "onboarding";
   const suggested = canChange ? suggestedChange(detail.timeline) : null;
+  const { permission } = detail;
   return {
+    permission: permission
+      ? { id: permission.id, title: permission.title, detail: permission.detail?.slice(0, PHONE_DETAIL_LIMIT) ?? null }
+      : null,
     approval: approval(detail),
     write: writeMode(detail),
     change: canChange,
@@ -198,6 +204,10 @@ export async function runPhoneAction(jobs: JobService, action: PhoneWorkAction):
     case "forward":
       if (controls.forward?.id !== action.seen) throw new Error(CHANGED);
       jobs.sendMessage({ jobId, text: "", forwardOf: action.seen });
+      return;
+    case "permission":
+      if (controls.permission?.id !== action.seen) throw new Error(CHANGED);
+      await jobs.answerPermission({ jobId, permissionId: action.seen, allow: action.allow });
       return;
     case "effort": {
       const role = JOB_WORKFLOW_ROLES.find((entry) => entry === action.role);

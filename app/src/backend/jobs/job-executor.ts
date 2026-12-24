@@ -17,7 +17,7 @@ import {
   type JobWorkflowRole,
   jobProviderDisplayName,
 } from "@openbot/contracts/ipc";
-import type { JobLiveActivity, JobQuotaSpend, JobTurnUsage } from "@openbot/contracts/ipc-jobs";
+import type { JobLiveActivity, JobPermission, JobQuotaSpend, JobTurnUsage } from "@openbot/contracts/ipc-jobs";
 import { UNLISTED_PENDING_ISSUE } from "@openbot/contracts/job-view";
 import type { PhoneAgentQuota } from "@openbot/contracts/phone-link";
 import { type DynamicRecord, isDynamicRecord } from "@openbot/contracts/runtime-values";
@@ -78,6 +78,7 @@ export interface JobStageContext {
   recordAction: (actor: JobAgentRole, title: string, body: string, metadata?: DynamicRecord) => void;
   reportLiveUsage?: (usage: JobTurnUsage) => void;
   reportLiveActivity?: (activity: Omit<JobLiveActivity, "stage">) => void;
+  reportPermissions?: (waiting: JobPermission[]) => void;
   recordTurnUsage?: (usage: JobTurnUsage | null) => (quota: JobQuotaSpend[]) => void;
   signal: AbortSignal;
 }
@@ -154,6 +155,7 @@ export interface JobStageExecutor {
   runRoleTurn?(ctx: JobStageContext, prompt: string, sessionScope: string): Promise<string>;
   answerQuestion?(ctx: JobStageContext, prompt: string): Promise<string>;
   tellWorker?(jobId: string, text: string): Promise<boolean>;
+  answerPermission?(permissionId: string, allow: boolean): Promise<boolean>;
 }
 
 export interface LocalSandboxExecutorOptions {
@@ -593,6 +595,7 @@ export interface OpenBotLiveBridge {
   readQuotaLeft?(providerId: AgentProviderId, model: string | null): Promise<PhoneAgentQuota | null>;
   getAvailableModels?(): JobModelOption[];
   tellWorker?(jobId: string, text: string): Promise<boolean>;
+  answerPermission?(permissionId: string, allow: boolean): Promise<boolean>;
   runIsolatedProviderTurn(input: {
     jobId: string;
     role: JobWorkflowRole;
@@ -610,6 +613,7 @@ export interface OpenBotLiveBridge {
     onUsage?: (usage: JobTurnUsage) => void;
     onActivity?: (activity: Omit<JobLiveActivity, "stage">) => void;
     onQuotaNotice?: (notice: JobQuotaNotice) => void;
+    onPermissions?: (waiting: JobPermission[]) => void;
   }): Promise<OpenBotTurnResult>;
 }
 
@@ -702,6 +706,10 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
     return (await this.#bridge.tellWorker?.(jobId, text)) ?? false;
   }
 
+  async answerPermission(permissionId: string, allow: boolean): Promise<boolean> {
+    return (await this.#bridge.answerPermission?.(permissionId, allow)) ?? false;
+  }
+
   answerQuestion(ctx: JobStageContext, prompt: string): Promise<string> {
     return this.#invoke(ctx, prompt, "", true);
   }
@@ -735,6 +743,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         onUsage: (usage) => ctx.reportLiveUsage?.(usage),
         onActivity: (activity) => ctx.reportLiveActivity?.(activity),
         onQuotaNotice: (notice) => recordQuotaNotice(ctx, notice),
+        onPermissions: (waiting) => ctx.reportPermissions?.(waiting),
       })
       .catch((error: unknown) => {
         if (!isAnswer && error instanceof QuotaExhaustedError && error.agentId)

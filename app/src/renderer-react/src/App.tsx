@@ -919,6 +919,12 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
                   (detail) => setActiveJob(detail),
                 )
               }
+              onAnswerPermission={(permissionId, allow) =>
+                void runAction(
+                  () => api.answerPermission({ jobId: activeJob.job.id, permissionId, allow }),
+                  (detail) => setActiveJob(detail),
+                )
+              }
               onSafePause={(enabled) =>
                 void runAction(
                   () => (enabled ? api.requestSafePause(activeJob.job.id) : api.cancelSafePause(activeJob.job.id)),

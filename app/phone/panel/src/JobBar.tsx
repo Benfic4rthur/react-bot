@@ -6,7 +6,19 @@ import {
   type PhoneJobView,
   type PhoneWriteMode,
 } from "@openbot/contracts/phone-link";
-import { CircleCheck, type LucideIcon, MessageCircle, Pause, PencilLine, Play, Send, Upload } from "lucide-react";
+import {
+  Check,
+  CircleCheck,
+  type LucideIcon,
+  MessageCircle,
+  Pause,
+  PencilLine,
+  Play,
+  Send,
+  ShieldQuestion,
+  Upload,
+  X,
+} from "lucide-react";
 import { useCallback, useState } from "react";
 import type { LinkView, PhoneLink } from "./link";
 import { CommandsOff, Compose, Confirm, type SheetTools, useSend } from "./Menus";
@@ -90,7 +102,47 @@ export function JobBar({
   const { send, status, disabled } = useSend(tools);
   const { controls } = job;
   if (!controls) return null;
-  const { approval, write } = controls;
+  const { approval, write, permission } = controls;
+  if (permission) {
+    const answer = (allow: boolean) =>
+      view.commands
+        ? send(
+            { type: "permission", jobId: job.id, seen: permission.id, allow },
+            allow ? "Permitido. O trabalho continua." : "Recusado. O trabalho continua sem isso.",
+          )
+        : setSheet("off");
+    return (
+      <section className="bar" aria-label="Pedido de permissão">
+        <div className="mx-auto max-w-xl px-4 py-4">
+          {!sheet && status && <div className="-mt-3 pb-3">{status}</div>}
+          <div className="flex items-start gap-3">
+            <ShieldQuestion className="mt-0.5 h-6 w-6 shrink-0 text-amber-300" strokeWidth={2} />
+            <h2 className="text-base font-semibold text-zinc-50">{permission.title}</h2>
+          </div>
+          {permission.detail && (
+            <pre className="mt-3 max-h-32 overflow-auto rounded-xl bg-black/30 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words text-zinc-300">
+              {permission.detail}
+            </pre>
+          )}
+          <div className="mt-4 flex gap-3">
+            <button type="button" disabled={disabled} onClick={() => answer(false)} className="btn-quiet flex-1 px-3">
+              <X className="h-5 w-5 shrink-0" strokeWidth={2} />
+              Recusar
+            </button>
+            <button type="button" disabled={disabled} onClick={() => answer(true)} className="btn flex-1 px-3">
+              <Check className="h-5 w-5 shrink-0" strokeWidth={2} />
+              Permitir
+            </button>
+          </div>
+        </div>
+        {sheet === "off" && (
+          <Sheet label="Comandos desligados" onClose={close}>
+            <CommandsOff />
+          </Sheet>
+        )}
+      </section>
+    );
+  }
   const writing = sheet === "change" ? "change" : sheet === "write" ? write : null;
   const move = (type: PhoneJobAction, label: string, icon: LucideIcon, main: boolean) => ({
     label,

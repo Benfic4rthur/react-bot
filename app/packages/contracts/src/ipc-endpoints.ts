@@ -507,6 +507,7 @@ import type {
   StartOnboardingInput,
 } from "./ipc-job-work";
 import type {
+  AnswerJobPermissionInput,
   ApproveJobPlanInput,
   ConfirmJobStartInput,
   CreateJobInput,
@@ -2563,6 +2564,7 @@ export const IPC_ENDPOINTS = {
     resumeJob: request<string, JobDetail>()("jobs:resume-job"),
     requestSafePause: request<string, JobDetail>()("jobs:request-safe-pause"),
     cancelSafePause: request<string, JobDetail>()("jobs:cancel-safe-pause"),
+    answerPermission: request<AnswerJobPermissionInput, JobDetail>()("jobs:answer-permission"),
     cancelQuotaWait: request<string, JobDetail>()("jobs:cancel-quota-wait"),
     pickOnboardingFolder: request<"source" | "destination", string | null>()("jobs:pick-onboarding-folder"),
     inspectOnboardingSource: request<OnboardingSource, OnboardingSourceInfo>()("jobs:inspect-onboarding-source"),

@@ -43,6 +43,7 @@ export function createRemoteControl(jobs: JobService): RemoteControl {
     getJob: (jobId: string) => jobs.getJob(jobId),
     summary: (jobId: string) => jobs.db.getJobSummary(jobId),
     archive: () => readArchive(jobs.db.db),
+    permission: (jobId: string) => jobs.permission(jobId),
     quota: (providerId: AgentProviderId, model: string | null) => quotas.latest(providerId, model),
   };
   let blocker: number | null = null;

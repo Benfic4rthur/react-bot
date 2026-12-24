@@ -447,6 +447,20 @@ export interface JobWorkspaceOverview {
   autoEscalateReviewEffort?: boolean;
 }
 
+export interface JobPermission {
+  id: string;
+  agent: string;
+  title: string;
+  detail: string | null;
+  askedAt: string;
+}
+
+export interface AnswerJobPermissionInput {
+  jobId: string;
+  permissionId: string;
+  allow: boolean;
+}
+
 export interface JobDetail {
   job: JobSummary;
   project: JobProjectSummary | null;
@@ -464,6 +478,7 @@ export interface JobDetail {
   liveUsage?: JobLiveUsage | null;
   liveActivity?: JobLiveActivity | null;
   safePauseRequested?: boolean;
+  permission?: JobPermission | null;
   answeringMessages?: number;
   quotaWait?: JobQuotaWait | null;
   work?: JobWorkInfo;
@@ -925,6 +940,16 @@ export function parseListJobsInput(value: unknown): ListJobsInput | undefined {
   const record = requireRecord(value, "ListJobsInput");
   return {
     projectId: optionalString(record.projectId, "projectId"),
+  };
+}
+
+export function parseAnswerJobPermissionInput(value: unknown): AnswerJobPermissionInput {
+  const record = requireRecord(value, "AnswerJobPermissionInput");
+  if (typeof record.allow !== "boolean") throw new Error("Invalid permission answer.");
+  return {
+    jobId: requireNonEmptyString(record.jobId, "jobId"),
+    permissionId: requireNonEmptyString(record.permissionId, "permissionId"),
+    allow: record.allow,
   };
 }
 

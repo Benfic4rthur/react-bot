@@ -98,6 +98,7 @@ import { JobUsageSummaryCard, usageTaskScopes } from "./JobUsageSummaryCard";
 import { AuditMenu, JobWorkPanel } from "./JobWorkPanel";
 import { MarkdownMessage } from "./MarkdownMessage";
 import { NoteReceipt } from "./NoteReceipt";
+import { PermissionCard } from "./PermissionCard";
 import { PreviewPanel } from "./PreviewPanel";
 import { PrivateUpdatesDialog } from "./PrivateUpdatesDialog";
 import { RenameJobDialog } from "./RenameJobDialog";
@@ -149,6 +150,7 @@ interface JobWorkspacePageProps {
   onDismissPlan: () => void;
   onResume: () => void;
   onSafePause?: (enabled: boolean) => void;
+  onAnswerPermission?: (permissionId: string, allow: boolean) => void;
   onCancelQuotaWait?: () => void;
   onDecideApproval: (input: {
     approved: boolean;
@@ -241,6 +243,7 @@ export function JobWorkspacePage({
   onDismissPlan,
   onResume,
   onSafePause,
+  onAnswerPermission,
   onCancelQuotaWait,
   onDecideApproval,
   onChangeMode,
@@ -1656,6 +1659,10 @@ export function JobWorkspacePage({
                     </button>
                   </div>
                 </section>
+              )}
+
+              {detail.permission && onAnswerPermission && (
+                <PermissionCard permission={detail.permission} busy={busy} onAnswer={onAnswerPermission} />
               )}
 
               {isInterrupted && (

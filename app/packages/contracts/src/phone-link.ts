@@ -201,6 +201,7 @@ export type PhoneWorkAction =
   | { type: "effort"; jobId: string; role: string; effort: string }
   | { type: "write"; jobId: string; mode: PhoneWriteMode; seen: string | null; text: string }
   | { type: "forward"; jobId: string; seen: string }
+  | { type: "permission"; jobId: string; seen: string; allow: boolean }
   | { type: "approve"; jobId: string; seen: string; publish: boolean };
 
 export function readPhoneAction(value: unknown): PhoneAction | null {
@@ -232,6 +233,10 @@ export function readPhoneAction(value: unknown): PhoneAction | null {
     return isShortText(role) && isShortText(effort) ? { type: "effort", jobId, role, effort } : null;
   }
   if (value.type === "forward") return isShortText(seen) ? { type: "forward", jobId, seen } : null;
+  if (value.type === "permission")
+    return isShortText(seen) && typeof value.allow === "boolean"
+      ? { type: "permission", jobId, seen, allow: value.allow }
+      : null;
   if (value.type === "approve")
     return isShortText(seen) && typeof publish === "boolean" ? { type: "approve", jobId, seen, publish } : null;
   if (value.type !== "write" || !isString(text) || !text.trim() || text.length > PHONE_TEXT_LIMIT) return null;
@@ -285,6 +290,7 @@ export interface PhoneApproval {
 export const PHONE_FORCE_RESUME = "Continuar mesmo assim";
 
 export interface PhoneJobControls {
+  permission?: { id: string; title: string; detail: string | null } | null;
   approval: PhoneApproval | null;
   write: PhoneWriteMode | null;
   change: boolean;

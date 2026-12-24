@@ -1,4 +1,5 @@
 import {
+  parseAnswerJobPermissionInput,
   parseApproveJobPlanInput,
   parseConfirmJobStartInput,
   parseCreateJobInput,
@@ -150,6 +151,7 @@ export function jobIpcHandlers({
       resumeJob: payloadHandler(parseJobId, (jobId) => jobs.resumeAnalysisOrJob(jobId)),
       requestSafePause: payloadHandler(parseJobId, (jobId) => jobs.requestSafePause(jobId)),
       cancelSafePause: payloadHandler(parseJobId, (jobId) => jobs.cancelSafePause(jobId)),
+      answerPermission: payloadHandler(parseAnswerJobPermissionInput, (input) => jobs.answerPermission(input)),
       cancelQuotaWait: payloadHandler(parseJobId, (jobId) => jobs.cancelQuotaWait(jobId)),
       pickOnboardingFolder: payloadHandler(
         (value) => {

@@ -11,6 +11,7 @@ import {
   isAvatarSeed,
   type QueueSnapshot,
 } from "@openbot/contracts/ipc";
+import type { JobPermission } from "@openbot/contracts/ipc-jobs";
 import { plainMarkdownPreview } from "@openbot/contracts/job-view";
 import type { CauseCode } from "@openbot/telemetry";
 import { Effect } from "effect";
@@ -69,6 +70,7 @@ function createFakeEnvironment(options?: {
     failedTurns: [],
     ...options?.runtimeSnapshot,
   };
+  const permissionAnswers: Array<Parameters<LiveBridgeAgentService["respondToApproval"]>[0]> = [];
   const createdInputs: Array<{
     name: string;
     description?: string;
@@ -197,6 +199,16 @@ function createFakeEnvironment(options?: {
         agentId,
         (queuedByAgent.get(agentId) ?? []).filter((id) => id !== deliveryId),
       );
+      return Effect.void;
+    },
+    respondToApproval: (input: Parameters<LiveBridgeAgentService["respondToApproval"]>[0]) => {
+      permissionAnswers.push(input);
+      emitter.emit("event", {
+        type: "agent-input-resolved",
+        kind: "approval",
+        requestId: input.requestId,
+        agentId: "agent_1",
+      });
       return Effect.void;
     },
     quotaReturned: (provider: string) => {
@@ -450,6 +462,7 @@ function createFakeEnvironment(options?: {
     cancelledDeliveries,
     deletedAgents,
     interruptedTurns,
+    permissionAnswers,
     returnedQuotas,
     emitter,
   };
@@ -1232,6 +1245,59 @@ describe("createOpenBotLiveBridge", () => {
       expect(env.interruptedTurns).toHaveLength(0);
       controller.abort();
       await turn;
+    });
+
+    it("shows what the agent asks to do and waits for the user without giving up", async () => {
+      const env = createFakeEnvironment({ keepsWorking: true });
+      const bridge = createOpenBotLiveBridge(env.service, env.folders);
+      const seen: JobPermission[][] = [];
+      let failure: unknown = null;
+      const controller = new AbortController();
+      const turn = bridge
+        .runIsolatedProviderTurn({
+          ...work,
+          signal: controller.signal,
+          onPermissions: (waiting) => seen.push(waiting),
+        })
+        .catch((error) => {
+          failure = error;
+        });
+      await vi.waitFor(() => expect(env.sentPrompts).toHaveLength(1));
+      vi.useFakeTimers();
+      try {
+        const ask = (requestId: number) =>
+          env.emitter.emit("event", {
+            type: "approval",
+            approval: {
+              requestId,
+              agentId: "agent_1",
+              threadId: "thread_1",
+              turnId: "turn_1",
+              kind: "command",
+              command: "Remove-Item -LiteralPath testes -Recurse -Force",
+              cwd: null,
+              reason: null,
+              grantRoot: null,
+              permissions: null,
+            },
+          });
+        ask(7);
+        expect(seen.at(-1)?.[0]?.title).toContain("pede permissão para apagar arquivos ou pastas");
+        const id = seen.at(-1)?.[0]?.id ?? "";
+        await vi.advanceTimersByTimeAsync(60 * 60_000);
+        expect(failure).toBeNull();
+        await expect(bridge.answerPermission?.(id, true)).resolves.toBe(true);
+        expect(env.permissionAnswers).toEqual([{ requestId: 7, decision: "accept" }]);
+        expect(seen.at(-1)).toEqual([]);
+        await expect(bridge.answerPermission?.(id, true)).resolves.toBe(false);
+        vi.useRealTimers();
+        ask(8);
+        controller.abort();
+        await turn;
+        expect(seen.at(-1)).toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("accepts the finished work when the agent ends everything in time", async () => {

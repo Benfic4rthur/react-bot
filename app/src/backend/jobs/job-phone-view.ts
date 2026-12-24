@@ -4,6 +4,7 @@ import {
   type JobArchive,
   type JobDetail,
   type JobLiveActionKind,
+  type JobPermission,
   type JobProjectSummary,
   type JobQuotaWait,
   type JobStatus,
@@ -75,6 +76,7 @@ export interface PhoneJobSource {
   getJob(jobId: string): JobDetail;
   summary(jobId: string): JobSummary | null;
   archive(): JobArchive;
+  permission?(jobId: string): JobPermission | null;
   quota?(providerId: AgentProviderId, model: string | null): PhoneAgentQuota | null;
 }
 
@@ -170,7 +172,9 @@ export class JobPhoneView {
       stageLabel: PIPELINE_STAGES.find((stage) => stage.id === job.currentStage)?.shortLabel ?? null,
       statusLabel: statusLabel(job),
       tone: job.status === "approved" && job.githubPublishStatus === "failed" ? "bad" : TONES[job.status],
-      needsYou: ["awaiting_confirmation", "awaiting_plan_approval", "awaiting_approval", "failed"].includes(job.status),
+      needsYou:
+        Boolean(this.#source.permission?.(job.id)) ||
+        ["awaiting_confirmation", "awaiting_plan_approval", "awaiting_approval", "failed"].includes(job.status),
       percent: progress?.whole.percent ?? null,
       updatedAt: job.updatedAt,
       agentQuota: this.#agentQuota(job),
@@ -304,6 +308,7 @@ export interface PhoneNotice {
 export class JobPhoneNotices {
   readonly #source: PhoneJobSource;
   readonly #last = new Map<string, string>();
+  readonly #asked = new Map<string, string>();
 
   constructor(source: PhoneJobSource) {
     this.#source = source;
@@ -314,7 +319,13 @@ export class JobPhoneNotices {
     const job = this.#source.summary(jobId);
     if (!job) {
       this.#last.delete(jobId);
+      this.#asked.delete(jobId);
       return null;
+    }
+    const asking = this.#source.permission?.(jobId);
+    if (asking && this.#asked.get(jobId) !== asking.id) {
+      this.#asked.set(jobId, asking.id);
+      return { jobId, title: job.projectName || job.title, body: `${asking.title}.` };
     }
     const waiting = job.status === "paused_interrupted" ? (this.#source.getJob(jobId).quotaWait ?? null) : null;
     const state = waiting ? "waiting_quota" : (uploadState(job) ?? job.status);
