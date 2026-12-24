@@ -73,7 +73,7 @@ export const DEFAULT_AGENT_DEFAULTS: AgentDefaults = {
   quickAcknowledgement: false,
   planStartAfterMs: DEFAULT_PLAN_START_AFTER_MS,
   automationRunsPerHour: DEFAULT_AUTOMATION_RUNS_PER_HOUR,
-  commitCoAuthor: true,
+  commitCoAuthor: false,
 };
 
 export function isAutomationRunsPerHour(value: unknown): value is number {

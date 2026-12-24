@@ -6,6 +6,13 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.111.8] - 2026-12-24
+
+### Fixed
+
+- **Seu recado vale mais que a lista antiga:** ao retomar, o agente tira da lista de tarefas o que você cancelou ou deixou para depois.
+- **Envios ao GitHub sem coautor:** os commits feitos pelos agentes saem só no seu nome.
+
 ## [0.111.7] - 2026-12-24
 
 ### Changed

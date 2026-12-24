@@ -6,6 +6,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.111.8",
+    date: "24/12/2026",
+    items: [
+      "Ao retomar, o que você cancelou ou adiou sai da lista de tarefas do agente.",
+      "Os envios ao GitHub saem só no seu nome, sem coautor.",
+    ],
+  },
+  {
     version: "0.111.7",
     date: "24/12/2026",
     items: [

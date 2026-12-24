@@ -241,7 +241,7 @@ const SIDE_ANSWER_TIMEOUT_MS = 5 * 60_000;
 const STUCK_LIST_MS = 3 * 60_000;
 
 const SAME_TASK_LIST_RULE =
-  "Lista de tarefas ao retomar: recrie agora, na sua ferramenta de tarefas, exatamente a lista acima, com os mesmos itens, os mesmos textos, a mesma ordem e a mesma situação de cada um. Não junte, não resuma, não renomeie e não tire nenhum item, nem os que já estão prontos. Se faltar algum passo, acrescente no fim. Depois atualize a lista a cada passo que começar ou terminar: sem isso, o usuário acha que o trabalho parou ou voltou.";
+  "Lista de tarefas ao retomar: recrie agora, na sua ferramenta de tarefas, exatamente a lista acima, com os mesmos itens, os mesmos textos, a mesma ordem e a mesma situação de cada um. Não junte, não resuma, não renomeie e não tire nenhum item, nem os que já estão prontos. A única exceção são as mensagens do usuário, que valem mais do que a lista: se uma delas cancelou, adiou ou mudou algum item, tire ou ajuste esse item e não faça o que ele deixou para depois. Se faltar algum passo, acrescente no fim. Depois atualize a lista a cada passo que começar ou terminar: sem isso, o usuário acha que o trabalho parou ou voltou.";
 const FRESH_TASK_LIST_RULE =
   "Lista de tarefas ao retomar: a lista antiga não aparece mais para o usuário, então crie uma nova agora, mesmo que você já tivesse uma nesta conversa. Coloque todos os passos da etapa, com os prontos já marcados como concluídos e o atual em andamento. Depois atualize a lista a cada passo que começar ou terminar: sem isso, o usuário acha que o trabalho parou.";
 

@@ -975,7 +975,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         `1. Inspecione git status, git branch, git remote -v e o histórico recente.`,
         `2. Se a pasta ainda não tiver remote origin configurado para https://github.com/${ctx.repoFullName}.git, configure-o com segurança.`,
         `3. Escolha a melhor estratégia para este repositório: commit limpo direto na branch atual se estiver limpa e segura, ou criar uma branch dedicada (e abrir Pull Request se fizer sentido) caso haja proteção de branch, divergência ou risco de conflito.`,
-        `4. Nunca use comandos destrutivos (proibido git push --force, git reset --hard ou apagar histórico) e nunca inclua segredos, tokens ou arquivos temporários no commit.`,
+        `4. Nunca use comandos destrutivos (proibido git push --force, git reset --hard ou apagar histórico) e nunca inclua segredos, tokens ou arquivos temporários no commit. O único autor é o usuário: não coloque coautor ("Co-authored-by") nem menção a agente ou IA na mensagem do commit ou no Pull Request.`,
         `5. Se o projeto for um site ou aplicativo web estático compatível com GitHub Pages e o repositório permitir, configure e publique também no GitHub Pages (sem impedir ou falhar o push caso não seja aplicável) e informe o link final do site.`,
         `6. Ao concluir, informe objetivamente qual estratégia escolheu, a branch, o hash do commit (e link do PR ou GitHub Pages se criou) e o resultado do push.`,
       ]

@@ -256,6 +256,7 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
         expect(reviewer?.prompt).toContain("Resposta de quem implementou:");
         expect(implementers()[2]?.prompt).toContain("1. [x] Montar o motor");
         expect(implementers()[2]?.prompt).toContain("exatamente a lista acima");
+        expect(implementers()[2]?.prompt).toContain("se uma delas cancelou, adiou ou mudou algum item");
         expect(implementers()[2]?.prompt).not.toContain("crie uma nova");
         expect(done.timeline.filter((event) => event.title.endsWith(": Montar o motor"))).toHaveLength(1);
         expect(done.timeline.some((event) => event.metadata.quotaResumed === true && event.actor === "system")).toBe(
