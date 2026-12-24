@@ -105,7 +105,14 @@ import {
 } from "./job-attachments";
 import { resolveJobAttachmentsFolder } from "./job-data-files";
 import type { JobDatabase } from "./job-database";
-import { chosenEffort, chosenEfforts, forgottenReviewRaise, keepChosenEfforts, raisedEffort } from "./job-effort";
+import {
+  chosenEffort,
+  chosenEfforts,
+  forgottenReviewRaise,
+  keepChosenEfforts,
+  raisedEffort,
+  withoutPrimary,
+} from "./job-effort";
 import {
   type GitHubPublishStageContext,
   type JobStageContext,
@@ -836,8 +843,9 @@ export class JobService {
     let modelsUpdated = false;
     for (const role of JOB_WORKFLOW_ROLES) {
       if (job.roleAssignments[role] === normalized[role]) continue;
-      if (nextModels[role].model !== null || nextModels[role].chosenEfforts) {
-        nextModels[role] = { ...chosenEffort(nextModels[role], job.roleAssignments[role]), model: null };
+      const config = nextModels[role];
+      if (config.model !== null || config.chosenEfforts || config.primaryProviderId) {
+        nextModels[role] = { ...withoutPrimary(chosenEffort(config, job.roleAssignments[role])), model: null };
         modelsUpdated = true;
       }
     }

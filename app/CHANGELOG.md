@@ -15,6 +15,7 @@ All notable changes to OpenBot will be documented here. The project follows
 ### Fixed
 
 - **Trabalho parado sem explicação:** o pedido de permissão ficava escondido, o agente esperava 15 minutos e a etapa falhava. Agora o trabalho espera a sua resposta.
+- **Reserva escolhida por você:** ao trocar o agente ou a reserva de um papel que já estava com a reserva, a sua escolha vale. Antes o TunaBot devolvia o papel para o agente anterior ao retomar.
 
 ## [0.111.9] - 2026-12-24
 

@@ -95,6 +95,11 @@ function effortsOf(config: JobRoleModelConfig, assignedId: AgentProviderId, prov
     .join("/");
 }
 
+export function withoutPrimary(config: JobRoleModelConfig): JobRoleModelConfig {
+  const { primaryProviderId: _provider, primaryModel: _model, primaryReasoningEffort: _effort, ...own } = config;
+  return own;
+}
+
 export function keepChosenEfforts(
   before: JobRoleModelConfigs,
   edited: JobRoleModelConfigs,
@@ -102,8 +107,9 @@ export function keepChosenEfforts(
 ): JobRoleModelConfigs {
   const next = { ...edited };
   for (const role of JOB_WORKFLOW_ROLES) {
-    const { chosenEfforts: _sent, ...config } = edited[role];
     const previous = before[role];
+    const newReserve = (edited[role].fallbackProviderId ?? null) !== (previous.fallbackProviderId ?? null);
+    const { chosenEfforts: _sent, ...config } = newReserve ? withoutPrimary(edited[role]) : edited[role];
     const kept: NonNullable<JobRoleModelConfig["chosenEfforts"]> = {};
     for (const { id: providerId } of AGENT_PROVIDER_DESCRIPTORS) {
       const chosen = previous.chosenEfforts?.[providerId];

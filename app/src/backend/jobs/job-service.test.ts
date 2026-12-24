@@ -2289,6 +2289,22 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
     });
   });
 
+  it("deixa valer a reserva escolhida enquanto a reserva anterior cobria o papel", () => {
+    const covered = {
+      model: null,
+      reasoningEffort: "high" as const,
+      fallbackProviderId: "antigravity" as const,
+      primaryProviderId: "antigravity" as const,
+    };
+    const configs = { ...cloneRoleModelConfigs(DEFAULT_JOB_ROLE_MODEL_CONFIGS), review: covered };
+    const agents = { ...DEFAULT_JOB_ROLE_ASSIGNMENTS, review: "codex" as const };
+    const save = (review: JobRoleModelConfig) => keepChosenEfforts(configs, { ...configs, review }, agents).review;
+    const chosen = save({ ...covered, fallbackProviderId: "claude", fallbackModel: "claude-opus-5-5" });
+    expect(chosen.fallbackProviderId).toBe("claude");
+    expect(chosen.primaryProviderId ?? null).toBeNull();
+    expect(save({ ...covered, reasoningEffort: "low" }).primaryProviderId).toBe("antigravity");
+  });
+
   it("calcula próximo nível de esforço respeitando dinamicamente os níveis suportados pelo modelo", () => {
     expect(nextSupportedReasoningEffort("low", ["low", "medium", "high"])).toBe("medium");
     expect(nextSupportedReasoningEffort("medium", ["low", "medium", "high", "xhigh"])).toBe("high");
