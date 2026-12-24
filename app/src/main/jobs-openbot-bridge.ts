@@ -41,7 +41,14 @@ import type { OpenBotLiveBridge, OpenBotTurnResult } from "../backend/jobs/job-e
 import { QuotaExhaustedError } from "../backend/jobs/job-quota-wait";
 import { canConfineProcesses } from "../backend/process-confinement";
 import type { AgentFolders } from "./agent-folders";
-import { QuotaWatch, quotaLowError, quotaNotice, quotaState, readPauseNote } from "./job-quota-watch";
+import {
+  forcedQuotaNotice,
+  QuotaWatch,
+  quotaLowError,
+  quotaNotice,
+  quotaState,
+  readPauseNote,
+} from "./job-quota-watch";
 
 export interface LiveBridgeAgentService
   extends Pick<
@@ -80,6 +87,7 @@ const LIVE_TURN_IDLE_TIMEOUT_MS = 15 * 60 * 1_000;
 const POST_TURN_LIMIT_WAIT_MS = 150;
 const USAGE_LOOKUP_TIMEOUT_MS = 1_500;
 const QUOTA_LOOKUP_TIMEOUT_MS = 8_000;
+const QUOTA_RESET_DRIFT_MS = 60_000;
 const QUOTA_SETTLE_MS = 35_000;
 const STOP_LIMIT_MS = 10_000;
 const STOP_CHECK_MS = 200;
@@ -873,9 +881,16 @@ export function createOpenBotLiveBridge(
       const quotaBeforeAt = Date.now();
       const quotaBefore = await readQuotaWindows(service, input.providerId, effectiveModel);
       const quotaAtStart = input.disposable ? null : quotaState(quotaBefore);
-      if (quotaAtStart?.level === "stop" && quotaAtStart.left > 0)
-        throw quotaLowError(input.providerId, quotaAtStart, null);
-      const prompt = quotaAtStart?.level === "low" ? `${input.prompt}\n\n${quotaNotice(quotaAtStart)}` : input.prompt;
+      const lowAtStart = quotaAtStart && quotaAtStart.level !== "fine" ? quotaAtStart : null;
+      const forced = input.ignoreLowQuota ? lowAtStart : null;
+      if (!forced && lowAtStart?.level === "stop" && lowAtStart.left > 0)
+        throw quotaLowError(input.providerId, lowAtStart, null);
+      const startNotice = forced
+        ? forcedQuotaNotice(forced)
+        : lowAtStart?.level === "low"
+          ? quotaNotice(lowAtStart)
+          : null;
+      const prompt = startNotice ? `${input.prompt}\n\n${startNotice}` : input.prompt;
 
       let agentId = existingAgent?.id;
       let agentAccountId = existingAccountId;
@@ -999,7 +1014,8 @@ export function createOpenBotLiveBridge(
       const quotaWatch = input.disposable
         ? null
         : new QuotaWatch({
-            startLevel: quotaAtStart?.level ?? "fine",
+            startLevel: forced ? "fine" : (quotaAtStart?.level ?? "fine"),
+            ignoreUntil: forced ? forced.resetsAt + QUOTA_RESET_DRIFT_MS : 0,
             read: () => readQuotaWindows(service, input.providerId, effectiveModel),
             deliver: (text) => steerIntoTurn(service, activeAgentId, text),
             onNotice: ({ level, left, week }, delivered) =>
@@ -1336,7 +1352,7 @@ export function createOpenBotLiveBridge(
 
       const updatedSnapshot = await runCauseEffect(service.readConversation(agentId));
       const replyText = extractAssistantReply(updatedSnapshot.messages, seenMessageIds);
-      const lowQuota = quotaWatch?.state ?? (quotaAtStart?.level === "low" ? quotaAtStart : null);
+      const lowQuota = quotaWatch?.state ?? lowAtStart;
       const pauseNote = lowQuota ? readPauseNote(replyText) : null;
       if (lowQuota && pauseNote !== null) {
         await cleanupFailedTurn(service, agentId, [], false);

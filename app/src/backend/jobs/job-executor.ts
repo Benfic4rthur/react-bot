@@ -66,6 +66,7 @@ export interface JobStageContext {
   planSummary: string;
   correctionNotes: string[];
   handoffNote?: string | null;
+  ignoreLowQuota?: boolean;
   workspaceNote?: string | null;
   originalBrief?: string | null;
   confirmWorkspace?: () => Promise<void>;
@@ -597,6 +598,7 @@ export interface OpenBotLiveBridge {
     protectedWorkspace?: boolean;
     existingAgentId?: string;
     disposable?: boolean;
+    ignoreLowQuota?: boolean;
     prompt: string;
     signal: AbortSignal;
     onUsage?: (usage: JobTurnUsage) => void;
@@ -717,6 +719,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         protectedWorkspace: ctx.protectedWorkspace ?? false,
         existingAgentId: ctx.sessionMap[mapKey],
         disposable: isAnswer,
+        ignoreLowQuota: ctx.ignoreLowQuota ?? false,
         prompt: delivered.prompt,
         signal: ctx.signal,
         onUsage: (usage) => ctx.reportLiveUsage?.(usage),

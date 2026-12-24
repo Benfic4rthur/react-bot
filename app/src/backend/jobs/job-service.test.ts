@@ -145,6 +145,7 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       const claude = { reset: false };
       const env = createTempWorkspace();
       const calls: Array<{ role: string; providerId: string; prompt: string; existingAgentId?: string }> = [];
+      const forced: Array<boolean | undefined> = [];
       let claudeBackAt = 0;
       const liveExecutor = new OpenBotLiveStageExecutor({
         getProviderStatuses: () =>
@@ -161,8 +162,9 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
           return true;
         },
         hasQuota: (providerId) => providerId !== "claude" || Date.now() >= claudeBackAt,
-        runIsolatedProviderTurn: async ({ role, providerId, prompt, existingAgentId, onActivity }) => {
+        runIsolatedProviderTurn: async ({ role, providerId, prompt, existingAgentId, ignoreLowQuota, onActivity }) => {
           calls.push({ role, providerId, prompt, existingAgentId });
+          if (role === "implement") forced.push(ignoreLowQuota);
           if (role === "implement") {
             onActivity?.({
               summary: "Trabalhando",
@@ -177,7 +179,7 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
                   : null,
             });
             if (claudeBackAt === 0) claudeBackAt = Date.now() + options.claudeBackIn;
-            if (providerId === "claude" && Date.now() < claudeBackAt)
+            if (providerId === "claude" && Date.now() < claudeBackAt && !(options.early && ignoreLowQuota))
               throw options.early
                 ? Object.assign(
                     new QuotaExhaustedError("Claude está com 3% da franquia de 5 horas.", claudeBackAt, {
@@ -225,6 +227,7 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
         quotaIsBack,
         claude,
         calls,
+        forced,
         implementers: () => calls.filter((call) => call.role === "implement"),
       };
     };
@@ -275,6 +278,29 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
           ["antigravity", undefined],
           ["claude", "conversa-do-claude"],
         ]);
+      } finally {
+        await service.dispose();
+      }
+    });
+
+    it("continua com a franquia no fim quando o usuário manda, sem voltar para a pausa", async () => {
+      const { open, start, implementers, forced } = quotaSetup({
+        claudeBackIn: 60_000,
+        reserveBackIn: null,
+        early: true,
+      });
+      const service = open();
+      try {
+        const jobId = await start(service, null);
+        expect(status(service, jobId)).toBe("paused_interrupted");
+        service.resumeJob(jobId);
+        await expect.poll(() => status(service, jobId), { timeout: 5_000 }).toBe("awaiting_approval");
+        expect(forced).toEqual([false, true]);
+        expect(implementers()[1]?.existingAgentId).toBe("conversa-do-claude");
+        expect(implementers()[1]?.prompt).not.toContain("Ela renovou.");
+        expect(service.getJob(jobId).timeline.some((event) => event.title.includes("Você mandou continuar"))).toBe(
+          true,
+        );
       } finally {
         await service.dispose();
       }

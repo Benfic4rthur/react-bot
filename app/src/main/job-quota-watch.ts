@@ -79,6 +79,13 @@ export function quotaNotice(state: QuotaState): string {
   ].join("\n");
 }
 
+export function forcedQuotaNotice(state: QuotaState): string {
+  return [
+    `Aviso do TunaBot: você tem ${leftText(state)} e o usuário decidiu continuar mesmo assim. Trabalhe normalmente e não pare por causa disso.`,
+    "Como ela pode acabar a qualquer momento, faça uma parte pequena por vez, grave cada uma pronta no disco e mantenha a lista de tarefas em dia.",
+  ].join("\n");
+}
+
 export function readPauseNote(reply: string): string | null {
   const [before = "", ...notes] = reply.split(PAUSE_MARKER_LINE);
   if (notes.length === 0) return null;
@@ -101,6 +108,7 @@ export interface QuotaWatchOptions {
   onNotice(state: QuotaState, delivered: boolean): void;
   stop(state: QuotaState): void;
   startLevel: QuotaLevel;
+  ignoreUntil?: number;
 }
 
 export class QuotaWatch {
@@ -126,6 +134,7 @@ export class QuotaWatch {
   note(windows: ReadonlyMap<number, QuotaWindowReading> | null): void {
     const state = quotaState(windows);
     if (this.#ended || !state || state.level === "fine") return;
+    if (state.resetsAt <= (this.#options.ignoreUntil ?? 0)) return;
     this.#state = state;
     if (RANK[state.level] > RANK[this.#warned]) {
       this.#warned = state.level;

@@ -6,6 +6,11 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.111.5",
+    date: "24/12/2026",
+    items: ["Continuar mesmo assim: com a franquia no fim, o trabalho avisa do risco e volta sem esperar ela renovar."],
+  },
+  {
     version: "0.111.4",
     date: "23/12/2026",
     items: ["O esforço de um agente volta ao que você escolheu mesmo se você mudar o do reserva no meio."],

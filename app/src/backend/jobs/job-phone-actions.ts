@@ -9,17 +9,23 @@ import {
   workingRole,
 } from "@openbot/contracts/ipc-jobs";
 import { effortLabel, effortOptions } from "@openbot/contracts/job-view";
-import type {
-  PhoneApproval,
-  PhoneJobControls,
-  PhoneRoleEffort,
-  PhoneWorkAction,
-  PhoneWriteMode,
+import {
+  PHONE_FORCE_RESUME,
+  type PhoneApproval,
+  type PhoneJobControls,
+  type PhoneRoleEffort,
+  type PhoneWorkAction,
+  type PhoneWriteMode,
 } from "@openbot/contracts/phone-link";
 import { findAppRelease } from "./job-app-release";
 import type { JobService } from "./job-service";
 
 const CHANGED = "Isto mudou depois que você abriu. Confira de novo antes de confirmar.";
+
+function resumeLabel({ quotaWait }: JobDetail): string {
+  if (quotaWait?.early) return PHONE_FORCE_RESUME;
+  return quotaWait ? "Tentar agora" : "Retomar trabalho";
+}
 
 export function phoneControls(detail: JobDetail): PhoneJobControls {
   const { job, work } = detail;
@@ -39,7 +45,7 @@ export function phoneControls(detail: JobDetail): PhoneJobControls {
     approval: approval(detail),
     write: writeMode(detail),
     pause: job.status === "running" ? (detail.safePauseRequested ? "asked" : "ready") : null,
-    resume: stopped ? (detail.quotaWait ? "Tentar agora" : "Retomar trabalho") : null,
+    resume: stopped ? resumeLabel(detail) : null,
     nextStage: canContinue ? `Continuar para a etapa ${(roadmap.current ?? 0) + 1}` : null,
     sendAgain: job.status === "approved" && job.githubPublishStatus === "failed",
   };

@@ -1,4 +1,5 @@
 import {
+  PHONE_FORCE_RESUME,
   PHONE_TEXT_LIMIT,
   type PhoneApproval,
   type PhoneJobAction,
@@ -68,7 +69,7 @@ export function JobBar({
   job: PhoneJobView;
   onDone: (text: string) => void;
 }) {
-  const [sheet, setSheet] = useState<"write" | "approve" | "off" | null>(null);
+  const [sheet, setSheet] = useState<"write" | "approve" | "force" | "off" | null>(null);
   const close = useCallback(() => setSheet(null), []);
   const tools: SheetTools = {
     link,
@@ -97,7 +98,15 @@ export function JobBar({
       onClick: () => setSheet(view.commands ? "approve" : "off"),
     },
     controls.nextStage && move("next-stage", controls.nextStage.replace("Continuar para a", "Ir para a"), Play, true),
-    controls.resume && move("resume", controls.resume.replace(" trabalho", ""), Play, true),
+    controls.resume === PHONE_FORCE_RESUME && {
+      label: "Continuar",
+      icon: Play,
+      main: true,
+      onClick: () => setSheet(view.commands ? "force" : "off"),
+    },
+    controls.resume &&
+      controls.resume !== PHONE_FORCE_RESUME &&
+      move("resume", controls.resume.replace(" trabalho", ""), Play, true),
     controls.sendAgain && move("send-again", "Enviar de novo", Upload, true),
     controls.pause === "ready" && move("pause", "Pausar", Pause, false),
     controls.pause === "asked" && move("keep-going", "Não pausar", Play, false),
@@ -134,6 +143,20 @@ export function JobBar({
         </Sheet>
       )}
       {sheet === "approve" && approval && <Approve jobId={job.id} approval={approval} tools={tools} />}
+      {sheet === "force" && (
+        <Sheet label="Continuar com a franquia no fim" onClose={close}>
+          <Confirm
+            title="Continuar com a franquia no fim?"
+            text="Ela pode acabar no meio de uma alteração e deixar algo pela metade. Se isso acontecer, o trabalho pausa e continua sozinho quando a franquia renovar."
+            action="Continuar"
+            safe
+            disabled={disabled}
+            status={status}
+            onBack={close}
+            onConfirm={() => send({ type: "resume", jobId: job.id }, MOVES.resume ?? "Feito.")}
+          />
+        </Sheet>
+      )}
       {sheet === "write" && write && (
         <Compose
           title={WRITING[write].title}

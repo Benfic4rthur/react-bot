@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.111.5] - 2026-12-24
+
+### Fixed
+
+- **Continuar com a franquia no fim:** o botão da pausa avisa do risco e, se você confirmar, o trabalho volta de verdade em vez de pausar de novo na mesma hora. A proteção volta a valer na franquia seguinte.
+
 ## [0.111.4] - 2026-12-23
 
 ### Fixed

@@ -280,6 +280,8 @@ export interface PhoneApproval {
   choices: { label: string; warning: string; publish: boolean }[];
 }
 
+export const PHONE_FORCE_RESUME = "Continuar mesmo assim";
+
 export interface PhoneJobControls {
   approval: PhoneApproval | null;
   write: PhoneWriteMode | null;

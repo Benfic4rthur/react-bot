@@ -71,6 +71,7 @@ import { formatTokens, usageForTimelineEvent } from "../lib/usage-format";
 import { AgentAvatar } from "./AgentAvatar";
 import { AgentRoleConfig, findUnavailableAssignedRoles } from "./AgentRoleConfig";
 import { DeleteJobDialog } from "./DeleteJobDialog";
+import { ForceResumeDialog } from "./ForceResumeDialog";
 import { GitHubMark, GitHubRepoPicker } from "./GitHubRepoPicker";
 import { isStageReceiptEvent, JobActivity, StageReceipt } from "./JobActivity";
 import {
@@ -363,6 +364,8 @@ export function JobWorkspacePage({
   const [renamingJob, setRenamingJob] = useState(false);
   const [titleDraft, setTitleDraft] = useState(job.title);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [confirmingForce, setConfirmingForce] = useState(false);
+  const resume = () => (detail.quotaWait?.early ? setConfirmingForce(true) : onResume());
   const [showDetails, setShowDetails] = useState(() => readStoredBoolean(DETAILS_PANEL_STORAGE_KEY, true));
   const [showDetailsTitle, setShowDetailsTitle] = useState(() => readStoredBoolean(DETAILS_TITLE_STORAGE_KEY, true));
   const [showDetailsDeliverable, setShowDetailsDeliverable] = useState(() =>
@@ -995,12 +998,16 @@ export function JobWorkspacePage({
           {(isInterrupted || (job.status === "cancelled" && job.jobKind === "onboarding")) && (
             <button
               type="button"
-              onClick={onResume}
+              onClick={resume}
               disabled={busy || unavailableRoles.length > 0}
               className="inline-flex items-center gap-1.5 rounded-lg bg-orange-400 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-orange-300 disabled:opacity-50"
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              {job.status === "cancelled" ? "Reiniciar Onboarding" : "Retomar de onde parou"}
+              {job.status === "cancelled"
+                ? "Reiniciar Onboarding"
+                : detail.quotaWait?.early
+                  ? "Continuar mesmo assim"
+                  : "Retomar de onde parou"}
             </button>
           )}
 
@@ -1655,12 +1662,16 @@ export function JobWorkspacePage({
                     )}
                     <button
                       type="button"
-                      onClick={onResume}
+                      onClick={resume}
                       disabled={busy || unavailableRoles.length > 0}
                       className="inline-flex items-center gap-2 rounded-xl bg-orange-400 px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-orange-300 disabled:opacity-50"
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
-                      {detail.quotaWait ? "Tentar agora" : "Retomar trabalho"}
+                      {detail.quotaWait?.early
+                        ? "Continuar mesmo assim"
+                        : detail.quotaWait
+                          ? "Tentar agora"
+                          : "Retomar trabalho"}
                     </button>
                   </div>
                 </section>
@@ -2481,6 +2492,15 @@ export function JobWorkspacePage({
         }}
       />
 
+      <ForceResumeDialog
+        open={confirmingForce && detail.quotaWait?.early === true}
+        busy={busy}
+        onCancel={() => setConfirmingForce(false)}
+        onConfirm={() => {
+          setConfirmingForce(false);
+          onResume();
+        }}
+      />
       <DeleteJobDialog
         job={confirmingDelete ? job : null}
         busy={busy}

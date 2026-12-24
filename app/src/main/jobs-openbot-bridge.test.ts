@@ -1171,11 +1171,12 @@ describe("createOpenBotLiveBridge", () => {
         },
       ],
     });
-    const startWork = async (options: Parameters<typeof createFakeEnvironment>[0] = {}) => {
+    const startWork = async (options: Parameters<typeof createFakeEnvironment>[0] = {}, ignoreLowQuota = false) => {
       const env = createFakeEnvironment({ keepsWorking: true, ...options });
       const told: unknown[] = [];
       const turn = createOpenBotLiveBridge(env.service, env.folders).runIsolatedProviderTurn({
         ...work,
+        ignoreLowQuota,
         signal: new AbortController().signal,
         onQuotaNotice: (notice) => told.push(notice),
       });
@@ -1277,6 +1278,24 @@ describe("createOpenBotLiveBridge", () => {
       await expect(bridge.runIsolatedProviderTurn({ ...work, signal })).rejects.toMatchObject({ early: true });
       expect(env.sentPrompts).toHaveLength(0);
       await expect(bridge.runIsolatedProviderTurn({ ...work, disposable: true, signal })).resolves.toBeTruthy();
+    });
+
+    it("keeps working when the user decided to continue, and protects the next window", async () => {
+      const { usage, sentPrompts, told, ended, finish } = await startWork({ usage: used(97) }, true);
+      expect(sentPrompts[0]?.text).toContain("o usuário decidiu continuar mesmo assim");
+      usage(used(99));
+      usage(used(96));
+      expect(told).toHaveLength(0);
+      const next = used(97);
+      usage({
+        limits: next.limits.map((limit) => ({
+          ...limit,
+          primary: { usedPercent: 97, windowDurationMins: 300, resetsAt: RESET + 18_000 },
+        })),
+      });
+      await vi.waitFor(() => expect(told).toHaveLength(1));
+      finish("PAUSA POR FRANQUIA\nFalta a tela.");
+      expect((await ended).error).toMatchObject({ early: true, note: "Falta a tela." });
     });
 
     it("tells the agent from the start when little is left, and ignores a window that already renewed", async () => {

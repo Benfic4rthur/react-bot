@@ -265,6 +265,7 @@ export class JobService {
   readonly #fileCounts = new Map<string, Promise<void>>();
   readonly #lastActivity = new Map<string, JobLiveActivity>();
   readonly #exhaustedProviders = new Map<string, Map<AgentProviderId, QuotaRetry>>();
+  readonly #forcedQuota = new Map<string, { providerId: AgentProviderId; until: number }>();
   readonly #quotaTimers = new Map<string, ReturnType<typeof setTimeout>>();
   readonly #quotaMarginMs: number;
   readonly #quotaPollMs: number;
@@ -1612,6 +1613,7 @@ export class JobService {
       throw new Error(`Não é possível retomar porque há provedor(es) indisponível(is): ${details}.`);
     }
 
+    const forced = automatic ? null : this.#forceLowQuota(job, resumeStage);
     this.#clearNetworkWait(job.id);
     this.#clearQuotaTimer(job.id);
     const now = this.#now();
@@ -1629,8 +1631,12 @@ export class JobService {
         stage: resumeStage,
         title: automatic
           ? `A espera pela franquia terminou. O trabalho continua em ${stageDisplayName(resumeStage)}`
-          : `Trabalho retomado em ${stageDisplayName(resumeStage)}`,
-        body: `Retomando a execução a partir da etapa ${stageDisplayName(resumeStage)} com a configuração salva neste trabalho (${formatRoleAssignmentsSummary(job.roleAssignments)}).`,
+          : forced
+            ? `Você mandou continuar com a franquia no fim em ${stageDisplayName(resumeStage)}`
+            : `Trabalho retomado em ${stageDisplayName(resumeStage)}`,
+        body: forced
+          ? `${jobProviderDisplayName(forced)} usa o que resta da franquia. Se ela acabar, o trabalho pausa e continua sozinho quando ela renovar.`
+          : `Retomando a execução a partir da etapa ${stageDisplayName(resumeStage)} com a configuração salva neste trabalho (${formatRoleAssignmentsSummary(job.roleAssignments)}).`,
         metadata: { resumeStage, roleAssignments: job.roleAssignments, ...(automatic ? { quotaResumed: true } : {}) },
         createdAt: now,
       });
@@ -2494,6 +2500,7 @@ export class JobService {
             ...this.#requestContext(job, stage === "gpt_plan"),
             correctionNotes,
             handoffNote: this.#handoffNote(jobId, stage, providerId),
+            ignoreLowQuota: this.#ignoresLowQuota(jobId, providerId),
             sessionMap: this.db.getSessionMap(jobId),
             saveSessionMap: (next) => this.db.setSessionMap(jobId, next, this.#now()),
             ...this.#usageCallbacks(jobId),
@@ -4107,6 +4114,7 @@ export class JobService {
       latestReview: null,
       correctionNotes: [],
       handoffNote: this.#handoffNote(job.id, stage, providerId),
+      ignoreLowQuota: this.#ignoresLowQuota(job.id, providerId),
       sessionMap: this.db.getSessionMap(job.id),
       saveSessionMap: (next) => this.db.setSessionMap(job.id, next, this.#now()),
       ...this.#usageCallbacks(job.id),
@@ -5271,6 +5279,20 @@ export class JobService {
     return this.getJob(jobId);
   }
 
+  #forceLowQuota(job: JobSummary, stage: JobStageId): AgentProviderId | null {
+    const wait = this.#quotaWait(job);
+    const role = roleForStage(stage);
+    if (!wait?.early || !role) return null;
+    const providerId = job.roleAssignments[role];
+    this.#forcedQuota.set(job.id, { providerId, until: Date.parse(wait.retryAt) });
+    return providerId;
+  }
+
+  #ignoresLowQuota(jobId: string, providerId: AgentProviderId): boolean {
+    const forced = this.#forcedQuota.get(jobId);
+    return forced?.providerId === providerId && Date.now() < forced.until;
+  }
+
   #nextQuotaRetry(jobId: string, stage: JobStageId, early: boolean): JobQuotaWait | null {
     const role = roleForStage(stage);
     const job = this.db.getJobSummary(jobId);
@@ -5473,7 +5495,7 @@ export class JobService {
     const ended = notice.metadata.quotaEarly === true ? "estava no fim" : "acabou";
     const lines = [
       handoff.providerId === providerId
-        ? `Continuação: você já estava nesta etapa e parou porque a sua franquia ${ended}. Ela renovou.`
+        ? `Continuação: você já estava nesta etapa e parou porque a sua franquia ${ended}.${this.#ignoresLowQuota(jobId, providerId) ? "" : " Ela renovou."}`
         : `Continuação: ${previous} começou esta etapa e parou porque a franquia dele ${ended}. Você assume a partir daqui.`,
       "Antes de editar, rode `git status`, `git diff` e `git log --oneline -10` na pasta do projeto para ver o que já foi feito. Não desfaça o trabalho anterior: continue de onde parou.",
     ];
