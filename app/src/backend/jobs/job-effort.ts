@@ -1,4 +1,4 @@
-import type { AgentProviderId } from "@openbot/contracts/agent-providers";
+import { AGENT_PROVIDER_DESCRIPTORS, type AgentProviderId } from "@openbot/contracts/agent-providers";
 import { AGENT_REASONING_EFFORTS, type AgentReasoningEffort } from "@openbot/contracts/ipc";
 import {
   JOB_WORKFLOW_ROLES,
@@ -85,15 +85,33 @@ function raiseOf(event: JobTimelineEvent): DynamicRecord | null {
   return isDynamicRecord(value) ? value : null;
 }
 
-export function keepChosenEfforts(before: JobRoleModelConfigs, edited: JobRoleModelConfigs): JobRoleModelConfigs {
+function effortsOf(config: JobRoleModelConfig, assignedId: AgentProviderId, providerId: AgentProviderId): string {
+  return [
+    providerId === assignedId ? config.reasoningEffort : null,
+    providerId === config.fallbackProviderId ? config.fallbackReasoningEffort : null,
+    providerId === config.primaryProviderId ? config.primaryReasoningEffort : null,
+  ]
+    .map((effort) => effort ?? "")
+    .join("/");
+}
+
+export function keepChosenEfforts(
+  before: JobRoleModelConfigs,
+  edited: JobRoleModelConfigs,
+  assignments: JobRoleAssignments,
+): JobRoleModelConfigs {
   const next = { ...edited };
   for (const role of JOB_WORKFLOW_ROLES) {
     const { chosenEfforts: _sent, ...config } = edited[role];
     const previous = before[role];
-    const isSame =
-      config.reasoningEffort === previous.reasoningEffort &&
-      (config.fallbackReasoningEffort ?? null) === (previous.fallbackReasoningEffort ?? null);
-    next[role] = isSame && previous.chosenEfforts ? { ...config, chosenEfforts: previous.chosenEfforts } : config;
+    const kept: NonNullable<JobRoleModelConfig["chosenEfforts"]> = {};
+    for (const { id: providerId } of AGENT_PROVIDER_DESCRIPTORS) {
+      const chosen = previous.chosenEfforts?.[providerId];
+      const assigned = assignments[role];
+      if (chosen && effortsOf(config, assigned, providerId) === effortsOf(previous, assigned, providerId))
+        kept[providerId] = chosen;
+    }
+    next[role] = Object.keys(kept).length > 0 ? { ...config, chosenEfforts: kept } : config;
   }
   return next;
 }

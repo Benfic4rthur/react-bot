@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.111.4] - 2026-12-23
+
+### Fixed
+
+- **O esforço volta ao que você escolheu:** mudar o esforço do agente reserva durante um aumento automático fazia o TunaBot esquecer a escolha do agente principal, que ficava no nível aumentado. Agora cada agente tem a própria escolha guardada.
+
 ## [0.111.3] - 2026-12-23
 
 ### Fixed

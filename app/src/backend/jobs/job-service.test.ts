@@ -2217,10 +2217,17 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
     const configs = { ...cloneRoleModelConfigs(DEFAULT_JOB_ROLE_MODEL_CONFIGS), implement: raised };
     const saved = normalizeRoleModelConfigs(JSON.parse(JSON.stringify(configs)));
     expect(chosenEffort(saved.implement, "claude").reasoningEffort).toBe("xhigh");
-    const edited = keepChosenEfforts(configs, { ...configs, implement: { ...raised, reasoningEffort: "high" } });
+    const agents = { ...DEFAULT_JOB_ROLE_ASSIGNMENTS, implement: "claude" as const };
+    const save = (implement: typeof raised) => keepChosenEfforts(configs, { ...configs, implement }, agents);
+    const edited = save({ ...raised, reasoningEffort: "high" });
     expect(chosenEffort(edited.implement, "claude").reasoningEffort).toBe("high");
-    const reserveOnly = keepChosenEfforts(configs, { ...configs, implement: { ...raised, model: "claude-opus" } });
-    expect(chosenEffort(reserveOnly.implement, "claude").reasoningEffort).toBe("xhigh");
+    const modelOnly = save({ ...raised, model: "claude-opus" });
+    expect(chosenEffort(modelOnly.implement, "claude").reasoningEffort).toBe("xhigh");
+    const reserveOnly = save({ ...raised, fallbackProviderId: "codex", fallbackReasoningEffort: "low" });
+    expect(chosenEffort(reserveOnly.implement, "claude")).toMatchObject({
+      reasoningEffort: "xhigh",
+      fallbackReasoningEffort: "low",
+    });
   });
 
   it("calcula próximo nível de esforço respeitando dinamicamente os níveis suportados pelo modelo", () => {

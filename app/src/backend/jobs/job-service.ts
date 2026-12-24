@@ -844,6 +844,7 @@ export class JobService {
     const normalized = keepChosenEfforts(
       job.roleModelConfigs,
       normalizeRoleModelConfigs(input.roleModelConfigs, job.roleModelConfigs),
+      job.roleAssignments,
     );
     if (job.status === "running") requireIdleEffortsOnly(job, normalized);
     const now = this.#now();
