@@ -13,6 +13,24 @@ function makeTempDir(prefix: string): string {
   return dir;
 }
 
+function makeArchive(content: string): Buffer {
+  const before = "outro arquivo";
+  const json = JSON.stringify({
+    files: {
+      "a.txt": { size: before.length, offset: "0" },
+      "package.json": { size: content.length, offset: String(before.length) },
+    },
+  });
+  const padded = Math.ceil(json.length / 4) * 4;
+  const header = Buffer.alloc(16 + padded);
+  header.writeUInt32LE(4, 0);
+  header.writeUInt32LE(padded + 8, 4);
+  header.writeUInt32LE(padded + 4, 8);
+  header.writeUInt32LE(json.length, 12);
+  header.write(json, 16);
+  return Buffer.concat([header, Buffer.from(before + content)]);
+}
+
 function makeDetail(projectPath: string, overrides?: Partial<JobDetail["job"]>): JobDetail {
   return {
     job: {
@@ -216,11 +234,11 @@ describe("job-deliverables", () => {
     writeFileSync(join(project, "package.json"), JSON.stringify({ name: "jogo", devDependencies: { electron: "1" } }));
     mkdirSync(join(project, "dist"));
     writeFileSync(join(project, "dist", "Jogo-Setup-0.10.0.exe"), "x");
-    const resources = join(programs, "Jogo", "resources", "app.asar");
+    const resources = join(programs, "Jogo", "resources");
     mkdirSync(resources, { recursive: true });
     writeFileSync(join(programs, "Jogo", "Jogo.exe"), "x");
     const offered = (installed: string) => {
-      writeFileSync(join(resources, "package.json"), JSON.stringify({ version: installed }));
+      writeFileSync(join(resources, "app.asar"), makeArchive(JSON.stringify({ version: installed })));
       return inspectJobDeliverable(makeDetail(project), { installSearchRoots: [programs] }).updateVersion;
     };
     expect(offered("0.9.0")).toBe("0.10.0");

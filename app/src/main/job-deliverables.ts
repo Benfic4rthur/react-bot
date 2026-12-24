@@ -11,6 +11,7 @@ import type {
 } from "@openbot/contracts/ipc-jobs";
 import { isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { findAppRelease, isNewer } from "../backend/jobs/job-app-release";
+import { installedAppVersion } from "./installed-app-version";
 
 interface DeliverablePackageJson {
   name?: string;
@@ -151,10 +152,8 @@ function newerInstallerVersion(installerPath: string | null, installedPath: stri
   const offered = /(?<![\d.])\d+\.\d+\.\d+(?![\d.]*\d)/u.exec(basename(installerPath))?.[0];
   if (!offered) return null;
   try {
-    const pkg: { version?: string } = JSON.parse(
-      readFileSync(join(dirname(installedPath), "resources", "app.asar", "package.json"), "utf8"),
-    );
-    return typeof pkg.version === "string" && isNewer(offered, pkg.version) ? offered : null;
+    const installed = installedAppVersion(join(dirname(installedPath), "resources", "app.asar"));
+    return installed && isNewer(offered, installed) ? offered : null;
   } catch {
     return null;
   }

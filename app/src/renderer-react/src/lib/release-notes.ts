@@ -6,6 +6,11 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.111.3",
+    date: "23/12/2026",
+    items: ["Atualizar um programa seu não falha mais por o TunaBot estar aberto."],
+  },
+  {
     version: "0.111.2",
     date: "23/12/2026",
     items: [

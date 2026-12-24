@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.111.3] - 2026-12-23
+
+### Fixed
+
+- **Atualizar programa funciona com o TunaBot aberto:** ele lia a versão instalada e deixava o arquivo do programa preso, e o instalador falhava com "Falha ao desinstalar os arquivos do aplicativo antigo".
+
 ## [0.111.2] - 2026-12-23
 
 ### Fixed
