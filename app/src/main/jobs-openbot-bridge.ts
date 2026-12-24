@@ -794,7 +794,12 @@ export function createOpenBotLiveBridge(
   service: LiveBridgeAgentService,
   folders: LiveBridgeAgentFolders,
 ): OpenBotLiveBridge {
+  const workers = new Map<string, string>();
   return {
+    async tellWorker(jobId, text) {
+      const agentId = workers.get(jobId);
+      return agentId ? steerIntoTurn(service, agentId, text) : false;
+    },
     getProviderStatuses(): AgentProviderStatus[] {
       return service.getStatus().providers ?? [];
     },
@@ -1006,6 +1011,7 @@ export function createOpenBotLiveBridge(
         liveAction = { kind, detail: compactActivityText(detail), at };
       };
       const activeAgentId = agentId;
+      if (!input.disposable) workers.set(input.jobId, activeAgentId);
       const pauseForQuota = (error: QuotaExhaustedError) => {
         error.agentId = activeAgentId;
         return error;

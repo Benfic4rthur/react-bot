@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.111.6] - 2026-12-24
+
+### Fixed
+
+- **Sua mensagem chega na hora:** o que você escreve durante o trabalho vai direto para o agente que está trabalhando, sem pausar. Embaixo da mensagem aparece quem recebeu e a hora, ou um aviso se não deu para entregar.
+
 ## [0.111.5] - 2026-12-24
 
 ### Fixed

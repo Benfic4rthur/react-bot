@@ -1220,6 +1220,20 @@ describe("createOpenBotLiveBridge", () => {
       expect(deletedAgents).toEqual([]);
     });
 
+    it("delivers a message from the user to the agent that is working", async () => {
+      const env = createFakeEnvironment({ keepsWorking: true });
+      const bridge = createOpenBotLiveBridge(env.service, env.folders);
+      await expect(bridge.tellWorker?.(work.jobId, "Só a parte 1.")).resolves.toBe(false);
+      const controller = new AbortController();
+      const turn = bridge.runIsolatedProviderTurn({ ...work, signal: controller.signal }).catch(() => null);
+      await vi.waitFor(() => expect(env.sentPrompts).toHaveLength(1));
+      await expect.poll(() => bridge.tellWorker?.(work.jobId, "Só a parte 1.")).toBe(true);
+      expect(env.notices.length).toBeGreaterThan(0);
+      expect(env.interruptedTurns).toHaveLength(0);
+      controller.abort();
+      await turn;
+    });
+
     it("accepts the finished work when the agent ends everything in time", async () => {
       const { usage, ended, finish } = await startWork();
       usage(used(97));

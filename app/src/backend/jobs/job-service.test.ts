@@ -723,6 +723,7 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
     const env = createTempWorkspace();
     const prompts: Record<string, string[]> = { implement: [], review: [], evaluate: [], answer: [] };
     const answerFolders: string[] = [];
+    const told: string[] = [];
     let finishWork = () => {};
     let workAborted = false;
     let answerFails = false;
@@ -736,6 +737,10 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
           message: null,
         })),
       hasQuota: (providerId) => providerId !== "codex",
+      tellWorker: async (_jobId, text) => {
+        told.push(text);
+        return !answerFails;
+      },
       runIsolatedProviderTurn: async ({
         role,
         prompt,
@@ -796,6 +801,12 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       expect(workAborted).toBe(false);
       expect(answers(jobId)[0]).toMatchObject({ actor: "antigravity", kind: "agent_message" });
       expect(answers(jobId)[0]?.body).toBe(`Era o teste em ${join(env.glintFolder, "src")}.`);
+      expect(told[0]).toContain("Por que abriu um monte de janela?");
+      expect(during.timeline.find((event) => event.metadata.receiptFor)).toMatchObject({
+        title: "Claude recebeu sua mensagem",
+        metadata: { delivered: true },
+      });
+      expect(prompts.answer?.[0]).toContain("já recebeu e leva em conta agora");
       expect(prompts.answer?.[0]).toContain("Testar janelas");
       expect(prompts.answer?.[0]).toContain("não abra programas nem janelas");
       expect(prompts.answer?.[0]).not.toContain("crie sua lista de tarefas");

@@ -153,6 +153,7 @@ export interface JobStageExecutor {
   runGitHubPublish?(ctx: GitHubPublishStageContext): Promise<GitHubPublishStageOutput>;
   runRoleTurn?(ctx: JobStageContext, prompt: string, sessionScope: string): Promise<string>;
   answerQuestion?(ctx: JobStageContext, prompt: string): Promise<string>;
+  tellWorker?(jobId: string, text: string): Promise<boolean>;
 }
 
 export interface LocalSandboxExecutorOptions {
@@ -587,6 +588,7 @@ export interface OpenBotLiveBridge {
   quotaCameBack?(providerId: AgentProviderId, model: string | null): Promise<boolean>;
   readQuotaLeft?(providerId: AgentProviderId, model: string | null): Promise<PhoneAgentQuota | null>;
   getAvailableModels?(): JobModelOption[];
+  tellWorker?(jobId: string, text: string): Promise<boolean>;
   runIsolatedProviderTurn(input: {
     jobId: string;
     role: JobWorkflowRole;
@@ -690,6 +692,10 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
 
   runRoleTurn(ctx: JobStageContext, prompt: string, sessionScope: string): Promise<string> {
     return this.#invoke(ctx, prompt, sessionScope);
+  }
+
+  async tellWorker(jobId: string, text: string): Promise<boolean> {
+    return (await this.#bridge.tellWorker?.(jobId, text)) ?? false;
   }
 
   answerQuestion(ctx: JobStageContext, prompt: string): Promise<string> {

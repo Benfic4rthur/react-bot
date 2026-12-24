@@ -169,7 +169,7 @@ import {
   planningRoadmapNote,
   stageRoadmapNote,
 } from "./job-roadmap";
-import { noteDestination, sideAnswerPrompt, userNotes } from "./job-side-answer";
+import { noteDestination, sideAnswerPrompt, userNotes, workerNote } from "./job-side-answer";
 import { discardSnapshot, emptySnapshot, snapshot } from "./job-snapshot";
 import {
   auditReportFrom,
@@ -1141,8 +1141,9 @@ export class JobService {
     const current = this.#answers.get(jobId);
     const entry = current ?? { abort: new AbortController(), promise: Promise.resolve(), waiting: 0 };
     entry.waiting += 1;
+    const delivery = this.#tellWorker(jobId, questionId, question);
     entry.promise = entry.promise
-      .then(() => this.#answerDuringWork(jobId, questionId, question, entry.abort.signal))
+      .then(async () => this.#answerDuringWork(jobId, questionId, question, await delivery, entry.abort.signal))
       .catch(() => undefined)
       .finally(() => {
         entry.waiting -= 1;
@@ -1152,7 +1153,35 @@ export class JobService {
     this.#answers.set(jobId, entry);
   }
 
-  async #answerDuringWork(jobId: string, questionId: string, question: string, jobSignal: AbortSignal): Promise<void> {
+  async #tellWorker(jobId: string, questionId: string, question: string): Promise<boolean> {
+    const job = this.#requireJob(jobId);
+    const executor = this.#executorFor(job.executionMode);
+    if (!executor.tellWorker || this.#work.getFlow(jobId) !== null) return false;
+    const providerId = this.#stageProvider(job);
+    const label = jobProviderDisplayName(providerId);
+    const delivered = await executor.tellWorker(jobId, workerNote(question)).catch(() => false);
+    if (this.#disposed || !this.db.getJobSummary(jobId)) return delivered;
+    this.db.appendTimelineEvent({
+      jobId,
+      kind: "agent_action",
+      actor: providerId,
+      stage: job.currentStage,
+      title: delivered ? `${label} recebeu sua mensagem` : `${label} ainda não recebeu sua mensagem`,
+      body: "",
+      metadata: { receiptFor: questionId, delivered, providerId },
+      createdAt: this.#now(),
+    });
+    this.#emit({ type: "job-updated", jobId });
+    return delivered;
+  }
+
+  async #answerDuringWork(
+    jobId: string,
+    questionId: string,
+    question: string,
+    delivered: boolean,
+    jobSignal: AbortSignal,
+  ): Promise<void> {
     if (jobSignal.aborted || this.#disposed) return;
     const detail = this.getJob(jobId);
     const { job } = detail;
@@ -1223,6 +1252,7 @@ export class JobService {
           workerLabel: worker,
           isAnalysis,
           hasFiles,
+          delivered,
         }),
       );
       answer = copy ? reply.replaceAll(copy, source) : reply;
@@ -1234,7 +1264,7 @@ export class JobService {
         : error instanceof Error
           ? error.message
           : String(error);
-      answer = `Não consegui responder agora: ${reason}\n\nO trabalho continua normalmente e sua mensagem ficou guardada. ${noteDestination(job.currentStage, isAnalysis)}`;
+      answer = `Não consegui responder agora: ${reason}\n\nO trabalho continua normalmente e sua mensagem ficou guardada. ${noteDestination(job.currentStage, isAnalysis, delivered ? jobProviderDisplayName(this.#stageProvider(job)) : null)}`;
     } finally {
       if (copy) await discardSnapshot(this.#worktreeRoot, copy).catch(() => undefined);
     }

@@ -14,11 +14,22 @@ const STAGE_WORK: Readonly<Record<JobStageId, string>> = {
   user_approval: "aprovação do usuário",
 };
 
-export function noteDestination(stage: JobStageId | null, isAnalysis: boolean): string {
+export function workerNote(question: string): string {
+  return [
+    "O usuário mandou esta mensagem agora, durante o seu trabalho:",
+    question,
+    "Pedido ou observação passa a valer já e tem prioridade sobre o plano e sobre mensagens anteriores onde houver diferença. Ajuste a lista de tarefas e continue. Se ela cancelar algo que você já começou, desfaça só essa parte, sem perder o resto.",
+    "Se o seu papel agora for planejar, revisar ou avaliar, não altere arquivos: leve a mensagem em conta na sua entrega.",
+    "Se for só uma pergunta, não responda: outro agente já responde ao usuário. Não encerre o trabalho por causa desta mensagem.",
+  ].join("\n\n");
+}
+
+export function noteDestination(stage: JobStageId | null, isAnalysis: boolean, deliveredTo: string | null): string {
   if (isAnalysis) return "Ela fica no histórico e não muda esta análise.";
+  if (deliveredTo) return `${deliveredTo} já recebeu e leva em conta agora, sem parar o trabalho.`;
   if (stage === "gpt_plan") return "Ela vai para quem implementar, depois que você aprovar o plano.";
   if (stage === "claude_implement")
-    return "Ela vai para quem revisa e avalia, que pode mandar corrigir. Quem está implementando agora não é interrompido.";
+    return "Ela vai para quem revisa e avalia, que pode mandar corrigir. Quem está implementando agora ainda não recebeu: para entregar já, clique em Pausar com segurança e depois em Retomar.";
   if (stage === "antigravity_review") return "Ela vai para quem avalia a revisão, que pode mandar corrigir.";
   return "Os agentes já estão no fim. Para virar mudança, use Solicitar ajustes na hora de aprovar.";
 }
@@ -76,6 +87,7 @@ export function sideAnswerPrompt(input: {
   workerLabel: string;
   isAnalysis: boolean;
   hasFiles: boolean;
+  delivered: boolean;
 }): string {
   const { detail, question, questionId, workerLabel } = input;
   const { job } = detail;
@@ -101,7 +113,7 @@ export function sideAnswerPrompt(input: {
       "Como responder:",
       "- Em português do Brasil, simples e curto, começando pela resposta. Consulte só os arquivos necessários.",
       `- Fale de ${workerLabel} na terceira pessoa. Separe o que você viu do que é suposição e diga quando não souber.`,
-      `- Se a mensagem pedir mudança, não prometa que já foi feita. Diga exatamente o destino dela: ${noteDestination(job.currentStage, input.isAnalysis)}`,
+      `- Se a mensagem pedir mudança, não prometa que já foi feita. Diga exatamente o destino dela: ${noteDestination(job.currentStage, input.isAnalysis, input.delivered ? workerLabel : null)}`,
     ].join("\n"),
   ]
     .filter(Boolean)
