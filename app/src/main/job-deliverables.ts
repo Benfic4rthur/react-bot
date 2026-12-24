@@ -1,5 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { copyFile, mkdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type {
   JobDeliverableAction,
@@ -484,6 +486,26 @@ function startLocalWebServer(projectRoot: string, script: string): Promise<strin
   });
 }
 
+function wasApproved(detail: JobDetail, installerPath: string): boolean {
+  if (detail.job.status !== "approved" && detail.job.status !== "completed") return false;
+  const approvedAt = Math.max(
+    0,
+    ...detail.approvals
+      .filter((entry) => entry.status === "approved" && entry.resolvedAt)
+      .map((entry) => Date.parse(entry.resolvedAt ?? "")),
+  );
+  return statSync(installerPath).mtimeMs <= approvedAt;
+}
+
+async function approvedCopy(installerPath: string): Promise<string> {
+  const folder = join(tmpdir(), "tunabot-instalador");
+  await rm(folder, { recursive: true, force: true });
+  await mkdir(folder, { recursive: true });
+  const copy = join(folder, basename(installerPath));
+  await copyFile(installerPath, copy);
+  return copy;
+}
+
 export async function launchJobDeliverable(
   detail: JobDetail,
   action: JobDeliverableAction,
@@ -521,7 +543,11 @@ export async function launchJobDeliverable(
     if (!status.installerPath || !existsSync(status.installerPath)) {
       return { outcome: "missing", message: "Instalador .exe não encontrado na pasta do projeto.", url: null };
     }
-    const err = await deps.openPath(status.installerPath);
+    const { installerPath } = status;
+    const target = wasApproved(detail, installerPath)
+      ? await approvedCopy(installerPath).catch(() => installerPath)
+      : installerPath;
+    const err = await deps.openPath(target);
     if (err) return { outcome: "failed", message: err, url: null };
     return { outcome: "opened", message: `Executando instalador ${basename(status.installerPath)}.`, url: null };
   }

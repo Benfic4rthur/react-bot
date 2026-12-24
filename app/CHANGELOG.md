@@ -10,6 +10,7 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ### Fixed
 
+- **Instalar sem aviso de segurança:** o instalador de uma versão que você aprovou abre direto, sem o aviso do Windows sobre arquivo de baixa confiança. Antes da aprovação, o aviso continua.
 - **Privado ou público certo:** o registro da publicação confere no GitHub se o repositório é privado ou público naquele momento, em vez de usar a informação antiga.
 - **Painel do celular sempre atual:** o painel percebe quando saiu uma versão nova dele e se atualiza sozinho quando você volta para ele, sem apagar o que estiver escrevendo.
 

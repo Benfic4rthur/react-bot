@@ -168,6 +168,48 @@ describe("job-deliverables", () => {
     expect(blocked("  provider: generic\n  url: https://a.workers.dev/x/dono/jogo\n", true)).toBeNull();
   });
 
+  it("abre uma cópia do instalador só depois que a versão foi aprovada", async () => {
+    const project = makeTempDir("deliv-aprovado-");
+    mkdirSync(join(project, "dist"));
+    const installer = join(project, "dist", "Jogo-Setup-1.0.0.exe");
+    writeFileSync(installer, "x");
+    const opened: string[] = [];
+    const run = (status: JobDetail["job"]["status"], resolvedAt: string) =>
+      launchJobDeliverable(
+        {
+          ...makeDetail(project, { status }),
+          approvals: [
+            {
+              id: "a",
+              jobId: "job_deliv_1",
+              title: "Entrega",
+              summary: "",
+              status: "approved",
+              kind: "final_result",
+              requestedBy: "codex",
+              decisionNote: null,
+              createdAt: resolvedAt,
+              resolvedAt,
+            },
+          ],
+        },
+        "run_installer",
+        {
+          openExternal: async () => undefined,
+          openPath: async (path) => {
+            opened.push(path);
+            return "";
+          },
+          installSearchRoots: [],
+        },
+      );
+    await run("running", "2099-01-01T00:00:00.000Z");
+    await run("approved", "2020-01-01T00:00:00.000Z");
+    await run("approved", "2099-01-01T00:00:00.000Z");
+    expect(opened).toEqual([installer, installer, join(tmpdir(), "tunabot-instalador", "Jogo-Setup-1.0.0.exe")]);
+    tempDirs.push(join(tmpdir(), "tunabot-instalador"));
+  });
+
   it("oferece atualizar só quando o instalador é mais novo que o programa instalado", () => {
     const project = makeTempDir("tunabot-atualizar-");
     const programs = makeTempDir("tunabot-programas-");

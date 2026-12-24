@@ -8,7 +8,10 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
     version: "0.111.2",
     date: "23/12/2026",
-    items: ["O registro da publicação mostra certo se o repositório é privado ou público."],
+    items: [
+      "O instalador da versão que você aprovou abre sem o aviso de segurança do Windows.",
+      "O registro da publicação mostra certo se o repositório é privado ou público.",
+    ],
   },
   {
     version: "0.111.1",
