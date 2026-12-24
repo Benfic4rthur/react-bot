@@ -284,6 +284,10 @@ export class LocalSandboxStageExecutor implements JobStageExecutor {
     });
   }
 
+  async tellWorker(): Promise<boolean> {
+    return true;
+  }
+
   async answerQuestion(ctx: JobStageContext): Promise<string> {
     await waitAbortable(this.#stepDelayMs, ctx.signal);
     return `Simulação: com agentes reais, ${ctx.providerLabel} responderia sua mensagem aqui, sem parar o trabalho.`;

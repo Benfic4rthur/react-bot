@@ -169,7 +169,7 @@ import {
   planningRoadmapNote,
   stageRoadmapNote,
 } from "./job-roadmap";
-import { noteDestination, sideAnswerPrompt, userNotes, workerNote } from "./job-side-answer";
+import { readChatAnswer, sideAnswerPrompt, userNotes, workerNote } from "./job-side-answer";
 import { discardSnapshot, emptySnapshot, snapshot } from "./job-snapshot";
 import {
   auditReportFrom,
@@ -256,6 +256,7 @@ export class JobService {
   readonly #attachmentRoot: string;
   readonly #listeners = new Set<(event: JobPushEvent) => void>();
   readonly #activeRuns = new Map<string, { abort: AbortController; promise: Promise<void> }>();
+  readonly #telling = new Set<string>();
   readonly #answers = new Map<string, { abort: AbortController; promise: Promise<void>; waiting: number }>();
   #disposed = false;
   readonly #usage: JobUsageStore;
@@ -1008,8 +1009,17 @@ export class JobService {
     return this.getJob(job.id);
   }
 
+  #forwardNote(job: JobSummary, noteId: string): JobDetail {
+    const timeline = this.getJob(job.id).timeline;
+    const note = timeline.find((event) => event.id === noteId && event.metadata.chat === true);
+    if (!note || job.status !== "running") throw new Error("O trabalho não está mais rodando. Envie o pedido de novo.");
+    if (!timeline.some((event) => event.metadata.receiptFor === noteId)) this.#tellWorker(job.id, noteId, note.body);
+    return this.getJob(job.id);
+  }
+
   sendMessage(input: SendJobMessageInput): JobDetail {
     const job = this.#requireJob(input.jobId);
+    if (input.forwardOf) return this.#forwardNote(job, input.forwardOf);
     if (job.jobKind === "onboarding") {
       throw new Error("O Onboarding só estuda o projeto. Para pedir tarefas, abra o projeto de manutenção.");
     }
@@ -1030,6 +1040,8 @@ export class JobService {
     let reopened = false;
     let refiningPlan = false;
     let liveQuestion: string | null = null;
+    const change = job.status === "running" && input.change === true && this.#work.getFlow(job.id) === null;
+    const asks = job.status === "running" && !change;
     this.db.transaction(() => {
       if (
         (input.newBranch || this.#work.currentBranch(job.id)?.state === "published") &&
@@ -1047,7 +1059,7 @@ export class JobService {
         stage: job.status === "awaiting_plan_approval" ? "gpt_plan" : (job.currentStage ?? "intake"),
         title: "Sua mensagem",
         body: text,
-        metadata: merges ? {} : { note: true },
+        metadata: merges ? {} : { note: true, ...(change ? { change } : {}), ...(asks ? { chat: true } : {}) },
         createdAt: now,
       });
 
@@ -1132,7 +1144,8 @@ export class JobService {
       this.#launchPipeline(job.id, "gpt_plan");
       return this.getJob(job.id);
     }
-    if (liveQuestion) this.#queueAnswer(job.id, liveQuestion, text);
+    if (liveQuestion && change) this.#tellWorker(job.id, liveQuestion, text);
+    else if (liveQuestion) this.#queueAnswer(job.id, liveQuestion, text);
     this.#emit({ type: "job-updated", jobId: job.id });
     return this.getJob(job.id);
   }
@@ -1141,9 +1154,8 @@ export class JobService {
     const current = this.#answers.get(jobId);
     const entry = current ?? { abort: new AbortController(), promise: Promise.resolve(), waiting: 0 };
     entry.waiting += 1;
-    const delivery = this.#tellWorker(jobId, questionId, question);
     entry.promise = entry.promise
-      .then(async () => this.#answerDuringWork(jobId, questionId, question, await delivery, entry.abort.signal))
+      .then(() => this.#answerDuringWork(jobId, questionId, question, entry.abort.signal))
       .catch(() => undefined)
       .finally(() => {
         entry.waiting -= 1;
@@ -1153,14 +1165,21 @@ export class JobService {
     this.#answers.set(jobId, entry);
   }
 
-  async #tellWorker(jobId: string, questionId: string, question: string): Promise<boolean> {
+  #tellWorker(jobId: string, questionId: string, question: string): void {
+    if (this.#telling.has(questionId)) return;
+    this.#telling.add(questionId);
+    void this.#deliverToWorker(jobId, questionId, question)
+      .catch(() => undefined)
+      .finally(() => this.#telling.delete(questionId));
+  }
+
+  async #deliverToWorker(jobId: string, questionId: string, question: string): Promise<void> {
     const job = this.#requireJob(jobId);
     const executor = this.#executorFor(job.executionMode);
-    if (!executor.tellWorker || this.#work.getFlow(jobId) !== null) return false;
     const providerId = this.#stageProvider(job);
     const label = jobProviderDisplayName(providerId);
-    const delivered = await executor.tellWorker(jobId, workerNote(question)).catch(() => false);
-    if (this.#disposed || !this.db.getJobSummary(jobId)) return delivered;
+    const delivered = (await executor.tellWorker?.(jobId, workerNote(question)).catch(() => false)) ?? false;
+    if (this.#disposed || !this.db.getJobSummary(jobId)) return;
     this.db.appendTimelineEvent({
       jobId,
       kind: "agent_action",
@@ -1172,16 +1191,9 @@ export class JobService {
       createdAt: this.#now(),
     });
     this.#emit({ type: "job-updated", jobId });
-    return delivered;
   }
 
-  async #answerDuringWork(
-    jobId: string,
-    questionId: string,
-    question: string,
-    delivered: boolean,
-    jobSignal: AbortSignal,
-  ): Promise<void> {
+  async #answerDuringWork(jobId: string, questionId: string, question: string, jobSignal: AbortSignal): Promise<void> {
     if (jobSignal.aborted || this.#disposed) return;
     const detail = this.getJob(jobId);
     const { job } = detail;
@@ -1205,6 +1217,7 @@ export class JobService {
     let copy: string | null = null;
     let answer: string;
     let failed = false;
+    let suggestsChange = false;
     try {
       if (!role || !executor.answerQuestion) throw new Error("Nenhum agente deste trabalho está livre com franquia.");
       const source = this.#work.currentBranch(jobId)?.worktreePath ?? job.projectPath ?? "";
@@ -1252,19 +1265,21 @@ export class JobService {
           workerLabel: worker,
           isAnalysis,
           hasFiles,
-          delivered,
         }),
       );
-      answer = copy ? reply.replaceAll(copy, source) : reply;
+      const read = readChatAnswer(copy ? reply.replaceAll(copy, source) : reply);
+      answer = read.answer || "Entendi sua mensagem.";
+      suggestsChange = !isAnalysis && read.suggestsChange;
     } catch (error) {
       if (jobSignal.aborted || this.#disposed) return;
       failed = true;
+      suggestsChange = !isAnalysis;
       const reason = signal.aborted
         ? "a resposta demorou demais"
         : error instanceof Error
           ? error.message
           : String(error);
-      answer = `Não consegui responder agora: ${reason}\n\nO trabalho continua normalmente e sua mensagem ficou guardada. ${noteDestination(job.currentStage, isAnalysis, delivered ? jobProviderDisplayName(this.#stageProvider(job)) : null)}`;
+      answer = `Não consegui responder agora: ${reason}\n\nO trabalho continua normalmente.${isAnalysis ? "" : " Se era uma alteração, use o botão abaixo para mandar a quem está trabalhando."}`;
     } finally {
       if (copy) await discardSnapshot(this.#worktreeRoot, copy).catch(() => undefined);
     }
@@ -1276,7 +1291,7 @@ export class JobService {
       stage: job.currentStage,
       title: failed ? "Mensagem sem resposta" : `${providerLabel} respondeu sem parar o trabalho`,
       body: answer,
-      metadata: { liveAnswer: true, questionId, failed, providerId, providerLabel },
+      metadata: { liveAnswer: true, questionId, failed, suggestsChange, providerId, providerLabel },
       createdAt: this.#now(),
     });
   }

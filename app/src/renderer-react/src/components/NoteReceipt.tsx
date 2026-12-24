@@ -13,7 +13,7 @@ export function NoteReceipt({ timeline, index }: { timeline: readonly JobTimelin
         {live.title}. Para entregar agora, clique em Pausar com segurança e depois em Retomar de onde parou.
       </p>
     );
-  if (live) return <Receipt icon={CheckCheck} text={`${live.title} às ${formatShortTime(live.createdAt)}.`} />;
+  if (live) return <Receipt icon={CheckCheck} text={`${live.title} em ${formatShortTime(live.createdAt)}.`} />;
   const receipt = timeline[index + 1];
   if (!timeline[index]?.metadata.note || !receipt?.title.endsWith("registrou sua observação")) return null;
   const delivered = timeline.slice(index + 2).find((event) => event.kind === "stage_started");

@@ -491,6 +491,8 @@ export interface SendJobMessageInput {
   text: string;
   attachments?: JobMessageAttachment[] | undefined;
   newBranch?: boolean;
+  change?: boolean;
+  forwardOf?: string;
 }
 
 export const JOB_ATTACHMENT_LIMITS = { files: 20, bytesPerFile: 60 * 1024 * 1024 } as const;
@@ -936,6 +938,8 @@ export function parseSendJobMessageInput(value: unknown): SendJobMessageInput {
     text,
     ...(attachments.length > 0 ? { attachments } : {}),
     ...(record.newBranch === true ? { newBranch: true } : {}),
+    ...(record.change === true ? { change: true } : {}),
+    ...(record.forwardOf === undefined ? {} : { forwardOf: requireNonEmptyString(record.forwardOf, "forwardOf") }),
   };
 }
 

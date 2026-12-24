@@ -18,20 +18,24 @@ export function workerNote(question: string): string {
   return [
     "O usuário mandou esta mensagem agora, durante o seu trabalho:",
     question,
-    "Pedido ou observação passa a valer já e tem prioridade sobre o plano e sobre mensagens anteriores onde houver diferença. Ajuste a lista de tarefas e continue. Se ela cancelar algo que você já começou, desfaça só essa parte, sem perder o resto.",
+    "É uma solicitação de alteração: passa a valer já e tem prioridade sobre o plano e sobre mensagens anteriores onde houver diferença. Ajuste a lista de tarefas e continue. Se ela cancelar algo que você já começou, desfaça só essa parte, sem perder o resto.",
     "Se o seu papel agora for planejar, revisar ou avaliar, não altere arquivos: leve a mensagem em conta na sua entrega.",
-    "Se for só uma pergunta, não responda: outro agente já responde ao usuário. Não encerre o trabalho por causa desta mensagem.",
+    "Não encerre o trabalho por causa desta mensagem.",
   ].join("\n\n");
 }
 
-export function noteDestination(stage: JobStageId | null, isAnalysis: boolean, deliveredTo: string | null): string {
-  if (isAnalysis) return "Ela fica no histórico e não muda esta análise.";
-  if (deliveredTo) return `${deliveredTo} já recebeu e leva em conta agora, sem parar o trabalho.`;
-  if (stage === "gpt_plan") return "Ela vai para quem implementar, depois que você aprovar o plano.";
-  if (stage === "claude_implement")
-    return "Ela vai para quem revisa e avalia, que pode mandar corrigir. Quem está implementando agora ainda não recebeu: para entregar já, clique em Pausar com segurança e depois em Retomar.";
-  if (stage === "antigravity_review") return "Ela vai para quem avalia a revisão, que pode mandar corrigir.";
-  return "Os agentes já estão no fim. Para virar mudança, use Solicitar ajustes na hora de aprovar.";
+export function readChatAnswer(reply: string): { answer: string; suggestsChange: boolean } {
+  const marker = /^[^\p{L}\n]*PEDIDO:[^\p{L}\n]*(SIM|NÃO|NAO)[^\p{L}\n]*$/gimu;
+  const decision = [...reply.matchAll(marker)].at(-1)?.[1]?.toUpperCase();
+  return { answer: reply.replace(marker, "").trim(), suggestsChange: decision === "SIM" };
+}
+
+export function suggestedChange(timeline: readonly JobTimelineEvent[]): JobTimelineEvent | null {
+  const answer = timeline.findLast((event) => event.metadata.liveAnswer === true);
+  if (answer?.metadata.suggestsChange !== true) return null;
+  const { questionId } = answer.metadata;
+  if (timeline.some((event) => event.metadata.receiptFor === questionId)) return null;
+  return timeline.find((event) => event.id === questionId) ?? null;
 }
 
 function currentRequest(timeline: readonly JobTimelineEvent[]): readonly JobTimelineEvent[] {
@@ -53,7 +57,13 @@ function shortened(text: string, limit: number): string {
 
 export function userNotes(timeline: readonly JobTimelineEvent[]): string | null {
   const events = currentRequest(timeline);
-  const notes = events.filter((event) => event.kind === "user_message" && event.metadata.note === true);
+  const forwarded = new Set(events.map((event) => event.metadata.receiptFor));
+  const notes = events.filter(
+    (event) =>
+      event.kind === "user_message" &&
+      event.metadata.note === true &&
+      (event.metadata.chat !== true || forwarded.has(event.id)),
+  );
   if (notes.length === 0) return null;
   const answers = answersByQuestion(events);
   return [
@@ -87,7 +97,6 @@ export function sideAnswerPrompt(input: {
   workerLabel: string;
   isAnalysis: boolean;
   hasFiles: boolean;
-  delivered: boolean;
 }): string {
   const { detail, question, questionId, workerLabel } = input;
   const { job } = detail;
@@ -100,7 +109,7 @@ export function sideAnswerPrompt(input: {
   const plan = detail.stageRuns.findLast((run) => run.stage === "gpt_plan" && run.status === "completed");
   const stage = job.currentStage ? STAGE_WORK[job.currentStage] : "trabalho";
   return [
-    `O usuário mandou uma mensagem enquanto outro agente trabalha em "${job.title}". Quem trabalha é ${workerLabel}, na parte de ${stage}. Você não é ele: responda ao usuário no lugar dele, sem parar o trabalho.`,
+    `O usuário mandou uma mensagem enquanto outro agente trabalha em "${job.title}". Quem trabalha é ${workerLabel}, na parte de ${stage}. Você não é ele: você cuida do chat, e só você recebeu esta mensagem.`,
     input.hasFiles
       ? "A pasta que você recebeu é uma cópia do projeto, tirada agora. Só leia. Não altere arquivos, não rode testes, não instale nada e não abra programas nem janelas."
       : "Não foi possível copiar a pasta do projeto agora. Responda só com as informações abaixo e diga o que não deu para conferir.",
@@ -113,7 +122,13 @@ export function sideAnswerPrompt(input: {
       "Como responder:",
       "- Em português do Brasil, simples e curto, começando pela resposta. Consulte só os arquivos necessários.",
       `- Fale de ${workerLabel} na terceira pessoa. Separe o que você viu do que é suposição e diga quando não souber.`,
-      `- Se a mensagem pedir mudança, não prometa que já foi feita. Diga exatamente o destino dela: ${noteDestination(job.currentStage, input.isAnalysis, input.delivered ? workerLabel : null)}`,
+      ...(input.isAnalysis
+        ? ["- Se a mensagem pedir mudança, não prometa nada e diga: Ela fica no histórico e não muda esta análise."]
+        : [
+            `- Pergunta, dúvida ou conversa: responda você mesmo e termine com a linha "PEDIDO: NÃO".`,
+            `- Se a mensagem parecer um pedido de mudança no trabalho: diga em uma frase o que entendeu, pergunte se é uma solicitação de alteração e avise que o botão logo abaixo manda para ${workerLabel}. Não diga que já mandou nem que já foi feito. Termine com a linha "PEDIDO: SIM".`,
+            "- A linha PEDIDO é obrigatória, sozinha, no fim. Ela não aparece para o usuário.",
+          ]),
     ].join("\n"),
   ]
     .filter(Boolean)

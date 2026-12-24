@@ -200,6 +200,7 @@ export type PhoneWorkAction =
   | { type: PhoneJobAction; jobId: string }
   | { type: "effort"; jobId: string; role: string; effort: string }
   | { type: "write"; jobId: string; mode: PhoneWriteMode; seen: string | null; text: string }
+  | { type: "forward"; jobId: string; seen: string }
   | { type: "approve"; jobId: string; seen: string; publish: boolean };
 
 export function readPhoneAction(value: unknown): PhoneAction | null {
@@ -230,6 +231,7 @@ export function readPhoneAction(value: unknown): PhoneAction | null {
     const { role, effort } = value;
     return isShortText(role) && isShortText(effort) ? { type: "effort", jobId, role, effort } : null;
   }
+  if (value.type === "forward") return isShortText(seen) ? { type: "forward", jobId, seen } : null;
   if (value.type === "approve")
     return isShortText(seen) && typeof publish === "boolean" ? { type: "approve", jobId, seen, publish } : null;
   if (value.type !== "write" || !isString(text) || !text.trim() || text.length > PHONE_TEXT_LIMIT) return null;
@@ -270,7 +272,7 @@ export function readPhoneRequest(value: DynamicRecord): PhoneRequest | null {
   return null;
 }
 
-const WRITE_MODES = ["plan", "adjust", "question", "request", "note"] as const;
+const WRITE_MODES = ["plan", "adjust", "question", "change", "request", "note"] as const;
 
 export type PhoneWriteMode = (typeof WRITE_MODES)[number];
 
@@ -285,6 +287,8 @@ export const PHONE_FORCE_RESUME = "Continuar mesmo assim";
 export interface PhoneJobControls {
   approval: PhoneApproval | null;
   write: PhoneWriteMode | null;
+  change: boolean;
+  forward: { id: string; label: string } | null;
   pause: "ready" | "asked" | null;
   resume: string | null;
   nextStage: string | null;

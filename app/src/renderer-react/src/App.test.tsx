@@ -505,7 +505,7 @@ describe("TunaBot UI — projetos, configuração dos agentes, bloqueio de indis
       const [entry] = await screen.findAllByText("Pergunta");
       if (!entry) throw new Error("Trabalho não encontrado");
       fireEvent.click(entry);
-      const box = await screen.findByPlaceholderText("Pergunte algo ou mande uma observação, sem parar o trabalho...");
+      const box = await screen.findByPlaceholderText("Pergunte algo, sem parar o trabalho...");
       fireEvent.change(box, { target: { value: "Posso fechar as janelas?" } });
       fireEvent.click(screen.getByRole("button", { name: "Enviar mensagem" }));
       expect(await screen.findByText("Respondendo sua mensagem. O trabalho continua.")).toBeInTheDocument();
@@ -516,6 +516,14 @@ describe("TunaBot UI — projetos, configuração dos agentes, bloqueio de indis
       await waitFor(() => expect(screen.queryByText("Respondendo sua mensagem. O trabalho continua.")).toBeNull());
       expect(screen.getByText(/está trabalhando em implementação/u)).toBeInTheDocument();
       expect(service.getJob(jobId).job).toMatchObject({ status: "running", currentStage: "claude_implement" });
+      fireEvent.click(screen.getByRole("button", { name: "Solicitar alteração" }));
+      fireEvent.change(await screen.findByPlaceholderText("Descreva a alteração para Claude..."), {
+        target: { value: "Use azul." },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Enviar mensagem" }));
+      expect(await screen.findByText(/Claude recebeu sua mensagem em/u)).toBeInTheDocument();
+      expect(service.getJob(jobId).answeringMessages).toBe(0);
+      expect(await screen.findByPlaceholderText("Pergunte algo, sem parar o trabalho...")).toBeInTheDocument();
     } finally {
       finishWork();
       finishAnswer();

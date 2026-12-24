@@ -767,7 +767,7 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
                       jobId: activeJob.job.id,
                       text,
                       ...(attachments ? { attachments } : {}),
-                      ...(options?.newBranch ? { newBranch: true } : {}),
+                      ...options,
                     }),
                   (detail) => {
                     onSent();

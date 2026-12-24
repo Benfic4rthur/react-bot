@@ -727,6 +727,8 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
     let finishWork = () => {};
     let workAborted = false;
     let answerFails = false;
+    let workerListens = true;
+    let decision = "PEDIDO: NÃO";
     const liveExecutor = new OpenBotLiveStageExecutor({
       getProviderStatuses: () =>
         (["codex", "claude", "antigravity"] as const).map((id) => ({
@@ -739,7 +741,7 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       hasQuota: (providerId) => providerId !== "codex",
       tellWorker: async (_jobId, text) => {
         told.push(text);
-        return !answerFails;
+        return workerListens;
       },
       runIsolatedProviderTurn: async ({
         role,
@@ -757,7 +759,7 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
           expect(protectedWorkspace).toBe(true);
           expect(existsSync(join(projectPath, "src", "glint-app.ts"))).toBe(true);
           expect(existsSync(join(projectPath, "dist"))).toBe(false);
-          return { agentId: "resposta", replyText: `Era o teste em ${join(projectPath, "src")}.` };
+          return { agentId: "resposta", replyText: `Era o teste em ${join(projectPath, "src")}.\n\n${decision}` };
         }
         if (role === "plan") return { agentId: role, replyText: "Plano pronto." };
         prompts[role]?.push(prompt);
@@ -801,22 +803,40 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       expect(workAborted).toBe(false);
       expect(answers(jobId)[0]).toMatchObject({ actor: "antigravity", kind: "agent_message" });
       expect(answers(jobId)[0]?.body).toBe(`Era o teste em ${join(env.glintFolder, "src")}.`);
-      expect(told[0]).toContain("Por que abriu um monte de janela?");
-      expect(during.timeline.find((event) => event.metadata.receiptFor)).toMatchObject({
-        title: "Claude recebeu sua mensagem",
-        metadata: { delivered: true },
-      });
-      expect(prompts.answer?.[0]).toContain("já recebeu e leva em conta agora");
+      expect(told).toHaveLength(0);
+      expect(during.timeline.some((event) => event.metadata.receiptFor)).toBe(false);
       expect(prompts.answer?.[0]).toContain("Testar janelas");
       expect(prompts.answer?.[0]).toContain("não abra programas nem janelas");
       expect(prompts.answer?.[0]).not.toContain("crie sua lista de tarefas");
       expect(existsSync(answerFolders[0] ?? "")).toBe(false);
 
-      answerFails = true;
-      service.sendMessage({ jobId, text: "Use azul nos botões." });
+      const receipts = () => service.getJob(jobId).timeline.filter((event) => event.metadata.receiptFor);
+      decision = "**PEDIDO: SIM**";
+      const title = service.sendMessage({ jobId, text: "Troque o título." }).timeline.at(-1)?.id ?? "";
       await expect.poll(() => answers(jobId).length).toBe(2);
-      expect(answers(jobId)[1]?.metadata.failed).toBe(true);
-      expect(answers(jobId)[1]?.body).toContain("Sem resposta do provedor.");
+      expect(told).toHaveLength(0);
+      expect(answers(jobId)[1]?.body).not.toContain("PEDIDO");
+      expect(answers(jobId)[1]?.metadata.suggestsChange).toBe(true);
+      service.sendMessage({ jobId, text: "", forwardOf: title });
+      service.sendMessage({ jobId, text: "", forwardOf: title });
+      await expect.poll(() => receipts().length).toBe(1);
+      expect(told).toHaveLength(1);
+      expect(told[0]).toContain("Troque o título.");
+      expect(receipts()[0]).toMatchObject({ title: "Claude recebeu sua mensagem", metadata: { delivered: true } });
+
+      workerListens = false;
+      service.sendMessage({ jobId, text: "Use azul nos botões.", change: true });
+      await expect.poll(() => receipts().length).toBe(2);
+      expect(told[1]).toContain("Use azul nos botões.");
+      expect(receipts()[1]?.metadata.delivered).toBe(false);
+      expect(answers(jobId)).toHaveLength(2);
+
+      answerFails = true;
+      service.sendMessage({ jobId, text: "Já terminou?" });
+      await expect.poll(() => answers(jobId).length).toBe(3);
+      expect(answers(jobId)[2]?.metadata).toMatchObject({ failed: true, suggestsChange: true });
+      expect(answers(jobId)[2]?.body).toContain("Sem resposta do provedor.");
+      expect(told).toHaveLength(2);
       await expect.poll(() => service.getJob(jobId).answeringMessages).toBe(0);
       expect(service.getJob(jobId).job.status).toBe("running");
 
@@ -827,7 +847,8 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       expect(prompts.implement?.[0]).not.toContain("Use azul nos botões.");
       for (const prompt of [prompts.review?.[0], prompts.evaluate?.[0]]) {
         expect(prompt).toContain("Use azul nos botões.");
-        expect(prompt).toContain("Resposta já dada: Era o teste");
+        expect(prompt).toContain("Troque o título.");
+        expect(prompt).not.toContain("Por que abriu um monte de janela?");
       }
       const late = service.sendMessage({ jobId, text: "Tudo certo." });
       expect(late.timeline.at(-1)?.body).toContain("Solicitar ajustes");

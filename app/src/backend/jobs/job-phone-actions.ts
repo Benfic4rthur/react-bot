@@ -19,6 +19,7 @@ import {
 } from "@openbot/contracts/phone-link";
 import { findAppRelease } from "./job-app-release";
 import type { JobService } from "./job-service";
+import { suggestedChange } from "./job-side-answer";
 
 const CHANGED = "Isto mudou depois que você abriu. Confira de novo antes de confirmar.";
 
@@ -41,9 +42,13 @@ export function phoneControls(detail: JobDetail): PhoneJobControls {
     roadmap?.current != null &&
     roadmap.activeJobId === null &&
     (job.jobKind !== "task" || roadmap.lastJobId === job.id);
+  const canChange = job.status === "running" && !work?.flow && job.jobKind !== "onboarding";
+  const suggested = canChange ? suggestedChange(detail.timeline) : null;
   return {
     approval: approval(detail),
     write: writeMode(detail),
+    change: canChange,
+    forward: suggested && { id: suggested.id, label: "Mandar alteração" },
     pause: job.status === "running" ? (detail.safePauseRequested ? "asked" : "ready") : null,
     resume: stopped ? resumeLabel(detail) : null,
     nextStage: canContinue ? `Continuar para a etapa ${(roadmap.current ?? 0) + 1}` : null,
@@ -182,9 +187,17 @@ export async function runPhoneAction(jobs: JobService, action: PhoneWorkAction):
       return;
     }
     case "write":
-      if (controls.write !== action.mode || (controls.approval?.id ?? null) !== action.seen) throw new Error(CHANGED);
+      if (
+        (action.mode === "change" ? !controls.change : controls.write !== action.mode) ||
+        (controls.approval?.id ?? null) !== action.seen
+      )
+        throw new Error(CHANGED);
       if (action.mode === "adjust") jobs.decideApproval({ jobId, approved: false, note: action.text });
-      else jobs.sendMessage({ jobId, text: action.text });
+      else jobs.sendMessage({ jobId, text: action.text, change: action.mode === "change" });
+      return;
+    case "forward":
+      if (controls.forward?.id !== action.seen) throw new Error(CHANGED);
+      jobs.sendMessage({ jobId, text: "", forwardOf: action.seen });
       return;
     case "effort": {
       const role = JOB_WORKFLOW_ROLES.find((entry) => entry === action.role);

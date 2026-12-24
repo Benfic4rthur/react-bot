@@ -6,7 +6,7 @@ import {
   type PhoneJobView,
   type PhoneWriteMode,
 } from "@openbot/contracts/phone-link";
-import { CircleCheck, type LucideIcon, MessageCircle, Pause, Play, Upload } from "lucide-react";
+import { CircleCheck, type LucideIcon, MessageCircle, Pause, PencilLine, Play, Send, Upload } from "lucide-react";
 import { useCallback, useState } from "react";
 import type { LinkView, PhoneLink } from "./link";
 import { CommandsOff, Compose, Confirm, type SheetTools, useSend } from "./Menus";
@@ -30,9 +30,16 @@ const WRITING: Record<PhoneWriteMode, { short: string; title: string; label: str
   question: {
     short: "Perguntar",
     title: "Perguntar",
-    label: "Pergunta ou observação",
-    hint: "O trabalho continua enquanto outro agente responde aqui.",
+    label: "Sua pergunta",
+    hint: "Outro agente responde. Quem está trabalhando não recebe.",
     sent: "Mensagem enviada. A resposta aparece na conversa.",
+  },
+  change: {
+    short: "Alterar",
+    title: "Solicitar alteração",
+    label: "O que precisa mudar?",
+    hint: "Vai direto para quem está trabalhando, sem pausar.",
+    sent: "Alteração enviada.",
   },
   request: {
     short: "Novo pedido",
@@ -69,7 +76,7 @@ export function JobBar({
   job: PhoneJobView;
   onDone: (text: string) => void;
 }) {
-  const [sheet, setSheet] = useState<"write" | "approve" | "force" | "off" | null>(null);
+  const [sheet, setSheet] = useState<"write" | "change" | "approve" | "force" | "off" | null>(null);
   const close = useCallback(() => setSheet(null), []);
   const tools: SheetTools = {
     link,
@@ -84,6 +91,7 @@ export function JobBar({
   const { controls } = job;
   if (!controls) return null;
   const { approval, write } = controls;
+  const writing = sheet === "change" ? "change" : sheet === "write" ? write : null;
   const move = (type: PhoneJobAction, label: string, icon: LucideIcon, main: boolean) => ({
     label,
     icon,
@@ -108,6 +116,15 @@ export function JobBar({
       controls.resume !== PHONE_FORCE_RESUME &&
       move("resume", controls.resume.replace(" trabalho", ""), Play, true),
     controls.sendAgain && move("send-again", "Enviar de novo", Upload, true),
+    controls.forward && {
+      label: controls.forward.label,
+      icon: Send,
+      main: true,
+      onClick: () =>
+        view.commands && controls.forward
+          ? send({ type: "forward", jobId: job.id, seen: controls.forward.id }, "Alteração enviada.")
+          : setSheet("off"),
+    },
     controls.pause === "ready" && move("pause", "Pausar", Pause, false),
     controls.pause === "asked" && move("keep-going", "Não pausar", Play, false),
     write && {
@@ -115,6 +132,12 @@ export function JobBar({
       icon: MessageCircle,
       main: false,
       onClick: () => setSheet(view.commands ? "write" : "off"),
+    },
+    controls.change && {
+      label: "Alterar",
+      icon: PencilLine,
+      main: false,
+      onClick: () => setSheet(view.commands ? "change" : "off"),
     },
   ].filter((button) => typeof button === "object" && button !== null);
   if (buttons.length === 0) return null;
@@ -157,19 +180,22 @@ export function JobBar({
           />
         </Sheet>
       )}
-      {sheet === "write" && write && (
+      {writing && (
         <Compose
-          title={WRITING[write].title}
+          title={WRITING[writing].title}
           send="Enviar"
           limit={PHONE_TEXT_LIMIT}
           rows={8}
-          label={WRITING[write].label}
-          hint={WRITING[write].hint}
+          label={WRITING[writing].label}
+          hint={WRITING[writing].hint}
           disabled={disabled}
           status={status}
           onClose={close}
           onSend={(text) =>
-            send({ type: "write", jobId: job.id, mode: write, seen: approval?.id ?? null, text }, WRITING[write].sent)
+            send(
+              { type: "write", jobId: job.id, mode: writing, seen: approval?.id ?? null, text },
+              WRITING[writing].sent,
+            )
           }
         />
       )}

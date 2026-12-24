@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.111.7] - 2026-12-24
+
+### Changed
+
+- **Botão Solicitar alteração:** com ele ligado, o que você escreve vai direto para quem está trabalhando, sem pausar. No chat normal, outro agente responde sem interromper ninguém. Se a pergunta parecer uma alteração, ele confirma com você e mostra um botão para mandar. Funciona também no celular.
+
 ## [0.111.6] - 2026-12-24
 
 ### Fixed

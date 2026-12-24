@@ -17,7 +17,12 @@ import type {
   LaunchJobDeliverableResult,
   TunaBotUpdateState,
 } from "@openbot/contracts/ipc-jobs";
-import { type OpenJobLinkResult, splitJobMessageAttachments, workingRole } from "@openbot/contracts/ipc-jobs";
+import {
+  jobProviderDisplayName,
+  type OpenJobLinkResult,
+  splitJobMessageAttachments,
+  workingRole,
+} from "@openbot/contracts/ipc-jobs";
 import {
   actorForStage,
   conversationText,
@@ -47,6 +52,7 @@ import {
   Paperclip,
   PauseCircle,
   Pencil,
+  PencilLine,
   Play,
   RotateCcw,
   ShieldCheck,
@@ -116,7 +122,7 @@ interface JobWorkspacePageProps {
     text: string,
     onSent: () => void,
     attachments?: JobMessageAttachment[],
-    options?: { newBranch?: boolean },
+    options?: { newBranch?: boolean; change?: boolean; forwardOf?: string },
   ) => void;
   onWorkAction?: JobWorkRunner;
   onChangeRoles: (roleAssignments: JobRoleAssignments) => void;
@@ -327,6 +333,7 @@ export function JobWorkspacePage({
   const pendingSendAfterDictation = useRef(false);
   const dictationSendMode = useDictationSendMode();
   const composerForm = useRef<HTMLFormElement>(null);
+  const [changeModeFor, setChangeModeFor] = useState<string | null>(null);
   const [autoSendNonce, setAutoSendNonce] = useState(0);
   const dictation = useDictation((text) => setComposerText(dictationBase.current + text), {
     silenceSeconds: dictationSendMode === "silence" ? DICTATION_SILENCE_SECONDS : null,
@@ -739,6 +746,9 @@ export function JobWorkspacePage({
     void attachmentDraft.addFiles(filesFromClipboard(event.dataTransfer));
   }
 
+  const canChangeNow = job.status === "running" && !detail.work?.flow;
+  const changeMode = canChangeNow && changeModeFor === job.id;
+
   function handleSend(event: React.FormEvent) {
     event.preventDefault();
     if (dictation.phase === "recording") {
@@ -760,10 +770,20 @@ export function JobWorkspacePage({
       trimmed,
       clearInput,
       attachments.length > 0 ? attachments.map(({ name, dataBase64 }) => ({ name, dataBase64 })) : undefined,
-      offerNewBranch && nextInNewBranch ? { newBranch: true } : undefined,
+      offerNewBranch && nextInNewBranch ? { newBranch: true } : changeMode ? { change: true } : undefined,
     );
+    setChangeModeFor(null);
     setNextInNewBranch(false);
   }
+
+  const workerId = job.roleAssignments[workingRole(job) ?? "implement"];
+  const cannotSend =
+    busy ||
+    publishing ||
+    dictation.phase === "preparing" ||
+    dictation.phase === "finishing" ||
+    attachmentDraft.reading.length > 0 ||
+    (dictation.phase !== "recording" && composerText.trim().length === 0 && attachmentDraft.attachments.length === 0);
 
   const inputTools = (
     <>
@@ -1489,7 +1509,9 @@ export function JobWorkspacePage({
                           return (
                             <div key={event.id} className="flex items-start justify-end gap-3">
                               <div className="flex max-w-[85%] flex-col items-end">
-                                <p className="mb-1 text-xs font-medium text-zinc-400">Você</p>
+                                <p className="mb-1 text-xs font-medium text-zinc-400">
+                                  {event.metadata.change ? "Você · Solicitação de alteração" : "Você"}
+                                </p>
                                 <SentAttachmentList
                                   paths={splitJobMessageAttachments(message).attachmentPaths}
                                   preview={filePreviewApi}
@@ -1538,6 +1560,23 @@ export function JobWorkspacePage({
                                 activeBlock={reader.key === event.id ? reader.block : null}
                                 onOpenLink={openLink}
                               />
+                              {canChangeNow &&
+                                event.metadata.suggestsChange === true &&
+                                !timeline.some((entry) => entry.metadata.receiptFor === event.metadata.questionId) && (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      onSendMessage("Solicitação de alteração", () => undefined, undefined, {
+                                        forwardOf: String(event.metadata.questionId),
+                                      })
+                                    }
+                                    className="mt-2 inline-flex h-9 items-center gap-1.5 rounded-xl bg-teal-300 px-3 text-xs font-semibold text-zinc-950 hover:bg-teal-200 disabled:opacity-50"
+                                  >
+                                    <PencilLine className="h-3.5 w-3.5" />
+                                    Sim, mandar para {jobProviderDisplayName(workerId)}
+                                  </button>
+                                )}
                               <ReplyActions
                                 messageKey={event.id}
                                 text={message}
@@ -2035,9 +2074,25 @@ export function JobWorkspacePage({
                       event.preventDefault();
                     }}
                     onDrop={acceptDroppedFiles}
-                    className="mx-auto flex max-w-3xl flex-col rounded-2xl border border-white/20 bg-[#1c1e22] p-3 shadow-sm focus-within:border-teal-400/70"
+                    className={`mx-auto flex max-w-3xl flex-col rounded-2xl border bg-[#1c1e22] p-3 shadow-sm ${changeMode ? "border-teal-300" : "border-white/20 focus-within:border-teal-400/70"}`}
                   >
                     {inputAttachments}
+                    {canChangeNow && (
+                      <button
+                        type="button"
+                        aria-pressed={changeMode}
+                        onClick={() => {
+                          setChangeModeFor(changeMode ? null : job.id);
+                          composerTextareaRef.current?.focus();
+                        }}
+                        title={`O que você escrever vai direto para ${jobProviderDisplayName(workerId)}, sem pausar`}
+                        className={`mb-2 inline-flex h-8 items-center gap-1.5 self-start rounded-lg border px-2.5 text-xs font-medium transition ${changeMode ? "border-teal-300 bg-teal-300 text-zinc-950 hover:bg-teal-200" : "border-white/[0.12] text-zinc-200 hover:bg-white/[0.06]"}`}
+                      >
+                        <PencilLine className="h-3.5 w-3.5" />
+                        Solicitar alteração
+                        {changeMode && <X className="h-3.5 w-3.5" aria-label="Voltar ao chat" />}
+                      </button>
+                    )}
                     <div className="flex items-end gap-2">
                       <textarea
                         ref={composerTextareaRef}
@@ -2061,7 +2116,9 @@ export function JobWorkspacePage({
                                 ? "Converse com o Orquestrador, tire uma dúvida ou peça uma alteração..."
                                 : "Pedir mais alguma coisa neste trabalho..."
                               : job.status === "running"
-                                ? "Pergunte algo ou mande uma observação, sem parar o trabalho..."
+                                ? changeMode
+                                  ? `Descreva a alteração para ${jobProviderDisplayName(workerId)}...`
+                                  : "Pergunte algo, sem parar o trabalho..."
                                 : "Registrar uma observação no histórico..."
                         }
                         className="max-h-60 min-h-12 min-w-0 flex-1 resize-y overflow-y-auto bg-transparent px-1 text-sm leading-6 text-zinc-100 placeholder:text-zinc-400 focus:outline-none"
@@ -2069,16 +2126,7 @@ export function JobWorkspacePage({
                       {inputTools}
                       <button
                         type="submit"
-                        disabled={
-                          busy ||
-                          publishing ||
-                          dictation.phase === "preparing" ||
-                          dictation.phase === "finishing" ||
-                          attachmentDraft.reading.length > 0 ||
-                          (dictation.phase !== "recording" &&
-                            composerText.trim().length === 0 &&
-                            attachmentDraft.attachments.length === 0)
-                        }
+                        disabled={cannotSend}
                         aria-label="Enviar mensagem"
                         className="flex h-9 shrink-0 items-center gap-1 rounded-xl bg-teal-300 px-3 text-xs font-semibold text-zinc-950 hover:bg-teal-200 disabled:bg-white/10 disabled:text-zinc-400"
                       >
@@ -2089,7 +2137,9 @@ export function JobWorkspacePage({
                             : isFinished
                               ? "Enviar pedido"
                               : job.status === "running"
-                                ? "Enviar"
+                                ? changeMode
+                                  ? "Enviar alteração"
+                                  : "Enviar"
                                 : "Registrar nota"}
                         {dictation.phase === "finishing" ? (
                           <Loader2 className="h-4 w-4 animate-spin" />
@@ -2116,7 +2166,9 @@ export function JobWorkspacePage({
                             : isAwaitingApproval
                               ? "Para mudar o resultado, descreva o ajuste acima e clique em Solicitar ajustes."
                               : job.status === "running"
-                                ? "Outro agente responde aqui e o trabalho continua. A resposta usa um pouco da franquia dele."
+                                ? changeMode
+                                  ? `Vai direto para ${jobProviderDisplayName(workerId)}, que está trabalhando, sem pausar.`
+                                  : "Outro agente responde aqui e o trabalho continua. A resposta usa um pouco da franquia dele."
                                 : "Os agentes recebem esta nota quando você retomar o trabalho."}
                   </p>
                 )}
