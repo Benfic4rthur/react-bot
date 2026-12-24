@@ -6,8 +6,11 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.111.2] - 2026-12-23
+
 ### Fixed
 
+- **Privado ou público certo:** o registro da publicação confere no GitHub se o repositório é privado ou público naquele momento, em vez de usar a informação antiga.
 - **Painel do celular sempre atual:** o painel percebe quando saiu uma versão nova dele e se atualiza sozinho quando você volta para ele, sem apagar o que estiver escrevendo.
 
 ## [0.111.1] - 2026-12-23

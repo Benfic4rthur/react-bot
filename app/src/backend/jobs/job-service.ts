@@ -2173,6 +2173,16 @@ export class JobService {
     this.#activeRuns.set(jobId, { abort, promise });
   }
 
+  async #currentVisibility(job: JobSummary, repoFullName: string, known: boolean | null): Promise<boolean | null> {
+    const details = await repoDetails(this.#github, repoFullName).catch(() => null);
+    if (!details || details.private === known) return known;
+    const now = this.#now();
+    this.db.updateJob(job.id, { githubRepoPrivate: details.private, updatedAt: now });
+    if (job.projectId && this.db.getProjectById(job.projectId)?.githubRepoFullName === repoFullName)
+      this.db.setProjectGitHubRepo(job.projectId, repoFullName, details.private, now);
+    return details.private;
+  }
+
   async #runGitHubPublish(
     jobId: string,
     repoFullName: string,
@@ -2205,6 +2215,10 @@ export class JobService {
         throw new Error("Publicação sem autorização válida para este projeto.");
       if (policy) await this.#checkDestination(job.projectPath, policy);
       const { projectName, projectPath } = job;
+      const visibility =
+        job.executionMode === "openbot_live"
+          ? await this.#currentVisibility(job, repoFullName, repoPrivate)
+          : repoPrivate;
       const stageRules = isStage
         ? "Este projeto é feito em etapas e a próxima começa logo depois deste envio, na mesma pasta. Faça o commit de tudo que é do projeto na branch atual e envie essa mesma branch: não crie outra branch nem Pull Request. O que não for do projeto deve entrar no .gitignore. O TunaBot confere no GitHub se o commit chegou."
         : null;
@@ -2240,7 +2254,7 @@ export class JobService {
         },
         signal,
         repoFullName,
-        repoPrivate,
+        repoPrivate: visibility,
         publishRules: [stageRules, release ? appReleaseRules(release) : null].filter(Boolean).join(" ") || null,
       } satisfies Omit<GitHubPublishStageContext, "approvalNote" | "sessionMap">;
       const send = async (note: string | null) => {
