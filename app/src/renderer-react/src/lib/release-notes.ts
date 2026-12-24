@@ -6,6 +6,11 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.111.9",
+    date: "24/12/2026",
+    items: ["Ao reabrir e retomar, a tela mostra a lista de tarefas atual do agente, sem os itens cancelados."],
+  },
+  {
     version: "0.111.8",
     date: "24/12/2026",
     items: [

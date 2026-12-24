@@ -35,7 +35,7 @@ export function planFromNotification(params: unknown): ConversationPlan | null {
   });
 }
 
-function planStepStatus(value: unknown): ConversationPlanStepStatus {
+export function planStepStatus(value: unknown): ConversationPlanStepStatus {
   if (value === "completed") return "completed";
   if (value === "inProgress" || value === "in_progress") return "inProgress";
   return "pending";

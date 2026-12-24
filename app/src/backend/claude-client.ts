@@ -45,6 +45,7 @@ import { classifyFailure } from "@openbot/telemetry";
 import { Deferred, Effect, Exit, Fiber, Option, Schema, Scope, Semaphore } from "effect";
 import { z } from "zod";
 import { advertisedZodShape } from "./agent/advertised-json-schema";
+import { restoreClaudePlan } from "./agent/claude-task-store";
 import { isTurnContextBlock } from "./agent/developer-instructions";
 import { fileChangeTarget } from "./agent/file-change-targets";
 import { USER_LANGUAGE_LINE } from "./agent/openbot-personality";
@@ -3531,7 +3532,13 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
         const name = claudeBridgedToolName(toolCall.name, toolCall.input);
         turn.toolCalls.set(toolCall.id, { name, input: completedToolInput(toolCall.input) });
         this.#emitToolCall(runtime, toolCall.id, name, false, toolCall.input);
-        const plan = foldClaudePlanCall(runtime.plan, toolCall);
+        let plan = foldClaudePlanCall(runtime.plan, toolCall);
+        if (plan === UNTRACKED_CLAUDE_PLAN) {
+          const folder = runtime.queryOptions.env?.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude");
+          restoreClaudePlan(runtime.plan, folder, runtime.id);
+          plan = foldClaudePlanCall(runtime.plan, toolCall);
+          if (plan === UNTRACKED_CLAUDE_PLAN && runtime.plan.steps.size > 0) plan = [...runtime.plan.steps.values()];
+        }
         if (plan === UNTRACKED_CLAUDE_PLAN) this.#emitUntrackedPlan(runtime);
         else if (plan) this.#emitPlan(runtime, plan);
         this.#emitSubagents(

@@ -12,8 +12,14 @@ export function continueTaskList(resumed: ResumedTaskList, live: readonly JobLiv
   const liveKeys = new Set(live.map(taskKey));
   if (resumed.tasks.every((task) => liveKeys.has(taskKey(task))))
     return live.map((task) => (finishedKeys.has(taskKey(task)) ? { ...task, status: "completed" } : task));
+  const savedKeys = new Set(resumed.tasks.map(taskKey));
   resumed.regrouped ??= new Set(
-    finished.length > 0 ? live.filter((task) => task.status === "completed").map(taskKey) : [],
+    finished.length > 0
+      ? live
+          .filter((task) => task.status === "completed")
+          .map(taskKey)
+          .filter((key) => !savedKeys.has(key))
+      : [],
   );
   const { regrouped } = resumed;
   return [

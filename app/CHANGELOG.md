@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.111.9] - 2026-12-24
+
+### Fixed
+
+- **Lista de tarefas certa depois de reabrir:** quando o TunaBot reabre e o trabalho é retomado, a tela passa a mostrar a lista atual do agente assim que ele mexe em uma tarefa. Antes ficava presa na lista antiga, com itens já cancelados.
+
 ## [0.111.8] - 2026-12-24
 
 ### Fixed
