@@ -71,9 +71,12 @@ body {
     animation: sheet-in 0.28s cubic-bezier(0.2, 0.9, 0.3, 1);
   }
   .sheet-tall {
-    @apply mt-0 rounded-none sm:rounded-b-[1.75rem];
-    max-height: 100dvh;
-    min-height: 100dvh;
+    @apply mt-0 overflow-hidden rounded-none;
+    top: var(--seen-top, 0px);
+    bottom: auto;
+    height: var(--seen-height, 100dvh);
+    max-height: none;
+    animation-name: backdrop-in;
   }
   .sheet::backdrop {
     background: rgb(0 0 0 / 0.6);

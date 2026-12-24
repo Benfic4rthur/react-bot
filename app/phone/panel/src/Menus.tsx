@@ -326,17 +326,17 @@ export function Compose({
 }) {
   const [text, setText] = useState(start);
   const field = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => field.current?.focus(), []);
+  useEffect(() => field.current?.focus({ preventScroll: true }), []);
   return (
     <Sheet label={title} tall onClose={onClose}>
       <form
-        className="space-y-4"
+        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain"
         onSubmit={(event) => {
           event.preventDefault();
           onSend(text);
         }}
       >
-        <header className="grid min-h-11 grid-cols-[1fr_auto_1fr] items-center gap-2">
+        <header className="sticky top-0 z-10 grid min-h-11 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 bg-[#1c1d21]">
           <button type="button" onClick={onClose} className="min-h-11 justify-self-start px-1 text-base text-zinc-300">
             Cancelar
           </button>
@@ -350,7 +350,7 @@ export function Compose({
           </button>
         </header>
         {children}
-        <div className="space-y-2">
+        <div className={`flex flex-col gap-2 ${rows > 2 ? "min-h-52 flex-1" : "shrink-0"}`}>
           <label htmlFor="phone-writer" className="block px-1 text-sm text-zinc-400">
             {label}
           </label>
@@ -361,7 +361,7 @@ export function Compose({
             maxLength={limit}
             value={text}
             onChange={(event) => setText(event.target.value)}
-            className="field resize-none"
+            className={`field resize-none -outline-offset-2 ${rows > 2 ? "min-h-24 flex-1" : ""}`}
           />
           {hint && <p className="px-1 text-sm leading-relaxed text-zinc-500">{hint}</p>}
         </div>

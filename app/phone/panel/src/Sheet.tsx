@@ -1,6 +1,22 @@
 import type { LucideIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
 
+function fitAboveKeyboard(dialog: HTMLElement): () => void {
+  const screen = window.visualViewport;
+  if (!screen) return () => {};
+  const place = () => {
+    dialog.style.setProperty("--seen-top", `${Math.max(0, screen.offsetTop)}px`);
+    dialog.style.setProperty("--seen-height", `${screen.height}px`);
+  };
+  place();
+  screen.addEventListener("resize", place);
+  screen.addEventListener("scroll", place);
+  return () => {
+    screen.removeEventListener("resize", place);
+    screen.removeEventListener("scroll", place);
+  };
+}
+
 export function Sheet({
   label,
   tall = false,
@@ -23,17 +39,19 @@ export function Sheet({
       event.preventDefault();
       onClose();
     };
+    const release = tall ? fitAboveKeyboard(dialog) : null;
     if (!dialog.open) dialog.showModal();
     dialog.addEventListener("click", outside);
     dialog.addEventListener("cancel", cancel);
     return () => {
+      release?.();
       dialog.removeEventListener("click", outside);
       dialog.removeEventListener("cancel", cancel);
     };
-  }, [onClose]);
+  }, [onClose, tall]);
   return (
     <dialog ref={ref} aria-label={label} className={`sheet ${tall ? "sheet-tall" : ""}`}>
-      <div className={tall ? "safe-top safe-bottom px-4" : "safe-bottom px-4 pt-3"}>
+      <div className={tall ? "safe-top safe-bottom flex h-full flex-col px-4" : "safe-bottom px-4 pt-3"}>
         {!tall && <div aria-hidden="true" className="mx-auto mb-4 h-1 w-9 rounded-full bg-white/20" />}
         {children}
       </div>
