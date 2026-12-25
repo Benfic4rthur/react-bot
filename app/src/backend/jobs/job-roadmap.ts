@@ -87,20 +87,27 @@ export function planningRoadmapNote(roadmap: ProjectRoadmap | null, jobId: strin
     PLANNING_RULE,
     `Etapas já registradas deste projeto:\n${stageLines(roadmap)}`,
     active
-      ? "Planeje a etapa marcada com [AGORA], a não ser que o usuário peça outra divisão, e repita o bloco completo no fim do plano. Se o usuário pedir para fazer tudo de uma vez, sem etapas, planeje o pedido inteiro e troque o bloco pela linha exata ETAPAS DO PROJETO: NENHUMA"
+      ? "Planeje a etapa marcada com [AGORA], a não ser que o usuário peça outra divisão, e repita o bloco completo no fim do plano. Se o usuário pedir para fazer tudo de uma vez, sem etapas, planeje o pedido inteiro e troque o bloco pela linha exata ETAPAS DO PROJETO: NENHUMA" +
+        (roadmap.stages.some((stage) => stage.done) ? `\n\n${STAGE_VERSION_RULE}` : "")
       : "Se o pedido atual for executar uma dessas etapas, marque-a com [AGORA] e repita o bloco completo. Se for outro assunto, como um ajuste ou uma correção, não escreva o bloco.",
   ].join("\n\n");
 }
 
+export const IMPROVEMENT_VERSION_RULE =
+  "Número da versão: se o projeto tiver um no formato 1.2.3, uma melhoria entre etapas aumenta só o último número, uma vez por pedido, a partir da versão atual (0.5.0 vira 0.5.1, e o pedido seguinte vira 0.5.2). Os outros números só mudam quando uma etapa fica pronta. Correções deste mesmo pedido continuam no mesmo número. Se o usuário pedir outro número, use o dele.";
+
+const STAGE_VERSION_RULE =
+  "Número da versão: se o projeto tiver um no formato 1.2.3, a etapa aumenta o número do meio, uma vez só, e zera o último (0.5.0 ou 0.5.2 vira 0.6.0). Correções desta mesma etapa continuam no mesmo número. Se o pedido ou o projeto definir outra regra de versão, siga essa regra.";
+
 export function improvementNote(roadmap: ProjectRoadmap): string {
-  return `Este projeto é feito em etapas. O pedido de agora é uma melhoria no que já foi entregue, feita antes da próxima etapa. Ele não é uma etapa: não comece nenhuma etapa pendente e não trate a falta delas como defeito. Lista completa, para referência:\n${stageLines(roadmap)}\n`;
+  return `Este projeto é feito em etapas. O pedido de agora é uma melhoria no que já foi entregue, feita antes da próxima etapa. Ele não é uma etapa: não comece nenhuma etapa pendente e não trate a falta delas como defeito. Lista completa, para referência:\n${stageLines(roadmap)}\n${IMPROVEMENT_VERSION_RULE}\n`;
 }
 
 export function stageRoadmapNote(roadmap: ProjectRoadmap | null, jobId: string): string | null {
   if (roadmap?.activeJobId !== jobId || roadmap.current === null) return null;
   const stage = roadmap.stages[roadmap.current];
   if (!stage) return null;
-  return `Este projeto é feito em etapas. O trabalho de agora é SOMENTE a etapa ${roadmap.current + 1} de ${roadmap.stages.length}: ${stage.title}. Não comece as próximas etapas, e não trate a falta delas como defeito. Lista completa, para referência:\n${stageLines(roadmap)}`;
+  return `Este projeto é feito em etapas. O trabalho de agora é SOMENTE a etapa ${roadmap.current + 1} de ${roadmap.stages.length}: ${stage.title}. Não comece as próximas etapas, e não trate a falta delas como defeito. Lista completa, para referência:\n${stageLines(roadmap)}${roadmap.stages.some((entry) => entry.done) ? `\n${STAGE_VERSION_RULE}` : ""}`;
 }
 
 export function continueTask(roadmap: ProjectRoadmap, index: number): string {

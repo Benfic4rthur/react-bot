@@ -338,6 +338,7 @@ export function JobWorkspacePage({
   const dictationSendMode = useDictationSendMode();
   const composerForm = useRef<HTMLFormElement>(null);
   const [changeModeFor, setChangeModeFor] = useState<string | null>(null);
+  const [improvingFor, setImprovingFor] = useState<string | null>(null);
   const [autoSendNonce, setAutoSendNonce] = useState(0);
   const dictation = useDictation((text) => setComposerText(dictationBase.current + text), {
     silenceSeconds: dictationSendMode === "silence" ? DICTATION_SILENCE_SECONDS : null,
@@ -555,6 +556,10 @@ export function JobWorkspacePage({
   const stageGoesToGitHub = (stageNumber > 0 || improvement) && canPublish;
   const isLockedApprovedCreation = job.jobKind === "task" && job.status === "approved" && !publishing;
   const canImprove = isLockedApprovedCreation && improvement && job.githubPublishStatus !== "failed";
+  const improving = canImprove && improvingFor === job.id;
+  useEffect(() => {
+    if (improving) composerTextareaRef.current?.focus();
+  }, [improving]);
   const currentRuns = stageRuns.slice(stageRuns.map((run) => run.stage).lastIndexOf("gpt_plan"));
   const isInterrupted = job.status === "paused_interrupted" || job.status === "failed";
   const isAwaitingApproval = job.status === "awaiting_approval";
@@ -707,6 +712,7 @@ export function JobWorkspacePage({
   function clearInput() {
     dictationBase.current = "";
     setComposerText("");
+    setImprovingFor(null);
     attachmentDraft.clear();
   }
 
@@ -1952,7 +1958,7 @@ export function JobWorkspacePage({
                     <p className="text-xs leading-relaxed text-zinc-300">
                       {job.projectStage ? (
                         canImprove ? (
-                          "Para seguir, use o botão Continuar acima. Se quiser mudar algo antes, escreva abaixo."
+                          "Para seguir, use o botão Continuar acima. Para mudar algo antes, use Solicitar alterações abaixo."
                         ) : (
                           "Para seguir o projeto, use o botão Continuar acima. A próxima etapa continua aqui, nesta mesma conversa."
                         )
@@ -2011,9 +2017,25 @@ export function JobWorkspacePage({
                 </div>
               </section>
             )}
-            {!isTaskIntake && (!isLockedApprovedCreation || canImprove) && (
+            {canImprove && !improving && (
+              <div className="mx-auto mt-2.5 flex max-w-3xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/[0.12] bg-[#17181c] py-2.5 pl-4 pr-2.5">
+                <p className="text-sm text-zinc-400">
+                  Quer melhorar algo antes da etapa {(roadmap?.current ?? 0) + 1}?
+                </p>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setImprovingFor(job.id)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-teal-300/40 px-3.5 text-xs font-semibold text-teal-200 transition hover:bg-teal-300/10 disabled:opacity-50"
+                >
+                  <PencilLine className="h-3.5 w-3.5" />
+                  Solicitar alterações
+                </button>
+              </div>
+            )}
+            {!isTaskIntake && (!isLockedApprovedCreation || improving) && (
               <>
-                {canImprove && <div className="h-2.5" />}
+                {improving && <div className="h-2.5" />}
                 {!isPreStart && (detailed || job.status === "running") && (
                   <AgentCrewStatus
                     jobId={job.id}
@@ -2095,6 +2117,18 @@ export function JobWorkspacePage({
                     className={`mx-auto flex max-w-3xl flex-col rounded-2xl border bg-[#1c1e22] p-3 shadow-sm ${changeMode ? "border-teal-300" : "border-white/20 focus-within:border-teal-400/70"}`}
                   >
                     {inputAttachments}
+                    {improving && (
+                      <button
+                        type="button"
+                        onClick={() => setImprovingFor(null)}
+                        aria-label="Fechar o pedido de alterações"
+                        className="mb-2 inline-flex h-8 items-center gap-1.5 self-start rounded-lg border border-teal-300 bg-teal-300 px-2.5 text-xs font-medium text-zinc-950 transition hover:bg-teal-200"
+                      >
+                        <PencilLine className="h-3.5 w-3.5" />
+                        Solicitar alterações
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                     {canChangeNow && (
                       <button
                         type="button"
@@ -2133,7 +2167,7 @@ export function JobWorkspacePage({
                               ? job.jobKind === "maintenance"
                                 ? "Converse com o Orquestrador, tire uma dúvida ou peça uma alteração..."
                                 : job.projectStage
-                                  ? `Quer melhorar algo antes da etapa ${job.projectStage.number}? Escreva aqui...`
+                                  ? `O que você quer melhorar antes da etapa ${job.projectStage.number}? Escreva aqui...`
                                   : "Pedir mais alguma coisa neste trabalho..."
                               : job.status === "running"
                                 ? changeMode

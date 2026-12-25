@@ -6,6 +6,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.113.1",
+    date: "25/12/2026",
+    items: [
+      "Entre as etapas, o campo de texto fica fechado e só abre quando você clica em Solicitar alterações.",
+      "Cada melhoria aumenta só o último número da versão do projeto; cada etapa pronta aumenta o do meio.",
+    ],
+  },
+  {
     version: "0.113.0",
     date: "25/12/2026",
     items: [

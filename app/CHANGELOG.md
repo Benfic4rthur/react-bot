@@ -6,6 +6,13 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.113.1] - 2026-12-25
+
+### Changed
+
+- **Campo fechado entre as etapas:** para pedir uma melhoria antes da próxima etapa, clique em **Solicitar alterações**. Só então o campo abre para escrever, e dá para fechar sem enviar.
+- **Número da versão do projeto:** uma melhoria entre etapas aumenta só o último número (0.5.0 vira 0.5.1). Uma etapa pronta aumenta o do meio (0.6.0).
+
 ## [0.113.0] - 2026-12-25
 
 ### Added

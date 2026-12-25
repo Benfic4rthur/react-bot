@@ -957,10 +957,13 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       const waiting = { current: 1, activeJobId: null, lastJobId: jobId };
       expect(service.getJob(jobId).work?.roadmap).toMatchObject(waiting);
       expect(prompts[0]).toContain("Ele não é uma etapa");
+      expect(prompts[0]).toContain("0.5.0 vira 0.5.1");
       expect(prompts[0]).not.toContain("termine o plano com este bloco");
       service.approveJobPlan({ jobId });
       await service.waitForIdle(jobId);
       expect(prompts[1]).toContain("não rode git add, commit");
+      expect(prompts[1]).toContain("0.5.0 vira 0.5.1");
+      expect(prompts[1]).not.toContain("vira 0.6.0");
       expect(prompts[1]).toContain("não comece nenhuma etapa pendente");
       expect(prompts.every((prompt) => !prompt.includes("SOMENTE a etapa"))).toBe(true);
       expect(isolated.at(-1)).toBe(true);
@@ -969,6 +972,7 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       service.decideApproval({ jobId, approved: true });
       await service.waitForIdle(jobId);
       expect(service.getJob(jobId).job.githubPublishStatus).toBe("failed");
+      expect(publishPrompts.at(-1)).toContain("0.5.0 vira 0.5.1");
       expect(phoneControls(service.getJob(jobId))).toMatchObject({ nextStage: null, write: null, sendAgain: true });
       await expect(service.continueRoadmap(jobId)).rejects.toThrow("melhoria aprovada ainda não subiu");
       pushes = true;
@@ -985,8 +989,12 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       expect(next.taskDescription).toContain("Etapa 2 de 2: Motor 3D");
       await service.waitForIdle(next.id);
       expect(service.getJob(next.id).job.status).toBe("awaiting_plan_approval");
+      expect(prompts.at(-1)).toContain("0.5.0 ou 0.5.2 vira 0.6.0");
+      prompts.length = 0;
       service.approveJobPlan({ jobId: next.id });
       await service.waitForIdle(next.id);
+      expect(prompts[0]).toContain("0.5.0 ou 0.5.2 vira 0.6.0");
+      expect(prompts[0]).not.toContain("0.5.0 vira 0.5.1");
       service.decideApproval({ jobId: next.id, approved: true });
       await service.waitForIdle(next.id);
       const last = service.getJob(next.id);

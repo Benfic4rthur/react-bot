@@ -174,6 +174,7 @@ import {
 import {
   continueTask,
   dropsRoadmap,
+  IMPROVEMENT_VERSION_RULE,
   improvementNote,
   ProjectRoadmapStore,
   parseRoadmap,
@@ -2354,7 +2355,10 @@ export class JobService {
         signal,
         repoFullName,
         repoPrivate: visibility,
-        publishRules: [stageRules, release ? appReleaseRules(release) : null].filter(Boolean).join(" ") || null,
+        publishRules:
+          [stageRules, release ? appReleaseRules(release) : null, this.#improves(job) ? IMPROVEMENT_VERSION_RULE : null]
+            .filter(Boolean)
+            .join(" ") || null,
       } satisfies Omit<GitHubPublishStageContext, "approvalNote" | "sessionMap">;
       const send = async (note: string | null) => {
         if (!executor.runGitHubPublish) throw new Error("Executor atual não oferece suporte à publicação no GitHub.");
