@@ -889,6 +889,8 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       ].join("\n");
     const plans = [block(0), block(1)];
     const publishPrompts: string[] = [];
+    const prompts: string[] = [];
+    const isolated: (boolean | undefined)[] = [];
     let pushes = false;
     const liveExecutor = new OpenBotLiveStageExecutor({
       getProviderStatuses: () =>
@@ -899,7 +901,7 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
           version: null,
           message: null,
         })),
-      runIsolatedProviderTurn: async ({ role, prompt }) => {
+      runIsolatedProviderTurn: async ({ role, prompt, protectedWorkspace }) => {
         if (prompt.includes("publicar as atualizações no GitHub")) {
           publishPrompts.push(prompt);
           git("add", "-A");
@@ -907,6 +909,8 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
           if (pushes) git("push", "origin", "main");
           return { agentId: role, replyText: "Enviado." };
         }
+        prompts.push(prompt);
+        isolated.push(protectedWorkspace);
         if (role === "plan") return { agentId: role, replyText: plans.shift() ?? "" };
         if (role === "implement") writeFileSync(join(folder, `etapa-${plans.length}.txt`), "pronto");
         return { agentId: role, replyText: "Veredicto: Aprovado. Feito." };
@@ -945,6 +949,36 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
         projectStage: { number: 2, total: 2 },
       });
       expect(plans).toHaveLength(1);
+
+      plans.unshift(block(1));
+      prompts.length = 0;
+      service.sendMessage({ jobId, text: "Melhore a água antes da etapa 2." });
+      await service.waitForIdle(jobId);
+      const waiting = { current: 1, activeJobId: null, lastJobId: jobId };
+      expect(service.getJob(jobId).work?.roadmap).toMatchObject(waiting);
+      expect(prompts[0]).toContain("Ele não é uma etapa");
+      expect(prompts[0]).not.toContain("termine o plano com este bloco");
+      service.approveJobPlan({ jobId });
+      await service.waitForIdle(jobId);
+      expect(prompts[1]).toContain("não rode git add, commit");
+      expect(prompts[1]).toContain("não comece nenhuma etapa pendente");
+      expect(prompts.every((prompt) => !prompt.includes("SOMENTE a etapa"))).toBe(true);
+      expect(isolated.at(-1)).toBe(true);
+      expect(phoneControls(service.getJob(jobId)).approval?.choices.map((choice) => choice.publish)).toEqual([true]);
+      pushes = false;
+      service.decideApproval({ jobId, approved: true });
+      await service.waitForIdle(jobId);
+      expect(service.getJob(jobId).job.githubPublishStatus).toBe("failed");
+      expect(phoneControls(service.getJob(jobId))).toMatchObject({ nextStage: null, write: null, sendAgain: true });
+      await expect(service.continueRoadmap(jobId)).rejects.toThrow("melhoria aprovada ainda não subiu");
+      pushes = true;
+      service.retryTaskPublish(jobId);
+      await service.waitForIdle(jobId);
+      const improved = service.getJob(jobId);
+      expect(improved.job).toMatchObject({ githubPublishStatus: "published", projectStage: { number: 2, total: 2 } });
+      expect(improved.work?.roadmap).toMatchObject(waiting);
+      expect(improved.work?.roadmap?.stages.map((stage) => stage.done)).toEqual([true, false]);
+      expect(phoneControls(improved)).toMatchObject({ nextStage: "Continuar para a etapa 2", write: "request" });
 
       const next = (await service.continueRoadmap(jobId)).job;
       expect(service.listJobs()).toHaveLength(1);

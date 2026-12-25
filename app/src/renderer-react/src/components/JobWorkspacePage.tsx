@@ -1,3 +1,4 @@
+import { improvesBetweenStages } from "@openbot/contracts/ipc-job-work";
 import type {
   JobDeliverableAction,
   JobDeliverableStatus,
@@ -550,8 +551,10 @@ export function JobWorkspacePage({
     job.githubRepoFullName && (job.jobKind !== "maintenance" || policy) && policy?.strategy !== "local_only",
   );
   const stageNumber = roadmap?.activeJobId === job.id && roadmap.current !== null ? roadmap.current + 1 : 0;
-  const stageGoesToGitHub = stageNumber > 0 && canPublish;
+  const improvement = improvesBetweenStages(job, roadmap);
+  const stageGoesToGitHub = (stageNumber > 0 || improvement) && canPublish;
   const isLockedApprovedCreation = job.jobKind === "task" && job.status === "approved" && !publishing;
+  const canImprove = isLockedApprovedCreation && improvement && job.githubPublishStatus !== "failed";
   const currentRuns = stageRuns.slice(stageRuns.map((run) => run.stage).lastIndexOf("gpt_plan"));
   const isInterrupted = job.status === "paused_interrupted" || job.status === "failed";
   const isAwaitingApproval = job.status === "awaiting_approval";
@@ -1803,11 +1806,13 @@ export function JobWorkspacePage({
                     className="mt-3 w-full rounded-xl border border-white/[0.1] bg-[#111214] px-3.5 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-teal-400 focus:outline-none"
                   />
 
-                  {stageNumber > 0 && (
+                  {(stageNumber > 0 || improvement) && (
                     <p className="mt-3 text-xs leading-relaxed text-zinc-300">
-                      {stageGoesToGitHub
-                        ? "Esta etapa sobe para o GitHub assim que você aprovar. A próxima só começa quando você clicar em Continuar."
-                        : "Esta etapa vai ficar só neste computador. Escolha um repositório do GitHub acima para ter uma cópia segura dela."}
+                      {improvement
+                        ? `Esta melhoria não conta como etapa. A etapa ${(roadmap?.current ?? 0) + 1} só começa quando você clicar em Continuar.`
+                        : stageGoesToGitHub
+                          ? "Esta etapa sobe para o GitHub assim que você aprovar. A próxima só começa quando você clicar em Continuar."
+                          : "Esta etapa vai ficar só neste computador. Escolha um repositório do GitHub acima para ter uma cópia segura dela."}
                     </p>
                   )}
                   {canPublish &&
@@ -1922,7 +1927,7 @@ export function JobWorkspacePage({
           </div>
 
           <div className={isTaskIntake ? "hidden" : "shrink-0 px-5 pb-4 pt-2"}>
-            {isTaskIntake ? null : isLockedApprovedCreation ? (
+            {isLockedApprovedCreation && (
               <section
                 aria-label="Trabalho de criação encerrado"
                 className="mx-auto max-w-3xl space-y-3.5 rounded-2xl border border-emerald-400/30 bg-gradient-to-br from-emerald-500/[0.09] via-[#141a18] to-[#141a18] p-4 sm:p-5"
@@ -1946,7 +1951,11 @@ export function JobWorkspacePage({
                     </div>
                     <p className="text-xs leading-relaxed text-zinc-300">
                       {job.projectStage ? (
-                        "Para seguir o projeto, use o botão Continuar acima. A próxima etapa continua aqui, nesta mesma conversa."
+                        canImprove ? (
+                          "Para seguir, use o botão Continuar acima. Se quiser mudar algo antes, escreva abaixo."
+                        ) : (
+                          "Para seguir o projeto, use o botão Continuar acima. A próxima etapa continua aqui, nesta mesma conversa."
+                        )
                       ) : (
                         <>
                           O histórico original desta criação foi preservado. Para solicitar ajustes ou novas
@@ -2001,8 +2010,10 @@ export function JobWorkspacePage({
                   </span>
                 </div>
               </section>
-            ) : (
+            )}
+            {!isTaskIntake && (!isLockedApprovedCreation || canImprove) && (
               <>
+                {canImprove && <div className="h-2.5" />}
                 {!isPreStart && (detailed || job.status === "running") && (
                   <AgentCrewStatus
                     jobId={job.id}
@@ -2121,7 +2132,9 @@ export function JobWorkspacePage({
                             : isFinished
                               ? job.jobKind === "maintenance"
                                 ? "Converse com o Orquestrador, tire uma dúvida ou peça uma alteração..."
-                                : "Pedir mais alguma coisa neste trabalho..."
+                                : job.projectStage
+                                  ? `Quer melhorar algo antes da etapa ${job.projectStage.number}? Escreva aqui...`
+                                  : "Pedir mais alguma coisa neste trabalho..."
                               : job.status === "running"
                                 ? changeMode
                                   ? `Descreva a alteração para ${jobProviderDisplayName(workerId)}...`

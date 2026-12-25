@@ -78,8 +78,10 @@ const PLANNING_RULE = [
   "Use [FEITA] só para o que já foi entregue e conferido, [AGORA] em uma única etapa e [DEPOIS] nas outras. Não junte etapas nem corte funcionalidades do pedido original para diminuir a lista. Se o projeto já tiver um documento de etapas, siga a divisão dele.",
 ].join("\n");
 
-export function planningRoadmapNote(roadmap: ProjectRoadmap | null, jobId: string): string {
+export function planningRoadmapNote(roadmap: ProjectRoadmap | null, jobId: string, improvement = false): string {
   if (!roadmap) return PLANNING_RULE;
+  if (improvement)
+    return `${improvementNote(roadmap)} Planeje o pedido inteiro em uma entrega só e não escreva o bloco ETAPAS DO PROJETO. Se o usuário pedir para começar a próxima etapa, responda que ela começa pelo botão Continuar.`;
   const active = roadmap.activeJobId === jobId;
   return [
     PLANNING_RULE,
@@ -88,6 +90,10 @@ export function planningRoadmapNote(roadmap: ProjectRoadmap | null, jobId: strin
       ? "Planeje a etapa marcada com [AGORA], a não ser que o usuário peça outra divisão, e repita o bloco completo no fim do plano. Se o usuário pedir para fazer tudo de uma vez, sem etapas, planeje o pedido inteiro e troque o bloco pela linha exata ETAPAS DO PROJETO: NENHUMA"
       : "Se o pedido atual for executar uma dessas etapas, marque-a com [AGORA] e repita o bloco completo. Se for outro assunto, como um ajuste ou uma correção, não escreva o bloco.",
   ].join("\n\n");
+}
+
+export function improvementNote(roadmap: ProjectRoadmap): string {
+  return `Este projeto é feito em etapas. O pedido de agora é uma melhoria no que já foi entregue, feita antes da próxima etapa. Ele não é uma etapa: não comece nenhuma etapa pendente e não trate a falta delas como defeito. Lista completa, para referência:\n${stageLines(roadmap)}\n`;
 }
 
 export function stageRoadmapNote(roadmap: ProjectRoadmap | null, jobId: string): string | null {

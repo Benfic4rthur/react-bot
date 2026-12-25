@@ -6,6 +6,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.113.0",
+    date: "25/12/2026",
+    items: [
+      "Depois de aprovar uma etapa, dá para pedir uma melhoria antes de continuar. Ela não conta como etapa.",
+      "A próxima etapa só começa quando você clicar em Continuar.",
+    ],
+  },
+  {
     version: "0.112.0",
     date: "24/12/2026",
     items: [

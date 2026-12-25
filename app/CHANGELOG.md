@@ -6,6 +6,16 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.113.0] - 2026-12-25
+
+### Added
+
+- **Pedir uma melhoria entre as etapas:** depois de aprovar uma etapa, uma caixa de texto aparece abaixo do botão **Continuar**. O pedido é feito na mesma conversa, não conta como etapa, e a próxima só começa quando você clicar em **Continuar**. Também funciona pelo celular.
+
+### Fixed
+
+- **Pedido extra com a mesma proteção das etapas:** ele segue as mesmas regras de pasta e de Git, sobe para o GitHub ao ser aprovado e, se o envio falhar, a próxima etapa espera.
+
 ## [0.112.0] - 2026-12-24
 
 ### Added

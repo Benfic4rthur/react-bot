@@ -1,3 +1,4 @@
+import { improvesBetweenStages } from "@openbot/contracts/ipc-job-work";
 import { appReleaseFailed, type JobDetail } from "@openbot/contracts/ipc-jobs";
 import { ArrowRight, CheckCircle2, ChevronDown, Circle, ListChecks, Loader2, RefreshCw } from "lucide-react";
 import { useState } from "react";
@@ -45,17 +46,25 @@ export function RoadmapCard({ detail, busy, onRun, onOpenJob, open, onOpenChange
       </section>
     );
   }
+  const improvement = improvesBetweenStages(job, roadmap);
+  const mine = roadmap.activeJobId === job.id || improvement;
+  const notSent = mine && job.status === "approved" && job.githubPublishStatus === "failed";
   const canContinue =
-    Boolean(current) && !active && (job.status === "approved" || job.status === "completed") && !detail.work?.flow;
+    Boolean(current) &&
+    !active &&
+    !notSent &&
+    (job.status === "approved" || job.status === "completed") &&
+    !detail.work?.flow;
   const publishing = job.githubPublishStatus === "publishing";
-  const notSent = roadmap.activeJobId === job.id && job.status === "approved" && job.githubPublishStatus === "failed";
   const versionMissing =
     job.status === "approved" && job.githubPublishStatus === "published" && appReleaseFailed(detail);
   const sending = roadmap.activeJobId === job.id && job.status === "approved" && publishing;
   const title = !current
     ? `As ${total} etapas do projeto foram concluídas`
     : notSent
-      ? `A etapa ${number} foi aprovada, mas ainda não subiu para o GitHub`
+      ? improvement
+        ? "A melhoria foi aprovada, mas ainda não subiu para o GitHub"
+        : `A etapa ${number} foi aprovada, mas ainda não subiu para o GitHub`
       : sending
         ? `Enviando a etapa ${number} para o GitHub`
         : active

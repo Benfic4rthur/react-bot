@@ -10,6 +10,7 @@ import { type AgentProviderId, isAgentProvider } from "@openbot/contracts/agent-
 import { type AgentReasoningEffort, folderInside } from "@openbot/contracts/ipc";
 import {
   type FixAuditFindingsInput,
+  improvesBetweenStages,
   type JobFlowKind,
   type JobPullRequest,
   type JobTaskBranch,
@@ -173,6 +174,7 @@ import {
 import {
   continueTask,
   dropsRoadmap,
+  improvementNote,
   ProjectRoadmapStore,
   parseRoadmap,
   planningRoadmapNote,
@@ -1760,7 +1762,7 @@ export class JobService {
       );
       if (input.publishToGitHub && policy && usesTaskBranch(policy.strategy) && !managed)
         throw new Error("Não há branch de tarefa autorizada.");
-      const isStage = this.#roadmaps.get(job.projectId)?.activeJobId === job.id;
+      const isStage = this.#roadmaps.get(job.projectId)?.activeJobId === job.id || this.#improves(job);
       const stagePublishes =
         isStage &&
         Boolean(targetRepo) &&
@@ -1976,6 +1978,7 @@ export class JobService {
   }
 
   #recordRoadmap(job: JobSummary, planMarkdown: string, now: string): void {
+    if (this.#improves(job)) return;
     const existing = this.#roadmaps.get(job.projectId);
     if (existing?.activeJobId === job.id && dropsRoadmap(planMarkdown)) {
       this.#roadmaps.remove(existing.projectId);
@@ -2030,6 +2033,8 @@ export class JobService {
       );
     if (source.githubPublishStatus === "publishing")
       throw new Error("Aguarde a publicação no GitHub antes de começar a próxima etapa.");
+    if (this.#improves(source) && this.#stageNotSent(source.id))
+      throw new Error("A melhoria aprovada ainda não subiu para o GitHub. Envie de novo antes de começar a etapa.");
     const inspection = await inspectRepository(source.projectPath);
     if (this.#disposed) throw new Error("O TunaBot está fechando.");
     const now = this.#now();
@@ -2103,7 +2108,11 @@ export class JobService {
 
   #continuesStages(job: JobSummary): boolean {
     const roadmap = this.#roadmaps.get(job.projectId);
-    return roadmap?.activeJobId === job.id && roadmap.stages.some((stage) => stage.done);
+    return (roadmap?.activeJobId === job.id && roadmap.stages.some((stage) => stage.done)) || this.#improves(job);
+  }
+
+  #improves(job: JobSummary): boolean {
+    return improvesBetweenStages(job, this.#roadmaps.get(job.projectId));
   }
 
   #stageNotSent(jobId: string): boolean {
@@ -2285,7 +2294,9 @@ export class JobService {
     const publisherLabel = jobProviderDisplayName(publisherId);
     const roadmap = this.#roadmaps.get(job.projectId);
     const isStage =
-      roadmap?.activeJobId === jobId || (roadmap?.lastJobId === jobId && appReleaseFailed(this.getJob(jobId)));
+      roadmap?.activeJobId === jobId ||
+      this.#improves(job) ||
+      (roadmap?.lastJobId === jobId && appReleaseFailed(this.getJob(jobId)));
     const release = job.executionMode === "openbot_live" ? this.#appRelease(job, repoFullName) : null;
 
     try {
@@ -2548,10 +2559,13 @@ export class JobService {
         const protectedWorkspace =
           workspace.path !== job.projectPath || job.jobKind === "maintenance" || this.#continuesStages(job);
         const roadmap = this.#roadmaps.get(job.projectId);
+        const improves = this.#improves(job);
         const roadmapNote =
           stage === "gpt_plan"
-            ? [planningRoadmapNote(roadmap, jobId), this.#previousPlan(job)].filter(Boolean).join("\n\n")
-            : stageRoadmapNote(roadmap, jobId);
+            ? [planningRoadmapNote(roadmap, jobId, improves), this.#previousPlan(job)].filter(Boolean).join("\n\n")
+            : roadmap && improves
+              ? improvementNote(roadmap)
+              : stageRoadmapNote(roadmap, jobId);
         const originalBrief =
           roadmap?.activeJobId === jobId && !job.taskDescription.startsWith(roadmap.brief) ? roadmap.brief : null;
         const driveRule = protectedWorkspace ? await this.#driveRule(job) : null;

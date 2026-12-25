@@ -220,6 +220,21 @@ export interface ProjectRoadmapInfo {
   lastJobId: string;
 }
 
+/** A creation job can take a request between two stages. Only continueRoadmap starts the next stage. */
+export function improvesBetweenStages(
+  job: { id: string; jobKind: string },
+  roadmap: ProjectRoadmapInfo | null | undefined,
+): boolean {
+  return Boolean(
+    roadmap &&
+      job.jobKind === "task" &&
+      roadmap.activeJobId === null &&
+      roadmap.current !== null &&
+      roadmap.lastJobId === job.id &&
+      roadmap.stages.some((stage) => stage.done),
+  );
+}
+
 export interface JobWorkInfo {
   roadmap?: ProjectRoadmapInfo | null;
   policy: ProjectGitPolicy | null;

@@ -340,6 +340,17 @@ describe("TunaBot UI — projetos, configuração dos agentes, bloqueio de indis
 
       act(() => void service.approveJobPlan({ jobId }));
       fireEvent.click(await screen.findByRole("button", { name: "Aprovar resultado" }));
+      const extra = await screen.findByPlaceholderText("Quer melhorar algo antes da etapa 2? Escreva aqui...");
+      expect(screen.getByRole("button", { name: "Continuar para a etapa 2" })).toBeEnabled();
+      fireEvent.change(extra, { target: { value: "Melhore a base" } });
+      fireEvent.click(screen.getByRole("button", { name: "Enviar mensagem" }));
+      await screen.findByRole("region", { name: "Aprovação do plano" });
+      expect(screen.queryByRole("button", { name: "Continuar para a etapa 2" })).toBeNull();
+      act(() => void service.approveJobPlan({ jobId }));
+      expect(await screen.findByText(/Esta melhoria não conta como etapa/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Aprovar resultado" }));
+      await screen.findByPlaceholderText("Quer melhorar algo antes da etapa 2? Escreva aqui...");
+      expect(service.getJob(jobId).work?.roadmap?.stages.map((stage) => stage.done)).toEqual([true, false, false]);
       fireEvent.click(await screen.findByRole("button", { name: "Continuar para a etapa 2" }));
       await waitFor(() =>
         expect(screen.getByRole("region", { name: "Etapas do projeto" })).toHaveTextContent("Etapa 2 de 3: Motor 3D"),

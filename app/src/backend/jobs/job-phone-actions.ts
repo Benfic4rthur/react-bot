@@ -1,3 +1,4 @@
+import { improvesBetweenStages } from "@openbot/contracts/ipc-job-work";
 import {
   cloneRoleModelConfigs,
   DEFAULT_JOB_REASONING_EFFORT,
@@ -43,6 +44,7 @@ export function phoneControls(detail: JobDetail): PhoneJobControls {
     job.jobKind !== "onboarding" &&
     roadmap?.current != null &&
     roadmap.activeJobId === null &&
+    !(job.githubPublishStatus === "failed" && improvesBetweenStages(job, roadmap)) &&
     (job.jobKind !== "task" || roadmap.lastJobId === job.id);
   const canChange = job.status === "running" && !work?.flow && job.jobKind !== "onboarding";
   const suggested = canChange ? suggestedChange(detail.timeline) : null;
@@ -94,13 +96,15 @@ export function phoneEfforts(detail: JobDetail): PhoneRoleEffort[] {
   });
 }
 
-function writeMode({ job }: JobDetail): PhoneWriteMode | null {
+function writeMode({ job, work }: JobDetail): PhoneWriteMode | null {
   if (job.jobKind === "onboarding" || job.githubPublishStatus === "publishing") return null;
   if (job.status === "awaiting_plan_approval") return "plan";
   if (job.status === "awaiting_approval") return "adjust";
   if (job.status === "running") return "question";
   if (job.status === "paused_interrupted" || job.status === "failed") return "note";
   if (job.status === "completed" || (job.status === "approved" && job.jobKind !== "task")) return "request";
+  if (job.status === "approved" && job.githubPublishStatus !== "failed" && improvesBetweenStages(job, work?.roadmap))
+    return "request";
   return null;
 }
 
@@ -143,7 +147,7 @@ function approval(detail: JobDetail): PhoneApproval | null {
       warning: `O resultado será enviado para ${job.githubRepoFullName}.${publishesVersion ? " A versão nova do aplicativo também é publicada." : ""}${callsNext ? ` A etapa ${stage + 1} só começa quando você mandar.` : ""}`,
       publish: true,
     });
-  if (!canPublish || stage === 0)
+  if (!canPublish || (stage === 0 && !improvesBetweenStages(job, roadmap)))
     choices.push({
       label: canPublish ? "Aprovar só no computador" : "Aprovar resultado",
       warning: "O resultado fica no computador e não vai para o GitHub.",
